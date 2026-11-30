@@ -1,0 +1,29 @@
+{
+  // Shared compiler settings for every workspace. Each workspace's tsconfig.json
+  // extends this file and adds only what is specific to it (paths, types, output).
+  "compilerOptions": {
+    // Language & modules (Node 22 supports ES2023; native ES modules)
+    "target": "ES2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+
+    // Type safety
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+
+    // Module correctness
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noUncheckedSideEffectImports": true,
+    "moduleDetection": "force",
+
+    // Output & speed
+    "sourceMap": true,
+    "skipLibCheck": true
+  }
+}

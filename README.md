@@ -6,14 +6,16 @@ A mess management platform connecting **Admins**, **Messwalas** (mess owners), *
 
 ## Repository layout
 
-| Path        | Purpose                                                                 |
-|-------------|-------------------------------------------------------------------------|
-| `frontend/` | One React + TypeScript + Vite app containing all four dashboards        |
-| `backend/`  | One Express + TypeScript API (modular monolith) with Prisma/PostgreSQL  |
-| `docs/`     | Product, architecture, database and API documentation                   |
+| Path        | Workspace               | Purpose                                                                |
+|-------------|-------------------------|------------------------------------------------------------------------|
+| `shared/`   | `@aaharvatika/shared`   | API contracts used by both apps: Zod schemas, types, enums, permission keys |
+| `backend/`  | `@aaharvatika/backend`  | One Express + TypeScript API (modular monolith) with Prisma/PostgreSQL |
+| `frontend/` | `@aaharvatika/frontend` | One React + TypeScript + Vite app containing all four dashboards       |
+| `docs/`     | —                       | Product, architecture, database and API documentation                  |
 
-This is an **npm workspaces** monorepo: run `npm install` once at the root to install
-dependencies for both `frontend` and `backend`.
+This is a single **npm workspaces** monorepo: one root `package.json`, one `package-lock.json`
+and one `node_modules`. Each workspace declares its own dependencies. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the workspace rules.
 
 ## Tech stack
 
@@ -23,13 +25,27 @@ dependencies for both `frontend` and `backend`.
 
 ## Prerequisites
 
-- Node.js >= 22
+- Node.js 22 (>= 22.12)
 - npm >= 10
 - PostgreSQL (running locally)
 
 ## Getting started
 
-_Setup instructions will be added as the backend and frontend are initialized._
+```bash
+npm ci                 # install all workspaces from the lockfile (run at the repo root)
+npm run typecheck      # type-check every workspace
+npm run build          # build shared → backend → frontend (in that order)
+npm run dev -w @aaharvatika/backend   # backend with auto-reload (http://localhost:4000)
+```
+
+Add a dependency to the workspace that uses it, from the repo root:
+
+```bash
+npm install <package> -w @aaharvatika/backend
+npm install -D <package> -w @aaharvatika/frontend
+```
+
+_Database and frontend setup instructions will be added as those parts are initialized._
 
 ## Documentation
 
