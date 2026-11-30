@@ -31,12 +31,19 @@ and one `node_modules`. Each workspace declares its own dependencies. See
 
 ## Getting started
 
+1. Set up PostgreSQL once per machine: [docs/DATABASE.md → Local setup](docs/DATABASE.md#local-setup-fedora-postgresql-18-from-dnf).
+2. Create `backend/.env` from `backend/.env.example` and fill in the database password.
+3. Install and run:
+
 ```bash
 npm ci                 # install all workspaces from the lockfile (run at the repo root)
 npm run typecheck      # type-check every workspace
+npm test               # unit + integration tests (integration uses aaharvatika_test)
 npm run build          # build shared → backend → frontend (in that order)
 npm run dev -w @aaharvatika/backend   # backend with auto-reload (http://localhost:4000)
 ```
+
+Check it: `curl http://localhost:4000/api/v1/health/ready` → `{"status":"ok","checks":{"database":"up"}}`.
 
 Add a dependency to the workspace that uses it, from the repo root:
 
@@ -45,7 +52,7 @@ npm install <package> -w @aaharvatika/backend
 npm install -D <package> -w @aaharvatika/frontend
 ```
 
-_Database and frontend setup instructions will be added as those parts are initialized._
+_Frontend setup instructions will be added when the frontend is initialized._
 
 ## Documentation
 

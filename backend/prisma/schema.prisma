@@ -1,0 +1,16 @@
+// Aaharvatika database schema (PostgreSQL).
+// Connection settings live in ../prisma.config.ts, not here (Prisma 7).
+// Models are added per feature, each with a migration (`npm run db:migrate -w @aaharvatika/backend`).
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

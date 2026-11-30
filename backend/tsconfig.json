@@ -1,9 +1,10 @@
 {
+  // Type-checking config: covers source, tests and tool configs. Emits nothing.
+  // The build uses tsconfig.build.json (src only → dist).
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "./src",
-    "outDir": "./dist",
+    "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "prisma.config.ts", "vitest.config.ts"]
 }

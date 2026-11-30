@@ -40,3 +40,6 @@ Thumbs.db
 !.vscode/extensions.json
 !.vscode/settings.json
 .idea/
+
+# Prisma client is generated from backend/prisma/schema.prisma (npm run db:generate)
+backend/src/generated/

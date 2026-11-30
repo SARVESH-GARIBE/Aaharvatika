@@ -1,23 +1,79 @@
+import type { Server } from "node:http";
 import { createApp } from "./app.js";
+import { createPrismaClient } from "./config/database.js";
+import { EnvValidationError, loadEnv } from "./config/env.js";
+import { createLogger } from "./config/logger.js";
+import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 
-const DEFAULT_PORT = 4000;
+/** How long to wait for in-flight requests before forcing exit on shutdown. */
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-function readPort(value: string | undefined): number {
-  if (value === undefined || value === "") return DEFAULT_PORT;
-  const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Invalid PORT "${value}": expected an integer between 1 and 65535`);
-  }
-  return port;
-}
-
-const port = readPort(process.env.PORT);
-const app = createApp();
-
-app.listen(port, (error?: Error) => {
-  if (error) {
-    console.error("Failed to start server:", error.message);
+function startEnvironment() {
+  try {
+    return loadEnv();
+  } catch (err) {
+    // The logger is not configured yet; print the (secret-free) problem list and stop.
+    console.error(err instanceof EnvValidationError ? err.message : err);
     process.exit(1);
   }
-  console.log(`Aaharvatika backend listening on http://localhost:${port}`);
+}
+
+const env = startEnvironment();
+const logger = createLogger({ level: env.LOG_LEVEL });
+const prisma = createPrismaClient({ connectionString: env.DATABASE_URL, logger });
+const checkDatabase = createDatabaseHealthCheck(prisma, logger);
+const app = createApp({ logger, checkDatabase });
+
+const server: Server = app.listen(env.PORT, (error?: Error) => {
+  if (error) {
+    logger.fatal({ err: error }, "Failed to start HTTP server");
+    process.exit(1);
+  }
+  logger.info({ port: env.PORT, nodeEnv: env.NODE_ENV }, "Aaharvatika backend listening");
+
+  // Report database reachability at startup. The server still starts if the
+  // database is down: /api/v1/health/ready will return 503 until it recovers.
+  void checkDatabase().then((status) => {
+    if (status === "up") logger.info("Database connection OK");
+    else logger.error("Database is unreachable at startup");
+  });
+});
+
+let shuttingDown = false;
+
+async function shutdown(reason: string, exitCode: number): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ reason }, "Shutting down");
+
+  const forceExit = setTimeout(() => {
+    logger.error("Graceful shutdown timed out; forcing exit");
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  forceExit.unref();
+
+  // Stop accepting new connections and let in-flight requests finish.
+  // (If the server never started listening there is nothing to close.)
+  if (server.listening) {
+    const closed = new Promise<void>((resolve) => server.once("close", () => resolve()));
+    server.close();
+    server.closeIdleConnections();
+    await closed;
+  }
+
+  await prisma.$disconnect();
+  logger.info("Shutdown complete");
+  process.exit(exitCode);
+}
+
+process.once("SIGTERM", () => void shutdown("SIGTERM", 0));
+process.once("SIGINT", () => void shutdown("SIGINT", 0));
+
+process.on("unhandledRejection", (reason) => {
+  logger.fatal({ err: reason }, "Unhandled promise rejection");
+  void shutdown("unhandledRejection", 1);
+});
+process.on("uncaughtException", (err) => {
+  logger.fatal({ err }, "Uncaught exception");
+  void shutdown("uncaughtException", 1);
 });
