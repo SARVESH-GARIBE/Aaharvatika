@@ -1,6 +1,6 @@
 /**
- * Development seed: demo staff accounts and two messes, so the Messwala panel can be
- * developed against realistic data without an Admin panel.
+ * Development seed: demo staff accounts and two messes, so the Messwala Panel can be
+ * developed against realistic data.
  *
  *   npm run db:seed -w @aaharvatika/backend        (needs SEED_USER_PASSWORD in backend/.env)
  *

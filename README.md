@@ -2,6 +2,9 @@
 
 A mess management platform connecting **Messwalas** (mess owners), **Kitchen Staff** and **Students**.
 
+Messwalas use the Messwala Panel and kitchen staff use the Kitchen Staff Interface. Students use
+WhatsApp; there is no Student dashboard.
+
 > **Status:** Backend foundation, identity and tenancy. No frontend or business features yet.
 
 ## Repository layout
@@ -10,7 +13,7 @@ A mess management platform connecting **Messwalas** (mess owners), **Kitchen Sta
 |-------------|-------------------------|------------------------------------------------------------------------|
 | `shared/`   | `@aaharvatika/shared`   | API contracts used by both apps: Zod schemas, types, enums, permission keys |
 | `backend/`  | `@aaharvatika/backend`  | One Express + TypeScript API (modular monolith) with Prisma/PostgreSQL |
-| `frontend/` | `@aaharvatika/frontend` | One React + TypeScript + Vite app containing all four dashboards       |
+| `frontend/` | `@aaharvatika/frontend` | One React + TypeScript + Vite app (not started): Messwala Panel and Kitchen Staff Interface |
 | `docs/`     | —                       | Product, architecture, database and API documentation                  |
 
 This is a single **npm workspaces** monorepo: one root `package.json`, one `package-lock.json`
@@ -31,7 +34,7 @@ and one `node_modules`. Each workspace declares its own dependencies. See
 
 ## Getting started
 
-1. Set up PostgreSQL once per machine: [docs/DATABASE.md → Local setup](docs/DATABASE.md#local-setup-fedora-postgresql-18-from-dnf).
+1. Set up PostgreSQL once per machine: [docs/DATABASE.md → Local setup](docs/DATABASE.md#local-setup-fedora-postgresql-from-dnf).
 2. Create `backend/.env` from `backend/.env.example` and fill in the database password.
 3. Install and run:
 

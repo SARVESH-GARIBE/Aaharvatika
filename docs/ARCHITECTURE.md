@@ -1,7 +1,7 @@
 # Architecture
 
 This document will describe how Aaharvatika is built: the monorepo layout, the modular
-monolith backend, the single multi-dashboard frontend, authentication and role-based
+monolith backend, the single frontend application, authentication and role-based
 access, and multi-tenant data isolation.
 
 _Status: in progress. Sections are added as decisions are made._
@@ -22,7 +22,7 @@ Aaharvatika is **one Git repository** and **one npm-workspaces monorepo**:
 |---|---|---|
 | `@aaharvatika/shared` | `shared/` | Contracts used by backend **and** frontend |
 | `@aaharvatika/backend` | `backend/` | Express API, modular monolith |
-| `@aaharvatika/frontend` | `frontend/` | React app with all four dashboards |
+| `@aaharvatika/frontend` | `frontend/` | One React app: Messwala Panel and Kitchen Staff Interface (not started) |
 
 `shared` is listed first in the root `workspaces` array, so `npm run build --workspaces`
 always builds it before the apps that import it.
@@ -35,8 +35,8 @@ always builds it before the apps that import it.
 2. **Feature naming is mirrored.** A feature named `x` uses the same name everywhere:
    `backend/src/modules/x/`, `frontend/src/features/x/`, `shared/src/contracts/x/`.
    Frontend and shared folders are created **when the feature is implemented**, not in advance.
-3. **Pages vs features (frontend).** `frontend/src/pages/<role>/` holds route-level screens for a
-   role; `frontend/src/features/<x>/` holds that feature's API calls, hooks and components.
+3. **Pages vs features (frontend).** `frontend/src/pages/<role>/` (`messwala` or `kitchen`)
+   holds route-level screens for a role; `frontend/src/features/<x>/` holds that feature's API calls, hooks and components.
    Pages compose features.
 4. **`shared` holds contracts only:** Zod schemas and inferred types for API requests and
    responses, enums, and permission keys. **Never** business rules, secrets, Prisma/database
@@ -191,8 +191,11 @@ There are exactly **three** user types. There is **no platform Admin user type**
 | Type | How they interact | Dashboard sign-in |
 |---|---|---|
 | `MESSWALA` | Owns and manages messes through the Messwala Panel | email + password |
-| `KITCHEN_STAFF` | Restricted kitchen interface | email + password |
+| `KITCHEN_STAFF` | Restricted Kitchen Staff Interface | email + password |
 | `STUDENT` | Primarily WhatsApp | **none** — identified by phone number |
+
+The application has exactly **two** interfaces: the **Messwala Panel** and the **Kitchen Staff
+Interface**. Students use WhatsApp; there is no Student dashboard.
 
 A type is a person's role **in a particular mess** (`MessMember.role`), so one person can
 belong to many messes, with exactly one role in each.
