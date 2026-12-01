@@ -54,8 +54,8 @@ A server reached through a container port mapping reports a non-loopback address
 
 ```bash
 # backend/.env must contain SEED_USER_PASSWORD (min 10 characters)
-npm run db:migrate -w @aaharvatika/backend
-npm run db:seed    -w @aaharvatika/backend
+npm run db:migrate -w @aaharvatika/backend    # local database; for a hosted one use db:deploy
+ALLOW_SEED=true npm run db:seed -w @aaharvatika/backend
 ```
 
 | Identity | Annapurna Mess | Bhojan Mess |
@@ -66,8 +66,23 @@ npm run db:seed    -w @aaharvatika/backend
 | `+12025550101` (student, no password) | STUDENT | STUDENT |
 | `+12025550102` (student, no password) | STUDENT | — |
 
-Seeded messes are `ACTIVE`. The seed refuses `NODE_ENV=production` and any database whose name does not end in `_dev`,
-contains no password of its own, and is idempotent (safe to run repeatedly).
+Seeded messes are `ACTIVE`. The seed runs only when **all three** are true
+(`backend/prisma/seed-guard.ts`); anything else is refused before it connects:
+
+| Requirement | Detail |
+|---|---|
+| `NODE_ENV` is not `production` | Checked first; `ALLOW_SEED` cannot override it |
+| `ALLOW_SEED` is exactly `true` | Missing, empty, `false`, `TRUE`, `1`, `yes` or padded values are refused |
+| Database name is allowed | Exactly `aaharvatika` (the hosted development database) or ending in `_dev` |
+
+Keep `ALLOW_SEED` **unset**: type it in front of the one command that should seed. Do not put it
+in `backend/.env` or in a hosting platform's variables, where it would stay switched on.
+
+> **Production must set `NODE_ENV=production`, and the seed must never be given a production
+> connection string.** The production setup below also names its database `aaharvatika`, so with
+> `ALLOW_SEED=true` and another `NODE_ENV` the guard cannot tell it apart.
+
+The seed contains no password of its own and is idempotent (safe to run repeatedly).
 Integration tests never use the seed: they start from empty tables (`TRUNCATE` before each test)
 on `aaharvatika_test`, which the test setup migrates with `prisma migrate deploy`.
 

@@ -2,10 +2,11 @@
  * Development seed: demo staff accounts and two messes, so the Messwala Panel can be
  * developed against realistic data.
  *
- *   npm run db:seed -w @aaharvatika/backend        (needs SEED_USER_PASSWORD in backend/.env)
+ *   ALLOW_SEED=true npm run db:seed -w @aaharvatika/backend    (needs SEED_USER_PASSWORD in backend/.env)
  *
  * Safety:
- *  - refuses NODE_ENV=production and any database whose name does not end in "_dev";
+ *  - refuses NODE_ENV=production always; otherwise needs ALLOW_SEED=true AND a database
+ *    named exactly "aaharvatika" or ending in "_dev" (see seed-guard.ts);
  *  - contains no password: every demo account uses SEED_USER_PASSWORD;
  *  - idempotent: running it again updates the same records instead of duplicating them.
  *
@@ -22,14 +23,19 @@ import { loadEnv } from "../src/config/env.js";
 import { createLogger } from "../src/config/logger.js";
 import { hashPassword } from "../src/modules/auth/password.js";
 import type { MessRole } from "../src/generated/prisma/client.js";
+import { seedRefusalReason } from "./seed-guard.js";
 
 const env = loadEnv();
-const databaseName = new URL(env.DATABASE_URL).pathname.replace(/^\//, "");
-
-if (env.NODE_ENV === "production" || !databaseName.endsWith("_dev")) {
-  console.error(`Refusing to seed "${databaseName}" (NODE_ENV=${env.NODE_ENV}). Seeding is only for *_dev databases.`);
+const refusal = seedRefusalReason({
+  nodeEnv: env.NODE_ENV,
+  databaseUrl: env.DATABASE_URL,
+  allowSeed: process.env["ALLOW_SEED"], // read here only: the running app has no use for it
+});
+if (refusal) {
+  console.error(refusal);
   process.exit(1);
 }
+const databaseName = new URL(env.DATABASE_URL).pathname.replace(/^\//, "");
 
 const password = process.env["SEED_USER_PASSWORD"];
 if (!password || password.length < 10) {
