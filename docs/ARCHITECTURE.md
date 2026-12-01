@@ -106,7 +106,7 @@ fakes or a test database and nothing is read from the environment at import time
 
 - Structured JSON (pino), one object per line, ISO timestamps.
 - Never logged: query strings, `Authorization`, `Cookie`, `Set-Cookie`, and fields named
-  `password`, `passwordHash`, `token`, `accessToken`, `refreshToken`, `otp`, `databaseUrl`
+  `password`, `passwordHash`, `token`, `accessToken`, `refreshToken`, `otp`, `phone`, `databaseUrl`
   (redacted at the top level and up to two objects deep — `SENSITIVE_KEYS` in
   `src/config/logger.ts`). Deeper nesting is not covered: never log whole request bodies or
   user records; log only the fields you need.
@@ -167,3 +167,227 @@ npm ls effect          # must NOT say "overridden"
 npm audit              # must report 0 vulnerabilities
 npm test
 ```
+
+---
+
+## Identity and tenancy
+
+_Decided 2026-11-30 (Phase 2, revised after review)._
+
+### User types
+
+There are exactly **three** user types. There is **no platform Admin user type**.
+
+| Type | How they interact | Dashboard sign-in |
+|---|---|---|
+| `MESSWALA` | Owns and manages messes through the Messwala Panel | email + password |
+| `KITCHEN_STAFF` | Restricted kitchen interface | email + password |
+| `STUDENT` | Primarily WhatsApp | **none** — identified by phone number |
+
+A type is a person's role **in a particular mess** (`MessMember.role`), so one person can
+belong to many messes, with exactly one role in each.
+
+### Concepts
+
+| Concept | Model | Notes |
+|---|---|---|
+| Identity | `User` | One per person. Staff: `email` + `passwordHash`. Students: `phone` (E.164), no password |
+| Tenant | `Mess` | The isolation boundary |
+| Membership | `MessMember` | Role in one mess; `displayName` = how that mess knows a student; `deactivatedAt` null = active; `wrongNumberAt` = permanently retired |
+| Session | `Session` | Dashboard sessions only |
+| Audit | `AuditLog` | Append-only (DB trigger). Never contains passwords, tokens, emails or phone numbers |
+
+### Ownership
+
+The `MESSWALA` role **is** ownership; there is no separate owner field or role.
+
+- Creating a mess makes the creator its `MESSWALA` (same transaction).
+- A mess may have several messwalas (partners); they have equal authority, **including
+  deactivating each other**.
+- Nobody may change or deactivate themselves, and only a messwala can act on a messwala, so
+  **a mess always keeps at least one active messwala**.
+- Membership changes lock the mess row and re-read the actor's role and the mess status inside
+  the lock, so concurrent changes are serialized and decided on current data.
+
+| Actor | May add / change / deactivate / reactivate | Dashboard permissions |
+|---|---|---|
+| `MESSWALA` | messwalas, kitchen staff, students | `mess:view`, `members:view`, `members:manage` |
+| `KITCHEN_STAFF` | nobody | `mess:view` only — cannot see the member list or student phones |
+| `STUDENT` | nobody | **none** |
+
+A student membership never changes role, and staff are never converted into students
+(`409 STUDENT_ROLE_FIXED`): one is a phone identity, the other an email account.
+
+### Mess status
+
+**Decision: a `PENDING` mess does NOT allow normal operations. It is open for setup only.**
+
+| Status | Setup (view mess, manage staff) | Operations (students, and later menus, meals, payments…) | Student WhatsApp access |
+|---|---|---|---|
+| `PENDING` (every new mess) | ✔ | ✘ `403 MESS_NOT_ACTIVE` | ✘ |
+| `ACTIVE` | ✔ | ✔ | ✔ |
+| `SUSPENDED` | ✘ `403 MESS_SUSPENDED` | ✘ | ✘ |
+
+Why: registration is public and a mess will collect student phone numbers and money, so it
+should be checked before it can do either.
+
+Enforcement is **deny by default**: `requireMessAccess(prisma, permission)` rejects `PENDING`
+messes unless the route passes `{ allowPending: true }`. Only setup routes may pass it. Rules
+that depend on the request body (student enrolment) are enforced in the service, inside the lock.
+
+Because there is no Admin user type, **approval is not an API operation**. Someone with server
+access runs the operator command (audited):
+
+```bash
+npm run mess:status -w @aaharvatika/backend -- <messId> ACTIVE     # or PENDING / SUSPENDED
+```
+
+### Students and WhatsApp
+
+- Students are enrolled by a messwala with a phone number and a name (kept only on that membership). No account sign-up,
+  password or session is involved. The same phone reuses the same identity across messes.
+- `findStudentMemberships(prisma, phone)` (`modules/students/`) is the access boundary for the
+  future WhatsApp channel: only **confirmed** `STUDENT` memberships, in `ACTIVE` messes, of a
+  non-disabled user. **The caller must have taken the number from a signature-verified WhatsApp webhook**;
+  the number is the credential. No HTTP route exposes it, and no webhook exists yet.
+- Each mess sees only its own `displayName` for a student, never another mess's.
+- Dashboard registration does not accept a phone number: an unverified claim would let anyone
+  take over a student's identity.
+
+### Student phone numbers, consent and the WhatsApp webhook
+
+**Normalization** (`phoneSchema`): E.164 only; never guesses a country code or strips a trunk
+zero; `+91` must be a 10-digit mobile number (6–9…). A wrong but well-formed number cannot be
+detected by format.
+
+**Confirmation gate.** Enrolment by a messwala is only a claim. `MessMember.whatsappConfirmedAt`
+is null until the number's holder confirms that membership; until then it grants no WhatsApp
+access. Nothing sets it yet, so **no student has WhatsApp access today**.
+
+Requirements before any WhatsApp feature is built (not implemented):
+
+1. **Sender verification:** verify the provider's HMAC signature over the raw request body
+   (constant-time), reject otherwise; process each event once (idempotency key); take the sender
+   only from the verified payload. Providers may omit the phone number from webhooks, so the
+   identity field must be confirmed against current provider documentation first.
+2. **Consent:** record per student **and per mess** how and when they opted in, and honour
+   opt-out. Send nothing to a number before opt-in, apart from an approved opt-in request.
+3. **Confirmation content:** the opt-in request names the mess only — no student name, dues or
+   history — because the recipient may be the wrong person.
+4. **Ownership of data:** student records (subscriptions, payments) attach to the membership id,
+   never to the phone number or user id. A wrong number is corrected only as described in
+   [Wrong phone numbers](#wrong-phone-numbers). Confirm a membership by its id, never by "every
+   row with this phone".
+5. **Recycled numbers:** operators reassign numbers, so confirmation needs an expiry or re-check
+   rule.
+
+**Open risk — undetected wrong number.** Confirmation proves control of a number, not that its
+holder is the student the mess meant. Until someone notices and marks it, a wrong recipient who
+accepts the opt-in would gain access to that membership. Before the confirmation flow is built,
+decide on a second factor (e.g. a one-time code the mess hands to the student in person).
+
+### Wrong phone numbers
+
+When a student was enrolled under the wrong number:
+
+1. **Mark it** (`POST …/members/:memberId/wrong-number`, messwala only, active or deactivated).
+   One-way. Sets `wrongNumberAt`, deactivates, clears WhatsApp confirmation, audits
+   `member.marked_wrong_number` (keeping the cleared values). The record is then **frozen**: it
+   can never be reactivated, confirmed or edited, and keeps its id and history.
+2. **Add the right number** with `replacesMemberId`. This creates a new, unconfirmed membership
+   linked to the old one. **Nothing is copied or moved.**
+
+| Case | Result |
+|---|---|
+| Adding the marked number again | `409 PHONE_PREVIOUSLY_WRONG` |
+| The number's real holder joins this mess (or the mark was a mistake) | Add with `acknowledgePreviousWrongNumber: true` → a **new, empty** membership; audited |
+| Replacement pointing at a number marked wrong in this mess | Always refused |
+| Right number already has a membership here | `409 MEMBER_EXISTS` / `MEMBER_INACTIVE` — reactivate that one; no link is made |
+| Other messes | Unaffected, and not told |
+
+A mistaken mark cannot be undone, and the old history stays on the old record.
+
+**Rules for future features:** show history through `replacesMemberId` only deliberately (e.g.
+to the messwala, or to a student after the replacement is confirmed). Anything the wrong holder
+may have created through WhatsApp before the mark needs review first, never automatic transfer.
+
+The system cannot know a number is wrong until a messwala says so: an ordinary deactivation
+remains reactivatable, so wrong numbers must be **marked**, not just deactivated.
+
+### Deactivation and reactivation
+
+Memberships are history and are **never deleted**: later records (subscriptions, payments,
+meals) refer to the membership id.
+
+| Rule | Behaviour |
+|---|---|
+| Who | A `MESSWALA` of that mess; never on themselves |
+| Deactivate | Sets `deactivatedAt`; access ends on the next request; other messes unaffected; audited (`member.deactivated`) |
+| While inactive | Treated as a non-member everywhere; hidden from the member list unless `includeInactive=true`; cannot be changed (`409 MEMBER_INACTIVE`) |
+| Adding the same person again | Refused (`409 MEMBER_INACTIVE`) — never silently revived or overwritten |
+| Reactivate | Explicit; **the role must be stated**; same membership id; student ↔ staff conversion refused; never for a [wrong number](#wrong-phone-numbers) |
+| Students | Only in an `ACTIVE` mess; WhatsApp confirmation is cleared and must be given again |
+| Staff | Only if the account is still active |
+| Audit | `member.reactivated` records old and new role, when it was deactivated, and any cleared confirmation |
+
+**Every new query that grants access or counts members must filter `deactivatedAt: null`.**
+
+### Kitchen staff permissions
+
+`KITCHEN_STAFF` currently has `mess:view` only. **Each operational feature (cooking, meals,
+inventory, wastage, …) must define and get agreement on its kitchen-staff permissions before it
+is implemented.** Nothing is granted by default.
+
+### Invariants
+
+| Invariant | Enforced by |
+|---|---|
+| A mess never loses its last active `MESSWALA` | Self-change rule + mess row lock, **and** a deferred database trigger |
+| Memberships are never deleted | No delete endpoint; database trigger; in production also `REVOKE DELETE` |
+| All messwalas have equal authority | One role, no ranking between holders |
+| One role per person per mess | Partial UNIQUE (`mess_id`, `user_id`) ignoring wrong-number records |
+| A wrong-number record is never active, confirmed or changed | Service checks; CHECK constraint and freeze trigger |
+| A membership never moves to another person, mess or phone number | Triggers on `mess_members` and `users.phone` |
+| A deactivated member loses access on the next request | Membership read and checked for `deactivatedAt` every time |
+| A membership/status change and its audit entry commit together | Same transaction |
+| Audit entries cannot be edited or deleted | Trigger; in production also `REVOKE UPDATE, DELETE` (the app role never has `TRUNCATE`) |
+
+Limits: the trigger protects removal/change, not creating a mess with no messwala (the service
+creates both in one transaction); a database owner can disable triggers or truncate; refused
+requests are not audited.
+
+### Future platform operations (roadmap)
+
+There is no platform Admin role or dashboard in the current scope. To be designed later:
+mess approval and suspension (today: operator command), platform subscriptions and commission,
+escalated complaints, disabling or erasing accounts, platform reports and integration health.
+
+### Authentication (staff dashboards)
+
+- **Opaque server-side sessions**: a 256-bit random token in an `HttpOnly`, `SameSite=Lax`,
+  `Path=/` cookie (`Secure` + `__Host-` prefix when `COOKIE_SECURE`); the database stores only
+  its SHA-256 hash and every request re-checks it. Absolute lifetime `SESSION_TTL_HOURS`.
+- **Passwords**: Node `crypto.scrypt` (N=2¹⁷, r=8, p=1), random salt, NFKC, constant-time
+  comparison. Policy: 10–128 characters.
+- **Login** gives the same `401` for unknown email, wrong password, disabled account and an
+  account with no password. An account without a password can never sign in.
+- Every login issues a new token and revokes the browser's previous one.
+- **CSRF**: `SameSite=Lax` and JSON-only mutations (415); no CORS.
+- **Rate limiting** (in memory): 30 auth requests / 15 min per IP; 5 failed logins / 15 min per
+  email.
+
+### Tenant isolation
+
+```
+/api/v1/messes/:messId/...
+  authenticate ─► requireAuth ─► requireMessAccess(prisma, permission[, {allowPending}]) ─► handler
+     none / malformed id → 404    SUSPENDED → 403    no permission → 403    PENDING → 403 (unless allowed)
+```
+
+1. Take the mess id **only** from `tenantOf(req)` — never from the body, query or headers.
+2. Scope every query on tenant data by `messId`.
+3. "Not a member" is 404, so the API does not reveal which messes exist.
+
+### Layers
+
+`*.routes.ts` (HTTP) and `*.service.ts` (rules + Prisma). No separate repository layer.

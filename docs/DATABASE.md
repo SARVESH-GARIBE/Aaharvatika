@@ -3,7 +3,52 @@
 This document will describe the PostgreSQL data model managed through Prisma: entities,
 relationships, keys, constraints, indexes, tenant-scoped data, and the migration process.
 
-_Status: in progress. No application tables exist yet (models start in Phase 2)._
+_Status: in progress. Phase 2 tables: `users`, `sessions`, `messes`, `mess_members`, `audit_logs`._
+
+## Tables (Phase 2)
+
+| Table | Purpose | Key constraints |
+|---|---|---|
+| `users` | One identity per person | `email` UNIQUE (staff), `phone` UNIQUE (students) and unchangeable once set (trigger); CHECKs: email or phone present; a password requires an email; email lower-case; phone E.164; name not blank |
+| `sessions` | Dashboard sessions | `token_hash` UNIQUE; FK `user_id` ON DELETE CASCADE; CHECK `expires_at > created_at` |
+| `messes` | Tenants | CHECK name not blank; `status` `PENDING/ACTIVE/SUSPENDED` |
+| `mess_members` | Role of a user in a mess | `role` `MESSWALA/KITCHEN_STAFF/STUDENT`; partial UNIQUE (`mess_id`, `user_id`) WHERE `wrong_number_at` IS NULL; CHECK a student has a `display_name`; `wrong_number_at` (student only; implies deactivated and unconfirmed; row frozen); `replaces_member_id` UNIQUE self-FK to a wrong-number row of the same mess; triggers forbid changing `mess_id`, `user_id` or the link; `whatsapp_confirmed_at` (student opt-in, null = no access); `deactivated_at` (null = active); trigger forbids DELETE; deferred trigger keeps at least one active `MESSWALA`; FKs ON DELETE RESTRICT |
+| `audit_logs` | Security audit trail | Append-only trigger rejects UPDATE and DELETE |
+
+All ids are UUIDv7, timestamps `timestamptz(3)`, names snake_case. Hand-written CHECKs, triggers
+and the partial index are in `backend/prisma/migrations/*_identity_and_tenancy/migration.sql`.
+Prisma cannot declare these, and `migrate diff` does not report them: keep them when changing
+`mess_members` or `users`. Because the index is partial, look a membership up with
+`findFirst({ where: { messId, userId, wrongNumberAt: null } })`.
+
+### Migration history note
+
+The `identity_and_tenancy` migration was **regenerated** during review (roles changed from
+OWNER/MANAGER/KITCHEN_STAFF). This was safe only because the first version was never committed,
+pushed or applied outside throwaway test databases. **Once a migration is committed, never edit
+or replace it — add a new migration.** A database that somehow has the first version applied
+must be recreated (`prisma migrate reset`, development only).
+
+## Development seed
+
+```bash
+# backend/.env must contain SEED_USER_PASSWORD (min 10 characters)
+npm run db:migrate -w @aaharvatika/backend
+npm run db:seed    -w @aaharvatika/backend
+```
+
+| Identity | Annapurna Mess | Bhojan Mess |
+|---|---|---|
+| `messwala@aaharvatika.test` | MESSWALA | — |
+| `messwala2@aaharvatika.test` | — | MESSWALA |
+| `kitchen@aaharvatika.test` | KITCHEN_STAFF | — |
+| `+12025550101` (student, no password) | STUDENT | STUDENT |
+| `+12025550102` (student, no password) | STUDENT | — |
+
+Seeded messes are `ACTIVE`. The seed refuses `NODE_ENV=production` and any database whose name does not end in `_dev`,
+contains no password of its own, and is idempotent (safe to run repeatedly).
+Integration tests never use the seed: they start from empty tables (`TRUNCATE` before each test)
+on `aaharvatika_test`, which the test setup migrates with `prisma migrate deploy`.
 
 ---
 
@@ -160,6 +205,10 @@ Then: `MIGRATION_DATABASE_URL` → `aaharvatika_owner` (used only by `npm run db
 
 ```sql
 REVOKE ALL ON TABLE public._prisma_migrations FROM aaharvatika_app;
+-- Audit log: the app may only add and read entries (second layer behind the append-only trigger).
+REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM aaharvatika_app;
+-- Memberships are deactivated, never deleted.
+REVOKE DELETE ON TABLE public.mess_members FROM aaharvatika_app;
 ```
 
 The default privileges above also cover Prisma's migration-history table, which would let the

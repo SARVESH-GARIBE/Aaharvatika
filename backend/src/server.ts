@@ -3,6 +3,8 @@ import { createApp } from "./app.js";
 import { createPrismaClient } from "./config/database.js";
 import { EnvValidationError, loadEnv } from "./config/env.js";
 import { createLogger } from "./config/logger.js";
+import { DEFAULT_SCRYPT_PARAMS } from "./modules/auth/password.js";
+import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 
 /** How long to wait for in-flight requests before forcing exit on shutdown. */
@@ -22,7 +24,22 @@ const env = startEnvironment();
 const logger = createLogger({ level: env.LOG_LEVEL });
 const prisma = createPrismaClient({ connectionString: env.DATABASE_URL, logger });
 const checkDatabase = createDatabaseHealthCheck(prisma, logger);
-const app = createApp({ logger, checkDatabase });
+const app = createApp({
+  logger,
+  prisma,
+  checkDatabase,
+  config: {
+    sessionTtlMs: env.SESSION_TTL_HOURS * 60 * 60 * 1000,
+    cookieSecure: env.COOKIE_SECURE,
+    trustProxyHops: env.TRUST_PROXY_HOPS,
+    passwordHashing: DEFAULT_SCRYPT_PARAMS,
+    authRateLimits: DEFAULT_AUTH_RATE_LIMITS,
+  },
+});
+
+if (!env.COOKIE_SECURE && env.NODE_ENV === "production") {
+  logger.warn("COOKIE_SECURE=false in production: session cookies will be sent over plain HTTP");
+}
 
 const server: Server = app.listen(env.PORT, (error?: Error) => {
   if (error) {

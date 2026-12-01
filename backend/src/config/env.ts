@@ -18,9 +18,20 @@ const envSchema = z.object({
     .refine((value) => /^postgres(ql)?:\/\/.+/.test(value), {
       message: "must be a postgresql:// connection string",
     }),
+  /** Absolute session lifetime in hours (default 7 days). */
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
+  /** Send the session cookie only over HTTPS. Defaults to true in production. */
+  COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+  /**
+   * Number of reverse proxies in front of the app whose X-Forwarded-For can be trusted
+   * (needed for correct client IPs in rate limiting and audit logs). 0 = none.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
 });
 
-export type Env = z.infer<typeof envSchema>;
+type RawEnv = z.infer<typeof envSchema>;
+
+export type Env = Omit<RawEnv, "COOKIE_SECURE"> & { COOKIE_SECURE: boolean };
 
 export class EnvValidationError extends Error {
   constructor(readonly problems: string[]) {
@@ -48,7 +59,11 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     });
     throw new EnvValidationError(problems);
   }
-  return result.data;
+  const { COOKIE_SECURE, ...rest } = result.data;
+  return {
+    ...rest,
+    COOKIE_SECURE: COOKIE_SECURE === undefined ? rest.NODE_ENV === "production" : COOKIE_SECURE === "true",
+  };
 }
 
 /** backend/.env, resolved from this file so it works from src/ (tsx) and dist/ (node). */

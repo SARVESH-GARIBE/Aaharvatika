@@ -1,15 +1,38 @@
 import express, { type Express } from "express";
 import helmet from "helmet";
 import type { Logger } from "pino";
+import type { PrismaClient } from "./config/database.js";
+import { authenticate } from "./middleware/authenticate.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
+import { requireJsonForMutations } from "./middleware/require-json.js";
+import { authRouter } from "./modules/auth/auth.routes.js";
+import { createAuthService } from "./modules/auth/auth.service.js";
+import type { ScryptParams } from "./modules/auth/password.js";
+import type { AuthRateLimits } from "./modules/auth/rate-limits.js";
+import { sessionCookieName } from "./modules/auth/session-token.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import type { DatabaseHealthCheck } from "./modules/health/health.service.js";
+import { messRouter } from "./modules/mess/mess.routes.js";
+import { createMessService } from "./modules/mess/mess.service.js";
+
+export interface AppConfig {
+  /** Absolute session lifetime. */
+  sessionTtlMs: number;
+  /** Secure (HTTPS-only) session cookie with the __Host- prefix. */
+  cookieSecure: boolean;
+  /** Reverse-proxy hops to trust for the client IP (0 = trust none). */
+  trustProxyHops: number;
+  passwordHashing: ScryptParams;
+  authRateLimits: AuthRateLimits;
+}
 
 export interface AppDependencies {
   logger: Logger;
+  prisma: PrismaClient;
   checkDatabase: DatabaseHealthCheck;
+  config: AppConfig;
 }
 
 /** Largest JSON body accepted. Raise per-route only when a feature needs it. */
@@ -21,18 +44,33 @@ export const JSON_BODY_LIMIT = "100kb";
  * can substitute fakes and no configuration is read at import time.
  */
 export function createApp(deps: AppDependencies): Express {
+  const { config, prisma } = deps;
   const app = express();
 
   // Do not advertise the framework in response headers.
   app.disable("x-powered-by");
+  // Only trust X-Forwarded-For from a known number of proxies; otherwise req.ip is the socket address.
+  app.set("trust proxy", config.trustProxyHops);
+
+  const authService = createAuthService(prisma, {
+    sessionTtlMs: config.sessionTtlMs,
+    passwordHashing: config.passwordHashing,
+  });
+  const messService = createMessService(prisma);
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
   app.use(helmet());
+  app.use(requireJsonForMutations);
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
-  // Routes — each module mounts under /api/v1/<module>.
+  // Public routes.
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
+
+  // Everything below knows who is calling (if anyone).
+  app.use("/api/v1", authenticate(authService, sessionCookieName(config.cookieSecure)));
+  app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
+  app.use("/api/v1/messes", messRouter(prisma, messService));
 
   // Must stay last.
   app.use(notFoundHandler);

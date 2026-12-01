@@ -1,6 +1,7 @@
 // Aaharvatika database schema (PostgreSQL).
 // Connection settings live in ../prisma.config.ts, not here (Prisma 7).
 // Models are added per feature, each with a migration (`npm run db:migrate -w @aaharvatika/backend`).
+// Conventions: UUIDv7 ids, snake_case tables/columns, timestamptz, every tenant-owned row has mess_id.
 
 generator client {
   provider               = "prisma-client"
@@ -13,4 +14,161 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ───────────────────────────── Identity ─────────────────────────────
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+
+  @@map("user_status")
+}
+
+/// A person. One identity across all messes, whatever their role in each.
+/// - Messwalas and kitchen staff sign in to the panels with email + password.
+/// - Students are identified by their WhatsApp phone number and have NO password:
+///   they never use dashboard authentication.
+/// The migration enforces: email or phone present; a password requires an email.
+model User {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  /// Dashboard login. Always stored trimmed and lower-case (CHECK constraint).
+  email        String?    @unique @db.VarChar(254)
+  /// WhatsApp identity in E.164 format, e.g. +919876543210 (CHECK constraint).
+  phone        String?    @unique @db.VarChar(16)
+  name         String     @db.VarChar(100)
+  /// scrypt hash with its parameters; null for users who never sign in to a dashboard
+  /// (students). Never returned by the API or logged.
+  passwordHash String?    @map("password_hash") @db.VarChar(255)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions    Session[]
+  memberships MessMember[]
+  auditLogs   AuditLog[]   @relation("AuditActor")
+
+  @@map("users")
+}
+
+/// A signed-in browser session. Only the SHA-256 hash of the cookie token is stored.
+model Session {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// ───────────────────────────── Tenancy ─────────────────────────────
+
+enum MessStatus {
+  /// Created, awaiting platform approval. Setup only: staff and profile can be managed,
+  /// students cannot be enrolled (see docs/ARCHITECTURE.md → Mess status).
+  PENDING
+  ACTIVE
+  /// Blocked. No member access.
+  SUSPENDED
+
+  @@map("mess_status")
+}
+
+/// A user's role within one mess. Exactly three user types exist on the platform.
+enum MessRole {
+  /// Owns and manages the mess through the Messwala Panel. A mess always has at least one.
+  MESSWALA
+  /// Restricted access through the kitchen interface.
+  KITCHEN_STAFF
+  /// Eats at the mess; interacts through WhatsApp, not the dashboards.
+  STUDENT
+
+  @@map("mess_role")
+}
+
+/// A mess business: the tenant boundary.
+model Mess {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  name      String     @db.VarChar(120)
+  status    MessStatus @default(PENDING)
+  /// IANA time zone used to compute the mess's business date.
+  timeZone  String     @default("Asia/Kolkata") @map("time_zone") @db.VarChar(64)
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members   MessMember[]
+  auditLogs AuditLog[]
+
+  @@map("messes")
+}
+
+/// A user's membership in one mess, with exactly one role there (wrong-number rows aside). A user may belong to
+/// many messes with a different role in each (e.g. a student of two messes).
+model MessMember {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  messId              String    @map("mess_id") @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  role                MessRole
+  /// The name THIS mess uses for the member (required for students). Kept per mess so one
+  /// mess can neither see nor overwrite the name another mess recorded for the same person.
+  displayName         String?   @map("display_name") @db.VarChar(100)
+  /// STUDENT only: when the holder of the phone number confirmed THIS membership over
+  /// WhatsApp (opt-in). Null = no WhatsApp access and no messages. Nothing sets it yet.
+  whatsappConfirmedAt DateTime? @map("whatsapp_confirmed_at") @db.Timestamptz(3)
+  /// Null = active. Memberships are never deleted (DB trigger): they are deactivated, so
+  /// the id and everything that refers to it survive. Every access check must filter on this.
+  deactivatedAt       DateTime? @map("deactivated_at") @db.Timestamptz(3)
+  /// STUDENT only: the phone number on this membership was wrong. One-way: the row is then
+  /// frozen (DB trigger), stays deactivated and unconfirmed, and keeps its own history.
+  wrongNumberAt       DateTime? @map("wrong_number_at") @db.Timestamptz(3)
+  /// The wrong-number membership (same mess) that this one replaces. Set only at creation.
+  /// A link for the record: nothing is moved or merged.
+  replacesMemberId    String?   @unique @map("replaces_member_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  replaces   MessMember? @relation("Replacement", fields: [replacesMemberId], references: [id], onDelete: Restrict)
+  replacedBy MessMember? @relation("Replacement")
+
+  // One membership per person per mess is a PARTIAL unique index in the migration
+  // (mess_members_one_current, WHERE wrong_number_at IS NULL), which Prisma cannot declare.
+  @@index([userId])
+  @@index([messId, role])
+  @@map("mess_members")
+}
+
+// ───────────────────────────── Audit ─────────────────────────────
+
+/// Append-only record of security-sensitive actions. Never store secrets here.
+model AuditLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// Null for platform-level actions (e.g. sign-in).
+  messId      String?  @map("mess_id") @db.Uuid
+  /// Null when no authenticated user (e.g. failed sign-in for an unknown email).
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  /// Dotted action name, e.g. "member.role_changed".
+  action      String   @db.VarChar(64)
+  targetType  String?  @map("target_type") @db.VarChar(32)
+  targetId    String?  @map("target_id") @db.Uuid
+  /// Non-sensitive details only.
+  metadata    Json?    @db.JsonB
+  ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess  Mess? @relation(fields: [messId], references: [id], onDelete: Restrict)
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([messId, createdAt(sort: Desc)])
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("audit_logs")
 }

@@ -1,8 +1,8 @@
 # Aaharvatika
 
-A mess management platform connecting **Admins**, **Messwalas** (mess owners), **Kitchen Staff** and **Students**.
+A mess management platform connecting **Messwalas** (mess owners), **Kitchen Staff** and **Students**.
 
-> **Status:** Repository foundation only. No application features are implemented yet.
+> **Status:** Backend foundation, identity and tenancy. No frontend or business features yet.
 
 ## Repository layout
 

@@ -11,6 +11,8 @@ export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
+    // Development data only; the script refuses production and non-"_dev" databases.
+    seed: "tsx prisma/seed.ts",
   },
   datasource: {
     // Migrations may use a separate, more privileged role (MIGRATION_DATABASE_URL)

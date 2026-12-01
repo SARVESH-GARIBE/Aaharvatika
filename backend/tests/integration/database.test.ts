@@ -1,8 +1,8 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createApp } from "../../src/app.js";
 import { createPrismaClient, type PrismaClient } from "../../src/config/database.js";
 import { createDatabaseHealthCheck } from "../../src/modules/health/health.service.js";
+import { buildTestApp } from "../helpers/app.js";
 import { createCapturingLogger } from "../helpers/capture-logger.js";
 import { getTestDatabaseUrl, withUnreachablePort, withWrongPassword } from "../helpers/test-database.js";
 
@@ -52,7 +52,7 @@ describe("PostgreSQL connection via Prisma", () => {
 
   it("GET /api/v1/health/ready returns 200 with a real database", async () => {
     const { logger } = createCapturingLogger();
-    const app = createApp({ logger, checkDatabase: createDatabaseHealthCheck(prisma, logger) });
+    const { app } = buildTestApp({ logger, checkDatabase: createDatabaseHealthCheck(prisma, logger) });
     const res = await request(app).get("/api/v1/health/ready");
 
     expect(res.status).toBe(200);
@@ -82,7 +82,7 @@ describe("health check against a failing database", () => {
 
   it("GET /api/v1/health/ready returns 503 with no connection details in the body", async () => {
     const { logger } = createCapturingLogger();
-    const app = createApp({
+    const { app } = buildTestApp({
       logger,
       checkDatabase: createDatabaseHealthCheck(client(withWrongPassword(testDatabaseUrl)), logger),
     });

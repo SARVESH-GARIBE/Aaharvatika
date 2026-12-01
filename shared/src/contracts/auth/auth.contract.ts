@@ -1,0 +1,74 @@
+import { z } from "zod";
+import { MESS_ROLES } from "../../permissions.js";
+
+/** Emails are compared case-insensitively: always trimmed and lower-cased. */
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .pipe(z.email({ message: "Invalid email address" }));
+
+/**
+ * WhatsApp phone number, normalized to E.164 ("+" country code + number, e.g. +919876543210).
+ * Spaces, hyphens, dots and brackets are removed. Nothing is ever guessed or repaired:
+ *   - a number without "+" and country code is rejected;
+ *   - a "(0)" trunk prefix is rejected (removing only the brackets would give a DIFFERENT number);
+ *   - Indian numbers (+91) must be exactly 10 digits starting 6–9 (the mobile range).
+ * Format checks cannot catch a wrong-but-valid number; see the student confirmation gate.
+ */
+export const phoneSchema = z
+  .string()
+  .max(32, "Phone number is too long")
+  .refine((value) => !/\(\s*0\s*\)/.test(value), 'Remove the "(0)" from the phone number')
+  .transform((value) => value.replace(/[\s\-().]/g, ""))
+  .pipe(
+    z
+      .string()
+      .regex(/^\+[1-9]\d{7,14}$/, "Phone must be in international format, e.g. +919876543210")
+      .refine((value) => !value.startsWith("+91") || /^\+91[6-9]\d{9}$/.test(value), "Not a valid Indian mobile number"),
+  );
+
+/**
+ * Passwords are never trimmed or otherwise altered.
+ * Length rules follow NIST SP 800-63B: a minimum length, a generous maximum, no composition rules.
+ */
+export const passwordSchema = z
+  .string()
+  .min(10, "Password must be at least 10 characters")
+  .max(128, "Password must be at most 128 characters");
+
+export const registerRequestSchema = z.object({
+  email: emailSchema,
+  name: z.string().trim().min(1, "Name is required").max(100),
+  password: passwordSchema,
+});
+export type RegisterRequest = z.infer<typeof registerRequestSchema>;
+
+export const loginRequestSchema = z.object({
+  email: emailSchema,
+  // Do not apply the length rules here: a wrong password should get the same
+  // "invalid credentials" answer, not a validation error that leaks policy details.
+  password: z.string().min(1).max(1024),
+});
+export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+export interface PublicUser {
+  id: string;
+  /** Dashboard users always have an email; it is null only for WhatsApp-only users. */
+  email: string | null;
+  name: string;
+}
+
+export interface MembershipSummary {
+  messId: string;
+  messName: string;
+  messStatus: "PENDING" | "ACTIVE" | "SUSPENDED";
+  role: (typeof MESS_ROLES)[number];
+}
+
+/** Body of GET /auth/me and of successful register/login responses. */
+export interface CurrentUserResponse {
+  user: PublicUser;
+  memberships: MembershipSummary[];
+}

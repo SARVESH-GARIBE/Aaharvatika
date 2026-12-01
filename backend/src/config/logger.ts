@@ -15,6 +15,7 @@ export const SENSITIVE_KEYS = [
   "accessToken",
   "refreshToken",
   "otp",
+  "phone",
   "databaseUrl",
 ];
 

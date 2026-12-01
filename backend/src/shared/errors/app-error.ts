@@ -27,6 +27,22 @@ export class AppError extends Error {
     return new AppError(404, "NOT_FOUND", message);
   }
 
+  static unauthenticated(message = "Authentication required"): AppError {
+    return new AppError(401, "UNAUTHENTICATED", message);
+  }
+
+  static forbidden(message = "You do not have permission to perform this action"): AppError {
+    return new AppError(403, "FORBIDDEN", message);
+  }
+
+  static messNotActive(): AppError {
+    return new AppError(403, "MESS_NOT_ACTIVE", "This mess is not active yet");
+  }
+
+  static conflict(code: string, message: string): AppError {
+    return new AppError(409, code, message);
+  }
+
   /**
    * Converts a Zod error from validating REQUEST input into a 400.
    * Only field paths and rule messages are kept — never the submitted values.

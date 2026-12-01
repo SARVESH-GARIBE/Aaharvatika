@@ -20,7 +20,28 @@ describe("parseEnv", () => {
       PORT: 4000,
       LOG_LEVEL: "info",
       DATABASE_URL: SECRET_URL,
+      SESSION_TTL_HOURS: 168,
+      COOKIE_SECURE: false,
+      TRUST_PROXY_HOPS: 0,
     });
+  });
+
+  it("makes session cookies Secure by default in production only", () => {
+    expect(parseEnv({ DATABASE_URL: SECRET_URL, NODE_ENV: "production" }).COOKIE_SECURE).toBe(true);
+    expect(parseEnv({ DATABASE_URL: SECRET_URL, NODE_ENV: "development" }).COOKIE_SECURE).toBe(false);
+    expect(parseEnv({ DATABASE_URL: SECRET_URL, NODE_ENV: "production", COOKIE_SECURE: "false" }).COOKIE_SECURE).toBe(false);
+    expect(parseEnv({ DATABASE_URL: SECRET_URL, COOKIE_SECURE: "true" }).COOKIE_SECURE).toBe(true);
+  });
+
+  it.each([
+    ["SESSION_TTL_HOURS", "0"],
+    ["SESSION_TTL_HOURS", "721"],
+    ["COOKIE_SECURE", "yes"],
+    ["TRUST_PROXY_HOPS", "-1"],
+    ["TRUST_PROXY_HOPS", "11"],
+  ])("rejects invalid %s=%s", (name, value) => {
+    const error = expectEnvError({ DATABASE_URL: SECRET_URL, [name]: value });
+    expect(error.problems.some((p) => p.startsWith(`${name}:`))).toBe(true);
   });
 
   it("accepts both postgres:// and postgresql:// schemes", () => {

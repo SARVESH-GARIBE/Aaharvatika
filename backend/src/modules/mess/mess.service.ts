@@ -1,0 +1,396 @@
+import type {
+  AddMemberRequest,
+  ChangeMemberRoleRequest,
+  CreateMessRequest,
+  MemberResponse,
+  MessResponse,
+  MessRole,
+  ReactivateMemberRequest,
+} from "@aaharvatika/shared";
+import type { PrismaClient } from "../../config/database.js";
+import { Prisma } from "../../generated/prisma/client.js";
+import { AppError } from "../../shared/errors/app-error.js";
+import type { TenantContext } from "../../shared/http/request-context.js";
+import { recordAudit } from "../audit/audit.service.js";
+import { canAssignRole, canManageRole } from "./role-policy.js";
+
+/** Who is acting, and from where (for the audit log). */
+export interface Actor {
+  userId: string;
+  ipAddress: string | undefined;
+}
+
+const memberSelect = {
+  id: true,
+  userId: true,
+  role: true,
+  displayName: true,
+  createdAt: true,
+  deactivatedAt: true,
+  whatsappConfirmedAt: true,
+  wrongNumberAt: true,
+  replacesMemberId: true,
+  user: { select: { name: true, email: true, phone: true, status: true, passwordHash: true } },
+} satisfies Prisma.MessMemberSelect;
+
+function toMemberResponse(m: Prisma.MessMemberGetPayload<{ select: typeof memberSelect }>): MemberResponse {
+  const isStudent = m.role === "STUDENT";
+  return {
+    id: m.id,
+    // Prefer this mess's own name for the person; never another mess's.
+    name: m.displayName ?? m.user.name,
+    // Expose only the contact this role is managed by.
+    email: isStudent ? null : m.user.email,
+    phone: isStudent ? m.user.phone : null,
+    role: m.role,
+    createdAt: m.createdAt.toISOString(),
+    deactivatedAt: m.deactivatedAt?.toISOString() ?? null,
+    wrongNumberAt: m.wrongNumberAt?.toISOString() ?? null,
+    replacesMemberId: m.replacesMemberId,
+  };
+}
+
+function toMessResponse(m: { id: string; name: string; status: MessResponse["status"]; timeZone: string; createdAt: Date }): MessResponse {
+  return { id: m.id, name: m.name, status: m.status, timeZone: m.timeZone, createdAt: m.createdAt.toISOString() };
+}
+
+/** Neutral name for phone-only identities. */
+const STUDENT_IDENTITY_NAME = "Student";
+
+const MEMBER_NOT_FOUND = () => AppError.notFound("Member not found");
+const MEMBER_INACTIVE = () =>
+  AppError.conflict("MEMBER_INACTIVE", "This membership is deactivated. Reactivate it instead");
+const MEMBER_WRONG_NUMBER = () =>
+  AppError.conflict("MEMBER_WRONG_NUMBER", "This membership has a wrong phone number and can never be used again");
+
+/**
+ * Inside a transaction: lock the mess row so membership changes for one mess run one at a
+ * time, then re-read the mess status and the ACTOR's current role. What the middleware saw
+ * may be stale by now (e.g. two messwalas removing each other at the same moment).
+ */
+async function lockMess(
+  tx: Prisma.TransactionClient,
+  messId: string,
+  actorUserId: string,
+): Promise<{ actorRole: MessRole; messStatus: MessResponse["status"] }> {
+  await tx.$queryRaw`SELECT 1 FROM messes WHERE id = ${messId}::uuid FOR UPDATE`;
+  const actor = await tx.messMember.findFirst({
+    where: { messId, userId: actorUserId, wrongNumberAt: null },
+    select: { role: true, deactivatedAt: true, mess: { select: { status: true } } },
+  });
+  if (!actor || actor.deactivatedAt !== null) throw AppError.forbidden();
+  if (actor.mess.status === "SUSPENDED") throw new AppError(403, "MESS_SUSPENDED", "This mess has been suspended");
+  return { actorRole: actor.role, messStatus: actor.mess.status };
+}
+
+/** An existing dashboard account that can be added as staff. */
+async function findStaffUserId(tx: Prisma.TransactionClient, email: string): Promise<string> {
+  const user = await tx.user.findUnique({ where: { email }, select: { id: true, status: true, passwordHash: true } });
+  if (!user || user.status !== "ACTIVE" || user.passwordHash === null) {
+    throw new AppError(404, "USER_NOT_FOUND", "No active account exists with this email");
+  }
+  return user.id;
+}
+
+/**
+ * The single identity for a phone number, created if new. An existing identity is reused
+ * and left unchanged. The mess-supplied name is NOT stored on the shared identity (it may
+ * belong to another person if the number was mistyped); it lives only in the membership. `skipDuplicates` (ON CONFLICT DO NOTHING) makes two messes adding
+ * the same new number at the same moment safe.
+ */
+async function findOrCreateStudentUserId(tx: Prisma.TransactionClient, phone: string): Promise<string> {
+  await tx.user.createMany({ data: [{ phone, name: STUDENT_IDENTITY_NAME }], skipDuplicates: true });
+  const user = await tx.user.findUniqueOrThrow({ where: { phone }, select: { id: true } });
+  return user.id;
+}
+
+/**
+ * Before adding a student: the number must not be quietly re-linked after being marked wrong in
+ * this mess, and a replacement link must point at an unreplaced wrong-number membership here.
+ * Other messes' records are never consulted.
+ */
+async function checkStudentEnrolment(
+  tx: Prisma.TransactionClient,
+  messId: string,
+  userId: string,
+  input: Extract<AddMemberRequest, { role: "STUDENT" }>,
+): Promise<void> {
+  if (input.replacesMemberId !== undefined) {
+    const replaced = await tx.messMember.findFirst({
+      where: { id: input.replacesMemberId, messId },
+      select: { wrongNumberAt: true, replacedBy: { select: { id: true } } },
+    });
+    if (!replaced) throw MEMBER_NOT_FOUND();
+    if (replaced.wrongNumberAt === null) {
+      throw AppError.conflict("MEMBER_NOT_MARKED_WRONG", "Mark that membership as a wrong number first");
+    }
+    if (replaced.replacedBy) {
+      throw AppError.conflict("MEMBER_ALREADY_REPLACED", "That membership already has a replacement");
+    }
+  }
+
+  const wasWrong = await tx.messMember.findFirst({
+    where: { messId, userId, wrongNumberAt: { not: null } },
+    select: { id: true },
+  });
+  // A replacement never goes to a number already marked wrong, acknowledged or not.
+  if (wasWrong && (input.replacesMemberId !== undefined || !input.acknowledgePreviousWrongNumber)) {
+    throw AppError.conflict("PHONE_PREVIOUSLY_WRONG", "This number was marked as wrong in this mess");
+  }
+}
+
+export function createMessService(prisma: PrismaClient) {
+  return {
+    /** Creates a mess and makes the creator its MESSWALA — atomically, with an audit record. */
+    async createMess(input: CreateMessRequest, actor: Actor): Promise<MessResponse> {
+      return prisma.$transaction(async (tx) => {
+        const mess = await tx.mess.create({ data: { name: input.name } });
+        await tx.messMember.create({ data: { messId: mess.id, userId: actor.userId, role: "MESSWALA" } });
+        await recordAudit(tx, {
+          action: "mess.created",
+          actorUserId: actor.userId,
+          messId: mess.id,
+          targetType: "mess",
+          targetId: mess.id,
+          metadata: { name: mess.name },
+          ipAddress: actor.ipAddress,
+        });
+        return toMessResponse(mess);
+      });
+    },
+
+    async getMess(tenant: TenantContext): Promise<MessResponse> {
+      const mess = await prisma.mess.findUniqueOrThrow({ where: { id: tenant.messId } });
+      return toMessResponse(mess);
+    },
+
+    async listMembers(tenant: TenantContext, includeInactive: boolean): Promise<MemberResponse[]> {
+      const members = await prisma.messMember.findMany({
+        where: { messId: tenant.messId, ...(includeInactive ? {} : { deactivatedAt: null }) },
+        orderBy: { createdAt: "asc" },
+        select: memberSelect,
+      });
+      return members.map(toMemberResponse);
+    },
+
+    async addMember(tenant: TenantContext, input: AddMemberRequest, actor: Actor): Promise<MemberResponse> {
+      try {
+        return await prisma.$transaction(async (tx) => {
+          const { actorRole, messStatus } = await lockMess(tx, tenant.messId, actor.userId);
+          if (!canAssignRole(actorRole, input.role)) throw AppError.forbidden();
+          // Students are real operations (meals, money, messages): only approved messes.
+          if (input.role === "STUDENT" && messStatus !== "ACTIVE") throw AppError.messNotActive();
+
+          const userId =
+            input.role === "STUDENT"
+              ? await findOrCreateStudentUserId(tx, input.phone)
+              : await findStaffUserId(tx, input.email);
+
+          // A deactivated membership is never silently revived or overwritten by "add".
+          const existing = await tx.messMember.findFirst({
+            where: { messId: tenant.messId, userId, wrongNumberAt: null },
+            select: { deactivatedAt: true },
+          });
+          if (existing && existing.deactivatedAt !== null) throw MEMBER_INACTIVE();
+          if (input.role === "STUDENT") await checkStudentEnrolment(tx, tenant.messId, userId, input);
+
+          const member = await tx.messMember.create({
+            data: {
+              messId: tenant.messId,
+              userId,
+              role: input.role,
+              ...(input.role === "STUDENT"
+                ? { displayName: input.name, replacesMemberId: input.replacesMemberId ?? null }
+                : {}),
+            },
+            select: memberSelect,
+          });
+          await recordAudit(tx, {
+            action: "member.added",
+            actorUserId: actor.userId,
+            messId: tenant.messId,
+            targetType: "member",
+            targetId: member.id,
+            // No phone/email: audit rows are permanent.
+            metadata: {
+              userId,
+              role: input.role,
+              ...(input.role === "STUDENT" && input.replacesMemberId ? { replacesMemberId: input.replacesMemberId } : {}),
+              ...(input.role === "STUDENT" && input.acknowledgePreviousWrongNumber
+                ? { acknowledgedPreviousWrongNumber: true }
+                : {}),
+            },
+            ipAddress: actor.ipAddress,
+          });
+          return toMemberResponse(member);
+        });
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          throw AppError.conflict("MEMBER_EXISTS", "This person is already a member of this mess");
+        }
+        throw err;
+      }
+    },
+
+    async changeRole(tenant: TenantContext, memberId: string, input: ChangeMemberRoleRequest, actor: Actor): Promise<MemberResponse> {
+      return prisma.$transaction(async (tx) => {
+        const { actorRole } = await lockMess(tx, tenant.messId, actor.userId);
+        // Scoped by mess: a member id from another mess is simply "not found".
+        const member = await tx.messMember.findFirst({ where: { id: memberId, messId: tenant.messId }, select: memberSelect });
+        if (!member) throw MEMBER_NOT_FOUND();
+        if (member.userId === actor.userId) {
+          throw new AppError(403, "CANNOT_MODIFY_SELF", "You cannot change your own role");
+        }
+        if (!canManageRole(actorRole, member.role) || !canAssignRole(actorRole, input.role)) {
+          throw AppError.forbidden();
+        }
+        if (member.role === "STUDENT") {
+          throw AppError.conflict("STUDENT_ROLE_FIXED", "A student membership cannot be turned into a staff role");
+        }
+        if (member.deactivatedAt !== null) throw MEMBER_INACTIVE();
+        if (member.role === input.role) return toMemberResponse(member);
+
+        const updated = await tx.messMember.update({ where: { id: member.id }, data: { role: input.role }, select: memberSelect });
+        await recordAudit(tx, {
+          action: "member.role_changed",
+          actorUserId: actor.userId,
+          messId: tenant.messId,
+          targetType: "member",
+          targetId: member.id,
+          metadata: { userId: member.userId, from: member.role, to: input.role },
+          ipAddress: actor.ipAddress,
+        });
+        return toMemberResponse(updated);
+      });
+    },
+
+    /** Ends access immediately. The record, its id and its history are kept. */
+    async deactivateMember(tenant: TenantContext, memberId: string, actor: Actor): Promise<MemberResponse> {
+      return prisma.$transaction(async (tx) => {
+        const { actorRole } = await lockMess(tx, tenant.messId, actor.userId);
+        const member = await tx.messMember.findFirst({ where: { id: memberId, messId: tenant.messId }, select: memberSelect });
+        if (!member) throw MEMBER_NOT_FOUND();
+        if (member.userId === actor.userId) {
+          throw new AppError(403, "CANNOT_MODIFY_SELF", "You cannot deactivate yourself");
+        }
+        if (!canManageRole(actorRole, member.role)) throw AppError.forbidden();
+        if (member.deactivatedAt !== null) {
+          throw AppError.conflict("MEMBER_ALREADY_INACTIVE", "This membership is already deactivated");
+        }
+
+        const updated = await tx.messMember.update({
+          where: { id: member.id },
+          data: { deactivatedAt: new Date() },
+          select: memberSelect,
+        });
+        await recordAudit(tx, {
+          action: "member.deactivated",
+          actorUserId: actor.userId,
+          messId: tenant.messId,
+          targetType: "member",
+          targetId: member.id,
+          metadata: { userId: member.userId, role: member.role },
+          ipAddress: actor.ipAddress,
+        });
+        return toMemberResponse(updated);
+      });
+    },
+
+    /**
+     * Brings the SAME membership back, with the role the messwala states now. A student's
+     * WhatsApp confirmation is cleared: the number must be confirmed again.
+     */
+    async reactivateMember(
+      tenant: TenantContext,
+      memberId: string,
+      input: ReactivateMemberRequest,
+      actor: Actor,
+    ): Promise<MemberResponse> {
+      return prisma.$transaction(async (tx) => {
+        const { actorRole, messStatus } = await lockMess(tx, tenant.messId, actor.userId);
+        const member = await tx.messMember.findFirst({ where: { id: memberId, messId: tenant.messId }, select: memberSelect });
+        if (!member) throw MEMBER_NOT_FOUND();
+        if (!canManageRole(actorRole, member.role) || !canAssignRole(actorRole, input.role)) {
+          throw AppError.forbidden();
+        }
+        if (member.wrongNumberAt !== null) throw MEMBER_WRONG_NUMBER();
+        if (member.deactivatedAt === null) {
+          throw AppError.conflict("MEMBER_ALREADY_ACTIVE", "This membership is already active");
+        }
+        const isStudent = member.role === "STUDENT";
+        if (isStudent !== (input.role === "STUDENT")) {
+          throw AppError.conflict("STUDENT_ROLE_FIXED", "Student and staff memberships cannot be converted");
+        }
+        if (isStudent && messStatus !== "ACTIVE") throw AppError.messNotActive();
+        if (!isStudent && (member.user.status !== "ACTIVE" || member.user.passwordHash === null)) {
+          throw new AppError(404, "USER_NOT_FOUND", "This person's account is not active");
+        }
+
+        const updated = await tx.messMember.update({
+          where: { id: member.id },
+          data: { deactivatedAt: null, role: input.role, whatsappConfirmedAt: null },
+          select: memberSelect,
+        });
+        await recordAudit(tx, {
+          action: "member.reactivated",
+          actorUserId: actor.userId,
+          messId: tenant.messId,
+          targetType: "member",
+          targetId: member.id,
+          // History that the update overwrites is kept here.
+          metadata: {
+            userId: member.userId,
+            from: member.role,
+            to: input.role,
+            deactivatedAt: member.deactivatedAt.toISOString(),
+            previousConfirmationAt: member.whatsappConfirmedAt?.toISOString() ?? null,
+          },
+          ipAddress: actor.ipAddress,
+        });
+        return toMemberResponse(updated);
+      });
+    },
+
+    /**
+     * The student's number was wrong. One-way: ends access, clears any WhatsApp confirmation
+     * and freezes the record, whose history stays with it. The right number is then added as a
+     * new membership that names this one in `replacesMemberId`.
+     */
+    async markWrongNumber(tenant: TenantContext, memberId: string, actor: Actor): Promise<MemberResponse> {
+      return prisma.$transaction(async (tx) => {
+        const { actorRole } = await lockMess(tx, tenant.messId, actor.userId);
+        const member = await tx.messMember.findFirst({ where: { id: memberId, messId: tenant.messId }, select: memberSelect });
+        if (!member) throw MEMBER_NOT_FOUND();
+        if (!canManageRole(actorRole, member.role)) throw AppError.forbidden();
+        if (member.role !== "STUDENT") {
+          throw AppError.conflict("NOT_A_STUDENT", "Only a student membership is identified by a phone number");
+        }
+        if (member.wrongNumberAt !== null) throw MEMBER_WRONG_NUMBER();
+
+        const now = new Date();
+        const updated = await tx.messMember.update({
+          where: { id: member.id },
+          data: { wrongNumberAt: now, deactivatedAt: member.deactivatedAt ?? now, whatsappConfirmedAt: null },
+          select: memberSelect,
+        });
+        await recordAudit(tx, {
+          action: "member.marked_wrong_number",
+          actorUserId: actor.userId,
+          messId: tenant.messId,
+          targetType: "member",
+          targetId: member.id,
+          // History that the update overwrites is kept here.
+          metadata: {
+            userId: member.userId,
+            previousDeactivatedAt: member.deactivatedAt?.toISOString() ?? null,
+            previousConfirmationAt: member.whatsappConfirmedAt?.toISOString() ?? null,
+          },
+          ipAddress: actor.ipAddress,
+        });
+        return toMemberResponse(updated);
+      });
+    },
+  };
+}
+
+export type MessService = ReturnType<typeof createMessService>;

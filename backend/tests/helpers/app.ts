@@ -1,0 +1,47 @@
+import type { Express } from "express";
+import type { Logger } from "pino";
+import { createApp, type AppConfig } from "../../src/app.js";
+import type { PrismaClient } from "../../src/config/database.js";
+import type { DatabaseHealthCheck } from "../../src/modules/health/health.service.js";
+import { createCapturingLogger } from "./capture-logger.js";
+
+/**
+ * Test configuration. Password hashing uses a much lower scrypt cost than production
+ * (N=2^10 vs 2^17) purely so the suite runs fast; production parameters are covered by
+ * the password unit tests.
+ */
+export const TEST_CONFIG: AppConfig = {
+  sessionTtlMs: 60 * 60 * 1000,
+  cookieSecure: false, // supertest talks plain HTTP
+  trustProxyHops: 0,
+  passwordHashing: { N: 2 ** 10, r: 8, p: 1 },
+  authRateLimits: {
+    perIp: { limit: 1_000, windowMs: 60_000 },
+    failedLoginsPerEmail: { limit: 1_000, windowMs: 60_000 },
+  },
+};
+
+/** For tests whose routes never touch the database. Any accidental use fails loudly. */
+export const NO_DATABASE = new Proxy({} as PrismaClient, {
+  get(_target, property) {
+    throw new Error(`Test app has no database (accessed prisma.${String(property)})`);
+  },
+});
+
+export interface TestAppOptions {
+  prisma?: PrismaClient;
+  logger?: Logger;
+  checkDatabase?: DatabaseHealthCheck;
+  config?: Partial<AppConfig>;
+}
+
+export function buildTestApp(options: TestAppOptions = {}): { app: Express; lines: () => Record<string, unknown>[]; raw: () => string } {
+  const capture = createCapturingLogger();
+  const app = createApp({
+    logger: options.logger ?? capture.logger,
+    prisma: options.prisma ?? NO_DATABASE,
+    checkDatabase: options.checkDatabase ?? (async () => "up"),
+    config: { ...TEST_CONFIG, ...options.config },
+  });
+  return { app, lines: capture.lines, raw: capture.raw };
+}

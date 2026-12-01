@@ -1,13 +1,10 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../../src/app.js";
 import type { DependencyStatus } from "../../src/modules/health/health.service.js";
-import { createCapturingLogger } from "../helpers/capture-logger.js";
+import { buildTestApp } from "../helpers/app.js";
 
 function buildApp(database: DependencyStatus = "up") {
-  const capture = createCapturingLogger();
-  const app = createApp({ logger: capture.logger, checkDatabase: async () => database });
-  return { app, ...capture };
+  return buildTestApp({ checkDatabase: async () => database });
 }
 
 describe("GET /api/v1/health/live", () => {
