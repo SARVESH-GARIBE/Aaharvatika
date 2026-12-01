@@ -151,7 +151,7 @@ sequence with exit code 1.
 | Folder | Scope | Database |
 |---|---|---|
 | `tests/unit/` | Pure logic and single middleware (env parsing, error mapping, health check) | none |
-| `tests/integration/` | Full app over HTTP (supertest); real PostgreSQL via Prisma; the real `server.ts` process (startup, bad config, port conflict, SIGTERM) | `TEST_DATABASE_URL`, name must end in `_test` |
+| `tests/integration/` | Full app over HTTP (supertest); real PostgreSQL via Prisma; the real `server.ts` process (startup, bad config, port conflict, SIGTERM) | `TEST_DATABASE_URL`: local and disposable only ([DATABASE.md](DATABASE.md#test-database-safety)) |
 
 Integration tests **fail** (they do not skip) if `TEST_DATABASE_URL` is missing. Only
 `TEST_DATABASE_URL` is read from `backend/.env`; the development `DATABASE_URL` is never loaded

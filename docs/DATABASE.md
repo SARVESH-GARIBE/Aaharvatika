@@ -29,6 +29,27 @@ pushed or applied outside throwaway test databases. **Once a migration is commit
 or replace it — add a new migration.** A database that somehow has the first version applied
 must be recreated (`prisma migrate reset`, development only).
 
+## Test database safety
+
+Integration tests apply migrations, create and drop objects, and **erase every table**. They run
+only on a database that passes all of these; otherwise they stop before changing anything:
+
+| Check | Requirement |
+|---|---|
+| URL (before connecting) | Host is exactly `127.0.0.1`, `localhost` or `[::1]`; port and user stated; one database ending in `_test`; no query parameters except `application_name` and `sslmode=disable` |
+| Environment | `NODE_ENV` is not `production` |
+| Server (read-only query) | The server's own address is loopback, so a tunnel or proxy to elsewhere is refused |
+| Marker | The database is commented `aaharvatika:disposable-test-database` |
+
+Neon and every other hosted database are therefore rejected, whatever they are called. To use an
+existing local test database, mark it once (only if you are happy for it to be erased):
+
+```bash
+sudo -u postgres psql -c "COMMENT ON DATABASE aaharvatika_test IS 'aaharvatika:disposable-test-database'"
+```
+
+A server reached through a container port mapping reports a non-loopback address and is refused.
+
 ## Development seed
 
 ```bash
@@ -60,7 +81,7 @@ on `aaharvatika_test`, which the test setup migrates with `prisma migrate deploy
 | Access | Prisma 7 (`backend/prisma/schema.prisma`) through the `@prisma/adapter-pg` driver |
 | Schema changes | Only through Prisma migrations (`npm run db:migrate -w @aaharvatika/backend`), never by hand |
 | Roles | See [Database roles](#database-roles). The app never connects as a superuser |
-| Databases (local) | `aaharvatika_dev` (development), `aaharvatika_test` (integration tests only — name must end in `_test`) |
+| Databases (local) | `aaharvatika_dev` (development), `aaharvatika_test` (integration tests only — see [Test database safety](#test-database-safety)) |
 | Session time zone | `UTC` for app roles. Business dates in IST are computed in application code |
 | Generated client | `backend/src/generated/prisma` — generated, git-ignored; run `npm run db:generate -w @aaharvatika/backend` |
 
@@ -136,6 +157,9 @@ CREATE DATABASE aaharvatika_test OWNER aaharvatika ENCODING 'UTF8' TEMPLATE temp
 
 REVOKE CONNECT ON DATABASE aaharvatika_dev  FROM PUBLIC;
 REVOKE CONNECT ON DATABASE aaharvatika_test FROM PUBLIC;
+
+-- Tests ERASE this database; they refuse any database without this mark.
+COMMENT ON DATABASE aaharvatika_test IS 'aaharvatika:disposable-test-database';
 SQL
 ```
 
