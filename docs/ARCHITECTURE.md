@@ -132,9 +132,19 @@ fakes or a test database and nothing is read from the environment at import time
 
 ### Shutdown
 
-`SIGTERM`/`SIGINT` → stop accepting connections → finish in-flight requests → disconnect
-Prisma → exit 0. Forced exit after 10 s. Unhandled rejections and uncaught exceptions are logged
-as `fatal` and trigger the same shutdown with exit code 1.
+`SIGTERM`/`SIGINT` start the sequence in `src/shared/shutdown.ts`:
+
+1. Stop accepting new connections. A request arriving on an already-open connection gets
+   `503 SERVICE_UNAVAILABLE` and never reaches the app.
+2. Let in-flight requests finish; close connections as they become idle.
+3. After **8 s**, cut whatever is left. If that terminates a request, it is logged as an error
+   (count, method and path) and the exit code is **1**. Connections that never sent a complete
+   request are only warned about.
+4. Disconnect Prisma and exit (0 unless something above failed). Forced exit after 10 s.
+
+It runs once: repeated signals are logged and ignored (Ctrl+C under `npm start` delivers two).
+Unhandled rejections and uncaught exceptions are logged as `fatal` and trigger the same
+sequence with exit code 1.
 
 ### Tests
 

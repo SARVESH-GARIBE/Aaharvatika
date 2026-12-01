@@ -6,8 +6,11 @@ import { createLogger } from "./config/logger.js";
 import { DEFAULT_SCRYPT_PARAMS } from "./modules/auth/password.js";
 import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
+import { createShutdown } from "./shared/shutdown.js";
 
-/** How long to wait for in-flight requests before forcing exit on shutdown. */
+/** On shutdown: how long in-flight requests may take before they are cut off. */
+const DRAIN_TIMEOUT_MS = 8_000;
+/** Longest the whole shutdown (draining + database) may take before forcing exit. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 function startEnvironment() {
@@ -56,35 +59,19 @@ const server: Server = app.listen(env.PORT, (error?: Error) => {
   });
 });
 
-let shuttingDown = false;
+const shutdown = createShutdown({
+  server,
+  disconnect: () => prisma.$disconnect(),
+  logger,
+  drainTimeoutMs: DRAIN_TIMEOUT_MS,
+  timeoutMs: SHUTDOWN_TIMEOUT_MS,
+  exit: (code) => process.exit(code),
+});
 
-async function shutdown(reason: string, exitCode: number): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  logger.info({ reason }, "Shutting down");
-
-  const forceExit = setTimeout(() => {
-    logger.error("Graceful shutdown timed out; forcing exit");
-    process.exit(1);
-  }, SHUTDOWN_TIMEOUT_MS);
-  forceExit.unref();
-
-  // Stop accepting new connections and let in-flight requests finish.
-  // (If the server never started listening there is nothing to close.)
-  if (server.listening) {
-    const closed = new Promise<void>((resolve) => server.once("close", () => resolve()));
-    server.close();
-    server.closeIdleConnections();
-    await closed;
-  }
-
-  await prisma.$disconnect();
-  logger.info("Shutdown complete");
-  process.exit(exitCode);
-}
-
-process.once("SIGTERM", () => void shutdown("SIGTERM", 0));
-process.once("SIGINT", () => void shutdown("SIGINT", 0));
+// `on`, not `once`: with `once` a second signal would hit Node's default action and kill
+// the process in the middle of the cleanup.
+process.on("SIGTERM", () => void shutdown("SIGTERM", 0));
+process.on("SIGINT", () => void shutdown("SIGINT", 0));
 
 process.on("unhandledRejection", (reason) => {
   logger.fatal({ err: reason }, "Unhandled promise rejection");

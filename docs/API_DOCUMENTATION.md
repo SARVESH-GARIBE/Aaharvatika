@@ -59,6 +59,7 @@ Every error uses this shape:
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Mutation without a JSON content type |
 | 429 | `TOO_MANY_REQUESTS` | Rate limit reached (see `RateLimit` response headers) |
 | 413 | `PAYLOAD_TOO_LARGE` | Body over the size limit |
+| 503 | `SERVICE_UNAVAILABLE` | The server is shutting down; retry |
 | 500 | `INTERNAL_ERROR` | Unexpected server error (no details exposed; quote the `requestId` when reporting) |
 
 ---
