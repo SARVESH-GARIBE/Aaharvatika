@@ -21,10 +21,18 @@ function refuse(reason: string): never {
  */
 export async function verifyDisposableTestDatabase(prisma: PrismaClient): Promise<void> {
   if (verified.has(prisma)) return;
+  await assertDisposableConnection(prisma);
+  verified.add(prisma);
+}
 
+/**
+ * The same check, for ANY single connection (a client or one transaction). Use it inside a transaction
+ * before doing anything destructive there, so the check and the action share a connection.
+ */
+export async function assertDisposableConnection(db: Pick<PrismaClient, "$queryRaw">): Promise<void> {
   let rows: { name: string; address: string | null; marker: string | null }[];
   try {
-    rows = await prisma.$queryRaw`
+    rows = await db.$queryRaw`
       SELECT current_database() AS name,
              host(inet_server_addr()) AS address,
              shobj_description(oid, 'pg_database') AS marker
@@ -42,5 +50,4 @@ export async function verifyDisposableTestDatabase(prisma: PrismaClient): Promis
   if (row.marker !== DISPOSABLE_MARKER) {
     refuse(`the database is not marked disposable. If it may be erased, run: COMMENT ON DATABASE <name> IS '${DISPOSABLE_MARKER}';`);
   }
-  verified.add(prisma);
 }

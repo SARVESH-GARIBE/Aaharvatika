@@ -12,6 +12,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
+import { DEFAULT_MEAL_TYPES } from "../menus/default-meal-types.js";
 import { canAssignRole, canManageRole } from "./role-policy.js";
 
 /** Who is acting, and from where (for the audit log). */
@@ -144,8 +145,22 @@ export function createMessService(prisma: PrismaClient) {
     /** Creates a mess and makes the creator its MESSWALA — atomically, with an audit record. */
     async createMess(input: CreateMessRequest, actor: Actor): Promise<MessResponse> {
       return prisma.$transaction(async (tx) => {
-        const mess = await tx.mess.create({ data: { name: input.name } });
+        // The database owns the list of valid zones (it converts local times to instants), so it decides.
+        if (input.timeZone !== undefined) {
+          const known = await tx.$queryRaw<{ ok: number }[]>`
+            SELECT 1 AS ok FROM pg_timezone_names WHERE name = ${input.timeZone} AND name NOT LIKE 'posix/%' AND name NOT LIKE 'right/%'`;
+          if (known.length === 0) {
+            throw new AppError(400, "VALIDATION_ERROR", "Request validation failed", [
+              { path: "timeZone", message: "Unknown time zone" },
+            ]);
+          }
+        }
+        const mess = await tx.mess.create({
+          data: { name: input.name, ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }) },
+        });
         await tx.messMember.create({ data: { messId: mess.id, userId: actor.userId, role: "MESSWALA" } });
+        // Every mess starts with Breakfast, Lunch and Dinner (and no service times: the messwala sets those).
+        await tx.mealType.createMany({ data: DEFAULT_MEAL_TYPES.map((t) => ({ messId: mess.id, ...t })) });
         await recordAudit(tx, {
           action: "mess.created",
           actorUserId: actor.userId,

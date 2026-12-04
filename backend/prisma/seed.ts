@@ -22,6 +22,7 @@ import { createPrismaClient } from "../src/config/database.js";
 import { loadEnv } from "../src/config/env.js";
 import { createLogger } from "../src/config/logger.js";
 import { hashPassword } from "../src/modules/auth/password.js";
+import { DEFAULT_MEAL_TYPES } from "../src/modules/menus/default-meal-types.js";
 import type { MessRole } from "../src/generated/prisma/client.js";
 import { seedRefusalReason } from "./seed-guard.js";
 
@@ -97,6 +98,15 @@ async function main(): Promise<void> {
       const mess = existing
         ? await tx.mess.update({ where: { id: existing.id }, data: { status: "ACTIVE" } })
         : await tx.mess.create({ data: { name: m.name, status: "ACTIVE" } });
+
+      // Breakfast, Lunch and Dinner (no service times: a messwala sets those). Idempotent; never overwrites.
+      for (const t of DEFAULT_MEAL_TYPES) {
+        await tx.mealType.upsert({
+          where: { messId_defaultKey: { messId: mess.id, defaultKey: t.defaultKey } },
+          create: { messId: mess.id, ...t },
+          update: {},
+        });
+      }
 
       for (const [key, role] of m.members) {
         const { id: userId, name } = ids.get(key)!;

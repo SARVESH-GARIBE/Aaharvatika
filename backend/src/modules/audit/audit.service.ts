@@ -8,17 +8,25 @@ export type AuditAction =
   | "auth.logged_out"
   | "mess.created"
   | "mess.status_changed"
+  | "mess.time_zone_changed"
   | "member.added"
   | "member.role_changed"
   | "member.deactivated"
   | "member.reactivated"
-  | "member.marked_wrong_number";
+  | "member.marked_wrong_number"
+  | "meal_type.created"
+  | "meal_type.renamed"
+  | "meal_type.reordered"
+  | "meal_type.archived"
+  | "meal_type.restored"
+  | "meal_service_window.set"
+  | "menu_settings.changed";
 
 export interface AuditEntry {
   action: AuditAction;
   actorUserId?: string | null;
   messId?: string | null;
-  targetType?: "user" | "mess" | "member";
+  targetType?: "user" | "mess" | "member" | "meal_type";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

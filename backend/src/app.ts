@@ -16,6 +16,8 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import type { DatabaseHealthCheck } from "./modules/health/health.service.js";
 import { messRouter } from "./modules/mess/mess.routes.js";
 import { createMessService } from "./modules/mess/mess.service.js";
+import { createMealTypeService } from "./modules/menus/meal-type.service.js";
+import { menuRouter } from "./modules/menus/menu.routes.js";
 import { studentRouter } from "./modules/students/student.routes.js";
 import { createStudentService } from "./modules/students/student.service.js";
 
@@ -60,6 +62,7 @@ export function createApp(deps: AppDependencies): Express {
   });
   const messService = createMessService(prisma);
   const studentService = createStudentService(prisma, messService);
+  const mealTypeService = createMealTypeService(prisma);
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -75,6 +78,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
+  app.use("/api/v1/messes", menuRouter(prisma, mealTypeService));
 
   // Must stay last.
   app.use(notFoundHandler);
