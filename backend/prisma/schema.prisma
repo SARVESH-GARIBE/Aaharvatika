@@ -48,6 +48,11 @@ model User {
   memberships MessMember[]
   auditLogs   AuditLog[]   @relation("AuditActor")
 
+  windowsSet      MealServiceWindow[]
+  overridesEdited MenuDayOverride[]
+  publications    MenuPublication[]
+  publishedMeals  PublishedMeal[]
+
   @@map("users")
 }
 
@@ -104,6 +109,16 @@ model Mess {
 
   members   MessMember[]
   auditLogs AuditLog[]
+
+  mealTypes        MealType[]
+  serviceWindows   MealServiceWindow[]
+  menuTemplates    MenuTemplate[]
+  templateMeals    MenuTemplateMeal[]
+  menuSettings     MenuSettings?
+  dayOverrides     MenuDayOverride[]
+  menuPublications MenuPublication[]
+  publishedMeals   PublishedMeal[]
+  publishedItems   PublishedMealItem[]
 
   @@map("messes")
 }
@@ -171,4 +186,252 @@ model AuditLog {
   @@index([actorUserId, createdAt(sort: Desc)])
   @@index([action, createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+// ───────────────────────────── Menu Management ─────────────────────────────
+// See docs/features/02-menu-management.md. Every table carries mess_id and every foreign key between
+// menu tables is COMPOSITE (mess_id, id), so a row can never point at another mess's row.
+// Hand-written in the migration (not expressible here): CHECK constraints, partial unique indexes,
+// the immutability / completeness / timing triggers and the meal_window functions.
+
+enum MenuOverrideKind {
+  CONTENT
+  NOT_SERVED
+
+  @@map("menu_override_kind")
+}
+
+enum MenuPublicationKind {
+  PUBLISH
+  WITHDRAW
+
+  @@map("menu_publication_kind")
+}
+
+enum ClosedDaysPolicy {
+  SKIP
+  INCLUDE
+
+  @@map("closed_days_policy")
+}
+
+enum PublishedMealState {
+  PUBLISHED
+  WITHDRAWN
+
+  @@map("published_meal_state")
+}
+
+enum MenuSource {
+  TEMPLATE
+  OVERRIDE
+
+  @@map("menu_source")
+}
+
+/// A named service of the day (Breakfast, Lunch, Dinner, or a custom one). Never deleted, only archived.
+model MealType {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  messId     String    @map("mess_id") @db.Uuid
+  name       String    @db.VarChar(60)
+  /// BREAKFAST | LUNCH | DINNER for the defaults, null for custom types (CHECK). Survives renaming.
+  defaultKey String?   @map("default_key") @db.VarChar(20)
+  sortOrder  Int       @map("sort_order")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
+
+  serviceWindows MealServiceWindow[]
+  templateMeals  MenuTemplateMeal[]
+  dayOverrides   MenuDayOverride[]
+  publishedMeals PublishedMeal[]
+
+  // Unique active name per mess (case-insensitive) is a partial index in the migration.
+  @@unique([messId, id])
+  @@unique([messId, defaultKey])
+  @@map("meal_types")
+}
+
+/// When a meal type is served, as local wall-clock times in Mess.timeZone. Append-only and
+/// effective-dated: the window for a date D is the row with the greatest effective_from <= D.
+model MealServiceWindow {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  messId        String   @map("mess_id") @db.Uuid
+  mealTypeId    String   @map("meal_type_id") @db.Uuid
+  startsAt      DateTime @map("starts_at") @db.Time(0)
+  endsAt        DateTime @map("ends_at") @db.Time(0)
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  createdBy     String   @map("created_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess          Mess     @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType      MealType @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  createdByUser User     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@index([messId, mealTypeId, effectiveFrom(sort: Desc), createdAt(sort: Desc)])
+  @@map("meal_service_windows")
+}
+
+model MenuTemplate {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  messId      String    @map("mess_id") @db.Uuid
+  name        String    @db.VarChar(80)
+  description String?   @db.VarChar(300)
+  /// Starts at 1, +1 on every change: optimistic concurrency.
+  revision    Int       @default(1)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
+
+  meals        MenuTemplateMeal[]
+  settings     MenuSettings[]
+  publications MenuPublication[]
+
+  // Unique active name per mess (case-insensitive) is a partial index in the migration.
+  @@unique([messId, id])
+  @@map("menu_templates")
+}
+
+/// One row per (template, weekday, meal type) that serves something. No row = nothing planned.
+model MenuTemplateMeal {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  messId     String  @map("mess_id") @db.Uuid
+  templateId String  @map("template_id") @db.Uuid
+  /// ISO weekday: 1 = Monday … 7 = Sunday (CHECK).
+  weekday    Int     @db.SmallInt
+  mealTypeId String  @map("meal_type_id") @db.Uuid
+  note       String? @db.VarChar(500)
+  /// Array of { name, description?, note? }, 1–30 entries (CHECK).
+  items      Json    @db.JsonB
+
+  mess     Mess         @relation(fields: [messId], references: [id], onDelete: Restrict)
+  template MenuTemplate @relation(fields: [messId, templateId], references: [messId, id], onDelete: Restrict)
+  mealType MealType     @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([templateId, weekday, mealTypeId])
+  @@map("menu_template_meals")
+}
+
+/// One row per mess (created on the first change). The default is only a convenience for the publish dialog.
+model MenuSettings {
+  messId            String   @id @map("mess_id") @db.Uuid
+  defaultTemplateId String?  @map("default_template_id") @db.Uuid
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess            Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  defaultTemplate MenuTemplate? @relation(fields: [messId, defaultTemplateId], references: [messId, id], onDelete: Restrict)
+
+  @@map("menu_settings")
+}
+
+/// A per-date, per-meal-type replacement of the template. Durable until cleared.
+model MenuDayOverride {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  messId     String           @map("mess_id") @db.Uuid
+  date       DateTime         @db.Date
+  mealTypeId String           @map("meal_type_id") @db.Uuid
+  kind       MenuOverrideKind
+  /// CONTENT: optional meal note. NOT_SERVED: must be null (CHECK).
+  note       String?          @db.VarChar(500)
+  /// CONTENT: 1–30 items. NOT_SERVED: must be null (CHECK).
+  items      Json?            @db.JsonB
+  updatedBy  String           @map("updated_by") @db.Uuid
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess     Mess     @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType MealType @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  editor   User     @relation(fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, date, mealTypeId])
+  @@index([messId, date])
+  @@map("menu_day_overrides")
+}
+
+/// One publish or withdraw operation. Immutable. The natural event source for a future "menu updated" message.
+model MenuPublication {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  messId           String              @map("mess_id") @db.Uuid
+  kind             MenuPublicationKind
+  fromDate         DateTime            @map("from_date") @db.Date
+  toDate           DateTime            @map("to_date") @db.Date
+  templateId       String?             @map("template_id") @db.Uuid
+  /// Copied, so it survives archiving the template.
+  templateName     String?             @map("template_name") @db.VarChar(80)
+  /// PUBLISH only (CHECK).
+  closedDaysPolicy ClosedDaysPolicy?   @map("closed_days_policy")
+  changeNote       String?             @map("change_note") @db.VarChar(300)
+  /// PUBLISH only: SHA-256 of the preview that was published (CHECK).
+  digest           String?             @db.Char(64)
+  createdCount     Int                 @map("created_count")
+  unchangedCount   Int                 @map("unchanged_count")
+  skippedCount     Int                 @map("skipped_count")
+  publishedBy      String              @map("published_by") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess      Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  template  MenuTemplate? @relation(fields: [messId, templateId], references: [messId, id], onDelete: Restrict)
+  publisher User          @relation(fields: [publishedBy], references: [id], onDelete: Restrict)
+
+  meals PublishedMeal[]
+
+  @@unique([messId, id])
+  @@map("menu_publications")
+}
+
+/// One immutable version of ONE meal on ONE date: the unit of versioning, locking and history.
+model PublishedMeal {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  messId          String             @map("mess_id") @db.Uuid
+  date            DateTime           @db.Date
+  mealTypeId      String             @map("meal_type_id") @db.Uuid
+  version         Int
+  previousVersion Int?               @map("previous_version")
+  state           PublishedMealState
+  /// Null when withdrawn.
+  source          MenuSource?
+  publicationId   String             @map("publication_id") @db.Uuid
+  /// Copies taken at publish time, so renaming a meal type never changes history.
+  mealTypeName    String             @map("meal_type_name") @db.VarChar(60)
+  mealTypeKey     String?            @map("meal_type_key") @db.VarChar(20)
+  sortOrder       Int                @map("sort_order")
+  note            String?            @db.VarChar(500)
+  contentHash     String             @map("content_hash") @db.Char(64)
+  itemCount       Int                @map("item_count")
+  publishedBy     String             @map("published_by") @db.Uuid
+  /// Set by the database (clock_timestamp()) on insert, whatever the caller supplies.
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess        Mess            @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType    MealType        @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  publication MenuPublication @relation(fields: [messId, publicationId], references: [messId, id], onDelete: Restrict)
+  publisher   User            @relation(fields: [publishedBy], references: [id], onDelete: Restrict)
+
+  items PublishedMealItem[]
+
+  @@unique([messId, id])
+  @@unique([messId, date, mealTypeId, version])
+  @@map("published_meals")
+}
+
+/// A food item of a published meal. Has its own stable id: later features point at it.
+model PublishedMealItem {
+  id              String  @id @default(uuid(7)) @db.Uuid
+  messId          String  @map("mess_id") @db.Uuid
+  publishedMealId String  @map("published_meal_id") @db.Uuid
+  position        Int
+  name            String  @db.VarChar(120)
+  description     String? @db.VarChar(500)
+  note            String? @db.VarChar(500)
+
+  mess          Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  publishedMeal PublishedMeal @relation(fields: [messId, publishedMealId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([publishedMealId, position])
+  @@map("published_meal_items")
 }
