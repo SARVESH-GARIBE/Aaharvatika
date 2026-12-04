@@ -11,8 +11,21 @@ export const memberParamsSchema = z.object({
   memberId: z.uuid({ message: "Invalid member id" }),
 });
 
+/**
+ * An IANA time zone such as "Asia/Kolkata" or "America/New_York". The server confirms against the
+ * database's own zone list (the database converts local times to instants), so this only rejects
+ * obviously malformed input early.
+ */
+export const timeZoneSchema = z
+  .string()
+  .trim()
+  .max(64)
+  .regex(/^(UTC|[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)+)$/, "Enter an IANA time zone such as Asia/Kolkata");
+
 export const createMessRequestSchema = z.object({
   name: z.string().trim().min(1, "Mess name is required").max(120),
+  /** The zone the mess's service times are written in. Optional: defaults to Asia/Kolkata. Fixed afterwards. */
+  timeZone: timeZoneSchema.optional(),
 });
 export type CreateMessRequest = z.infer<typeof createMessRequestSchema>;
 

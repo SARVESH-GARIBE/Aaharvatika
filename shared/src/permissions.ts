@@ -20,6 +20,16 @@ export const PERMISSIONS = {
   STUDENTS_VIEW: "students:view",
   /** Enroll students, deactivate and reactivate them, correct wrong phone numbers. */
   STUDENTS_MANAGE: "students:manage",
+  /**
+   * KITCHEN read permission: opens ONLY the two /api/v1/kitchen/published-menus routes.
+   * Deliberately NOT held by MESSWALA, so the two route families stay disjoint.
+   */
+  MENUS_VIEW: "menus:view",
+  /**
+   * MESSWALA menu permission: meal types, service windows, templates, overrides, preview,
+   * publish, withdraw, history and the mess-scoped published-menu reads.
+   */
+  MENUS_MANAGE: "menus:manage",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -35,7 +45,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.MEMBERS_MANAGE,
     PERMISSIONS.STUDENTS_VIEW,
     PERMISSIONS.STUDENTS_MANAGE,
+    PERMISSIONS.MENUS_MANAGE,
   ],
-  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW],
+  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW],
   STUDENT: [],
 };

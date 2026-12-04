@@ -31,12 +31,24 @@ describe("role model", () => {
       PERMISSIONS.MEMBERS_MANAGE,
       PERMISSIONS.STUDENTS_VIEW,
       PERMISSIONS.STUDENTS_MANAGE,
+      PERMISSIONS.MENUS_MANAGE,
     ]);
-    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW]);
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW]);
     for (const role of ["KITCHEN_STAFF", "STUDENT"] as const) {
       expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_VIEW);
       expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_MANAGE);
     }
+  });
+
+  it("keeps the two menu route families disjoint: menus:manage is messwala-only, menus:view kitchen-only", () => {
+    expect(PERMISSIONS.MENUS_VIEW).toBe("menus:view");
+    expect(PERMISSIONS.MENUS_MANAGE).toBe("menus:manage");
+    expect(ROLE_PERMISSIONS.MESSWALA).toContain(PERMISSIONS.MENUS_MANAGE);
+    expect(ROLE_PERMISSIONS.MESSWALA).not.toContain(PERMISSIONS.MENUS_VIEW);
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toContain(PERMISSIONS.MENUS_VIEW);
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MENUS_MANAGE);
+    expect(ROLE_PERMISSIONS.STUDENT).not.toContain(PERMISSIONS.MENUS_VIEW);
+    expect(ROLE_PERMISSIONS.STUDENT).not.toContain(PERMISSIONS.MENUS_MANAGE);
   });
 
   it("defines no correction, collection, QR or shortage permission in this feature", () => {
