@@ -24,9 +24,24 @@ describe("role model", () => {
     }
   }
 
-  it("grants member management and member lists only to MESSWALA", () => {
-    expect(ROLE_PERMISSIONS.MESSWALA).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MEMBERS_VIEW, PERMISSIONS.MEMBERS_MANAGE]);
+  it("grants member and student management and lists only to MESSWALA", () => {
+    expect(ROLE_PERMISSIONS.MESSWALA).toEqual([
+      PERMISSIONS.MESS_VIEW,
+      PERMISSIONS.MEMBERS_VIEW,
+      PERMISSIONS.MEMBERS_MANAGE,
+      PERMISSIONS.STUDENTS_VIEW,
+      PERMISSIONS.STUDENTS_MANAGE,
+    ]);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW]);
+    for (const role of ["KITCHEN_STAFF", "STUDENT"] as const) {
+      expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_VIEW);
+      expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_MANAGE);
+    }
+  });
+
+  it("defines no correction, collection, QR or shortage permission in this feature", () => {
+    const keys = Object.values(PERMISSIONS).join(" ");
+    expect(keys).not.toMatch(/correct|collect|qr|shortage/i);
   });
 
   it("gives STUDENT no dashboard permission at all", () => {

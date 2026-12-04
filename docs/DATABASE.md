@@ -60,7 +60,7 @@ ALLOW_SEED=true npm run db:seed -w @aaharvatika/backend
 
 | Identity | Annapurna Mess | Bhojan Mess |
 |---|---|---|
-| `messwala@aaharvatika.test` | MESSWALA | — |
+| `messwala@aaharvatika.test` | MESSWALA | MESSWALA |
 | `messwala2@aaharvatika.test` | — | MESSWALA |
 | `kitchen@aaharvatika.test` | KITCHEN_STAFF | — |
 | `+12025550101` (student, no password) | STUDENT | STUDENT |

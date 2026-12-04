@@ -48,9 +48,9 @@ Every error uses this shape:
 | 404 | `NOT_FOUND` | Unknown route or resource — including a mess you are not a member of |
 | 404 | `USER_NOT_FOUND` | Adding a member whose email has no active account |
 | 409 | `EMAIL_TAKEN` | Registering an email that already has an account |
-| 409 | `MEMBER_EXISTS` | Adding someone who is already a member |
+| 409 | `MEMBER_EXISTS` | Adding someone who is already a member. For students, `details` is `{ "studentId": … }`: the existing student of this mess |
 | 409 | `STUDENT_ROLE_FIXED` | Trying to convert between student and staff memberships |
-| 409 | `MEMBER_INACTIVE` | The membership is deactivated; reactivate it instead |
+| 409 | `MEMBER_INACTIVE` | The membership is deactivated; reactivate it instead (students: `details.studentId` names it) |
 | 409 | `MEMBER_ALREADY_INACTIVE` / `MEMBER_ALREADY_ACTIVE` | Repeating a deactivation or reactivation |
 | 409 | `MEMBER_WRONG_NUMBER` | Reactivating or re-marking a wrong-number membership |
 | 409 | `NOT_A_STUDENT` | Marking a staff membership as a wrong number |
@@ -137,11 +137,71 @@ one that does not exist. All routes below are **setup routes**: they work while 
 - Nobody can change or deactivate themselves (`403 CANNOT_MODIFY_SELF`).
 - Memberships are never deleted. Rules: ARCHITECTURE → Deactivation and reactivation.
 
-| Role | `mess:view` | `members:view` | `members:manage` |
-|---|---|---|---|
-| `MESSWALA` | ✔ | ✔ | ✔ |
-| `KITCHEN_STAFF` | ✔ | — | — |
-| `STUDENT` | — | — | — |
+| Role | `mess:view` | `members:view` | `members:manage` | `students:view` | `students:manage` |
+|---|---|---|---|---|---|
+| `MESSWALA` | ✔ | ✔ | ✔ | ✔ | ✔ |
+| `KITCHEN_STAFF` | ✔ | — | — | — | — |
+| `STUDENT` | — | — | — | — | — |
 
 `/auth/me` lists staff memberships only. Mess status is changed by the operator command, not by
 any endpoint (see ARCHITECTURE → Mess status).
+
+## Students
+
+Request/response schemas: `shared/src/contracts/student/student.contract.ts`. Students use WhatsApp,
+not the dashboards: they have no login. A student is a phone number (one identity for the whole
+platform) plus **one membership per mess**; every endpoint below works on the membership of the mess
+in the URL, and `:studentId` is that membership's id. The mess is always taken from the URL after
+membership is verified, never from the body or query. A mess you are not a member of, and a student
+of another mess, both return `404`. Kitchen staff have no student permission (`403`). The routes are
+closed to a `PENDING` mess (`403 MESS_NOT_ACTIVE`).
+
+| Method & path | Permission | Body / query | Success |
+|---|---|---|---|
+| `GET /api/v1/messes/:messId/students` | `students:view` | query below | `200` `StudentListResponse` |
+| `POST /api/v1/messes/:messId/students` | `students:manage` | `{ name, phone }` (+ correction fields) | `201` `StudentDetailResponse` |
+| `GET /api/v1/messes/:messId/students/:studentId` | `students:view` | — | `200` `StudentDetailResponse` |
+| `POST …/students/:studentId/deactivate` | `students:manage` | `{}` | `200` `StudentDetailResponse` |
+| `POST …/students/:studentId/reactivate` | `students:manage` | `{}` | `200` `StudentDetailResponse` |
+| `POST …/students/:studentId/wrong-number` | `students:manage` | `{}` | `200` `StudentDetailResponse` |
+
+**Enrolling.** `name` is trimmed (1–100 characters, no control or text-direction characters) and is
+kept only on this mess's membership. `phone` must be an Indian mobile number and is stored as
+`+91XXXXXXXXXX`: `98765 43210`, `+91 98765-43210` and `91 9876543210` are the same number. A leading
+`0`, a `(0)`, a number outside 6–9…, or a foreign number is refused, never repaired. The same number
+in another mess reuses the identity and creates a separate membership; the same number twice in one
+mess is `409 MEMBER_EXISTS` (or `MEMBER_INACTIVE` if deactivated), with `details.studentId`. Needs an
+`ACTIVE` mess. The new student cannot receive WhatsApp access until the number's holder confirms.
+
+**Listing.** All parameters are optional:
+
+| Query | Values | Default |
+|---|---|---|
+| `q` | Part of a name (any case), or part of a phone number (3+ digits, e.g. `98765`, `+91 98765`). `%` and `_` are plain text | — |
+| `status` | `active` · `inactive` (deactivated) · `wrong_number` · `all` | `active` |
+| `whatsapp` | `confirmed` · `unconfirmed` | — |
+| `sort`, `order` | `name` or `enrolled`; `asc` or `desc` | `name`, `asc` |
+| `limit`, `offset` | 1–100; 0 or more | `25`, `0` |
+
+```json
+// StudentResponse (the list returns { items, total, limit, offset })
+{ "id": "0193…", "name": "Ravi Kumar", "phone": "+919876543210", "status": "ACTIVE",
+  "whatsappConfirmed": false, "whatsappConfirmedAt": null, "enrolledAt": "2026-12-02T…",
+  "deactivatedAt": null, "wrongNumberAt": null, "replacesStudentId": null, "replacedByStudentId": null }
+```
+`status` is `ACTIVE`, `INACTIVE` or `WRONG_NUMBER`. `StudentDetailResponse` adds
+`history: [{ action: "enrolled" | "deactivated" | "reactivated" | "marked_wrong_number", at, by }]`,
+this mess's audit trail for the student, oldest first. The global user id is never returned.
+
+**Deactivate and reactivate** keep the same record and history. Reactivating needs an `ACTIVE` mess
+and clears the WhatsApp confirmation: the holder must confirm again.
+
+**Wrong number.** `wrong-number` is one-way: the record is frozen with its history, can never be
+reactivated or confirmed, and the number cannot be enrolled again in this mess without
+`acknowledgePreviousWrongNumber: true` (which starts a new, empty record for the number's real
+holder). To enroll the right number, `POST /students` with `replacesStudentId` (the wrong-number
+student): the new student is linked both ways (`replacesStudentId`, `replacedByStudentId`) and
+**nothing is copied or moved**. See ARCHITECTURE → Wrong phone numbers.
+
+Every change is written to the audit log in the same transaction (`member.added`,
+`member.deactivated`, `member.reactivated`, `member.marked_wrong_number`), without phone numbers.

@@ -104,6 +104,41 @@ describe("creating a mess", () => {
     ]);
   });
 
+  it("lists only the caller's own active staff memberships, whatever the request claims (it feeds the mess switcher)", async () => {
+    const pending = await createMess(boss, "Pending Mess"); // starts PENDING
+    await addStudent(boss, messA, RAVI, "Ravi"); // a student is not a dashboard membership
+    await addStaff(bossB, messB, kitchen, "KITCHEN_STAFF");
+
+    const mine = (await as(boss).get("/api/v1/auth/me")).body.memberships as { messId: string; messStatus: string; role: string }[];
+    expect(mine.map((m) => m.messId).sort()).toEqual([messA, pending].sort());
+    expect(mine.find((m) => m.messId === pending)).toMatchObject({ messStatus: "PENDING", role: "MESSWALA" });
+
+    // Claims in the query, headers or body change nothing: the list comes from the session.
+    const claimed = await request(server)
+      .get(`/api/v1/auth/me?messId=${messB}&memberships=${messB}&role=MESSWALA`)
+      .set("Cookie", boss.cookie)
+      .set("X-Mess-Id", messB)
+      .set("X-Memberships", messB);
+    expect(claimed.body.memberships).toEqual(mine);
+    expect(JSON.stringify(claimed.body)).not.toContain(messB);
+
+    // Nobody sees anyone else's messes.
+    expect((await as(outsider).get("/api/v1/auth/me")).body.memberships).toEqual([]);
+    expect((await as(bossB).get("/api/v1/auth/me")).body.memberships.map((m: { messId: string }) => m.messId)).toEqual([messB]);
+  });
+
+  it("reflects a deactivation or a status change in the very next /auth/me", async () => {
+    await addStaff(bossB, messB, kitchen, "KITCHEN_STAFF");
+    const ids = async () => (await as(kitchen).get("/api/v1/auth/me")).body.memberships.map((m: { messId: string; messStatus: string }) => `${m.messId}:${m.messStatus}`);
+    expect(await ids()).toEqual([`${messA}:ACTIVE`, `${messB}:ACTIVE`]);
+
+    await setMessStatus(prisma, messB, "SUSPENDED");
+    expect(await ids()).toEqual([`${messA}:ACTIVE`, `${messB}:SUSPENDED`]);
+
+    await as(boss).deactivate(`/api/v1/messes/${messA}/members/${kitchenMemberId}`);
+    expect(await ids()).toEqual([`${messB}:SUSPENDED`]);
+  });
+
   it("requires sign-in", async () => {
     expect((await request(server).post("/api/v1/messes").send({ name: "X" })).status).toBe(401);
   });
@@ -639,6 +674,8 @@ describe("wrong phone number correction", () => {
     await setMessStatus(prisma, messB, "ACTIVE");
     expect((await add(bossB, RIGHT, "Ravi", { replacesMemberId: wrongId }, messB)).status).toBe(404);
     expect(await prisma.user.count({ where: { phone: RIGHT } })).toBe(0); // rolled back
+    // Only a STUDENT record can be replaced: a staff membership id is simply "not found".
+    expect((await add(boss, RIGHT, "Ravi", { replacesMemberId: kitchenMemberId })).status).toBe(404);
 
     const results = await Promise.all([
       add(boss, RIGHT, "Ravi", { replacesMemberId: wrongId }),

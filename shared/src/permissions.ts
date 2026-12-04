@@ -16,6 +16,10 @@ export const PERMISSIONS = {
   MEMBERS_VIEW: "members:view",
   /** Add, deactivate, reactivate and change members. */
   MEMBERS_MANAGE: "members:manage",
+  /** See the mess's students: names, phone numbers, status and history. */
+  STUDENTS_VIEW: "students:view",
+  /** Enroll students, deactivate and reactivate them, correct wrong phone numbers. */
+  STUDENTS_MANAGE: "students:manage",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -25,7 +29,13 @@ export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
  * password through another role gains nothing from a STUDENT membership here.
  */
 export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>> = {
-  MESSWALA: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MEMBERS_VIEW, PERMISSIONS.MEMBERS_MANAGE],
+  MESSWALA: [
+    PERMISSIONS.MESS_VIEW,
+    PERMISSIONS.MEMBERS_VIEW,
+    PERMISSIONS.MEMBERS_MANAGE,
+    PERMISSIONS.STUDENTS_VIEW,
+    PERMISSIONS.STUDENTS_MANAGE,
+  ],
   KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW],
   STUDENT: [],
 };

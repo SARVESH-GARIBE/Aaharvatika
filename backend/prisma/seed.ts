@@ -11,7 +11,7 @@
  *  - idempotent: running it again updates the same records instead of duplicating them.
  *
  * Dashboard accounts (all *@aaharvatika.test — a reserved TLD that can never receive email):
- *   messwala@    MESSWALA of "Annapurna Mess"
+ *   messwala@    MESSWALA of "Annapurna Mess" and of "Bhojan Mess" (to try the mess switcher)
  *   messwala2@   MESSWALA of "Bhojan Mess"
  *   kitchen@     KITCHEN_STAFF of "Annapurna Mess"
  * Students (WhatsApp identities, NO password; +1 202 555 01xx is reserved for fiction):
@@ -65,7 +65,7 @@ const MESSES: { name: string; members: [Key, MessRole][] }[] = [
     name: "Annapurna Mess",
     members: [["messwala", "MESSWALA"], ["kitchen", "KITCHEN_STAFF"], ["student1", "STUDENT"], ["student2", "STUDENT"]],
   },
-  { name: "Bhojan Mess", members: [["messwala2", "MESSWALA"], ["student1", "STUDENT"]] },
+  { name: "Bhojan Mess", members: [["messwala2", "MESSWALA"], ["messwala", "MESSWALA"], ["student1", "STUDENT"]] },
 ];
 
 async function main(): Promise<void> {

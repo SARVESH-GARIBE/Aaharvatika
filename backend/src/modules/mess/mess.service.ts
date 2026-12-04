@@ -117,7 +117,7 @@ async function checkStudentEnrolment(
 ): Promise<void> {
   if (input.replacesMemberId !== undefined) {
     const replaced = await tx.messMember.findFirst({
-      where: { id: input.replacesMemberId, messId },
+      where: { id: input.replacesMemberId, messId, role: "STUDENT" },
       select: { wrongNumberAt: true, replacedBy: { select: { id: true } } },
     });
     if (!replaced) throw MEMBER_NOT_FOUND();

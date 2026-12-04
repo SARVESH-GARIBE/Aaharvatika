@@ -22,7 +22,7 @@ Aaharvatika is **one Git repository** and **one npm-workspaces monorepo**:
 |---|---|---|
 | `@aaharvatika/shared` | `shared/` | Contracts used by backend **and** frontend |
 | `@aaharvatika/backend` | `backend/` | Express API, modular monolith |
-| `@aaharvatika/frontend` | `frontend/` | One React app: Messwala Panel and Kitchen Staff Interface (not started) |
+| `@aaharvatika/frontend` | `frontend/` | One React app: Messwala Panel (started: sign-in and Student Management) and Kitchen Staff Interface (not started) |
 
 `shared` is listed first in the root `workspaces` array, so `npm run build --workspaces`
 always builds it before the apps that import it.
@@ -224,7 +224,7 @@ The `MESSWALA` role **is** ownership; there is no separate owner field or role.
 
 | Actor | May add / change / deactivate / reactivate | Dashboard permissions |
 |---|---|---|
-| `MESSWALA` | messwalas, kitchen staff, students | `mess:view`, `members:view`, `members:manage` |
+| `MESSWALA` | messwalas, kitchen staff, students | `mess:view`, `members:view`, `members:manage`, `students:view`, `students:manage` |
 | `KITCHEN_STAFF` | nobody | `mess:view` only — cannot see the member list or student phones |
 | `STUDENT` | nobody | **none** |
 
@@ -266,6 +266,24 @@ npm run mess:status -w @aaharvatika/backend -- <messId> ACTIVE     # or PENDING 
 - Each mess sees only its own `displayName` for a student, never another mess's.
 - Dashboard registration does not accept a phone number: an unverified claim would let anyone
   take over a student's identity.
+
+### Student management
+
+`modules/students/` (`student.routes.ts`, `student.service.ts`) serves the Messwala Panel's student
+list, search, detail, enrolment, deactivation, reactivation and wrong-number correction under
+`/api/v1/messes/:messId/students` (permissions `students:view`, `students:manage`; messwala only —
+see [API_DOCUMENTATION.md](API_DOCUMENTATION.md#students)).
+
+- **Same rules, one place.** Changes call the member operations in `mess.service` (the locked,
+  audited transactions), so the "never reactivate a wrong number" and "history never moves" rules are
+  not duplicated. This module adds student-specific input (Indian numbers only), responses and queries.
+- **Isolation.** Every query is scoped by `tenant.messId` (from `requireMessAccess`) *and* `role = STUDENT`.
+  A student id from another mess, or a staff member's id, is `404`. Duplicate answers look only inside
+  the caller's mess; whether a number exists elsewhere is never revealed.
+- **Search** escapes `%` and `_` (Prisma does not), treats input only as data, and searches phone
+  numbers only when the text looks like one (3+ digits).
+- No migration was needed: uniqueness, wrong-number freezing and the identity guards already live in
+  the database (see Wrong phone numbers).
 
 ### Student phone numbers, consent and the WhatsApp webhook
 
@@ -404,3 +422,67 @@ escalated complaints, disabling or erasing accounts, platform reports and integr
 ### Layers
 
 `*.routes.ts` (HTTP) and `*.service.ts` (rules + Prisma). No separate repository layer.
+
+---
+
+## Frontend
+
+_Decided 2026-12-02 (Student Management)._ React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7
+and TanStack Query. Folders are created when a feature needs them.
+
+```
+frontend/src/
+  lib/            api-client.ts (the only code that calls the API), query-client.ts, errors.ts, format.ts
+  features/       auth/ and students/ — API calls, hooks and components of one feature
+  pages/          LoginPage and pages/messwala/ (route-level screens that compose features)
+  layouts/        MesswalaLayout (header, mess switcher, navigation)
+  routes/         RequireAuth, RequireMess, HomeRedirect
+  components/ui/  Button, Modal, ConfirmDialog, Alert, Toast, Skeleton
+```
+
+- **Same origin.** The API sets an `HttpOnly`, `SameSite=Lax` session cookie and sends no CORS
+  headers, so the browser must reach it from the page's own origin: Vite proxies `/api` to the
+  backend in development; a deployment must route `/api` to the API the same way. The base path is
+  `/api/v1` (`VITE_API_BASE_URL` overrides it).
+- **Session.** `GET /auth/me` is the single source of "who am I". No token is readable by
+  JavaScript. A `401` from any call empties the whole query cache and returns to sign-in; signing
+  in and out also start from an empty cache.
+- **The server is the authority.** The mess is in the address (`/m/:messId/…`) and only checked
+  against the user's own memberships to keep the screen tidy. `can()` hides buttons a role cannot
+  use; the server re-checks membership and permission on every call, so a hidden button is never
+  the protection. Request bodies and queries never contain a mess id.
+- **Tenant isolation in memory.** Every query key starts with `["mess", messId, …]`; leaving a mess
+  removes its cached data; "keep previous data while loading" is limited to the same mess, so
+  another mess's students are never shown, even briefly.
+- **Mess switcher** (`layouts/MesswalaLayout/MessSwitcher.tsx`). The header always names the mess being
+  managed; with several messes it is a dropdown. The list comes only from the server's answer
+  (`GET /auth/me`: the caller's own active staff memberships and each mess's status), re-read whenever
+  the dropdown is opened and whenever the server refuses a mess request (`403`/`404`), so a mess added,
+  approved or removed meanwhile shows correctly. It lists the messes the user manages as a messwala;
+  pending and suspended ones are labelled and lead to a page that explains why nothing can be managed.
+  Choosing a mess is only navigation (`/m/<messId>/students`): the session stays, and the server
+  re-checks membership on every request the new screen makes. Leaving a mess cancels its requests,
+  removes its cached data, and restarts the screen (no search text or open dialog carries over). A failed
+  refresh of the list keeps the current one and says so; it never replaces the dashboard. No backend
+  endpoint was added for this.
+- **State lives in the address.** The student list's search, filters, sort and page are query
+  parameters (shareable, reload-safe, back-button friendly); a hand-edited value falls back to its default.
+- **Errors.** `describeError` turns API error codes into plain sentences and never shows raw server
+  text; a request id is shown for support. Forms use the shared Zod schemas for instant feedback, then
+  show the server's answer, which is authoritative.
+- **Accessibility and layout.** Labelled controls, `aria-live` status and error regions, an
+  accessible modal (Escape, focus kept inside, focus restored), and a list that becomes a table-like
+  grid from the medium breakpoint up.
+
+### Student Management screens
+
+`/m/:messId/students` — list with 20 per page, search (name or phone), status filter (active,
+deactivated, wrong number, all), WhatsApp filter and sorting; "Add student". `/m/:messId/students/:studentId` —
+details, history and actions (deactivate, reactivate, report wrong number, then enroll the correct
+number as a linked new student). Backend rules: [API_DOCUMENTATION.md](API_DOCUMENTATION.md#students).
+
+### Frontend tests
+
+Vitest with jsdom and Testing Library. `fetch` is replaced by a fake that records every request
+(`src/test/fake-api.ts`), so tests check what the browser asks for and how it reacts. They run with
+no backend and no database: `npm test -w @aaharvatika/frontend`.
