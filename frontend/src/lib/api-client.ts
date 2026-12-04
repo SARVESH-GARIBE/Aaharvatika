@@ -1,0 +1,80 @@
+/**
+ * The only place the app talks to the backend. Sends the session cookie (same origin), speaks
+ * JSON, and turns every failure into an ApiError the UI can describe.
+ */
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "/api/v1";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: unknown;
+  readonly requestId: string | undefined;
+
+  constructor(status: number, code: string, message: string, details?: unknown, requestId?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.requestId = requestId;
+  }
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  /** Undefined values are left out. */
+  query?: Record<string, string | number | boolean | undefined>;
+  signal?: AbortSignal;
+}
+
+function buildUrl(path: string, query: RequestOptions["query"]): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const queryString = params.toString();
+  return `${API_BASE}${path}${queryString ? `?${queryString}` : ""}`;
+}
+
+interface ErrorBody {
+  error?: { code?: unknown; message?: unknown; details?: unknown; requestId?: unknown };
+}
+
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, query, signal } = options;
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, query), {
+      method,
+      credentials: "same-origin",
+      headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    throw new ApiError(0, "NETWORK_ERROR", "Cannot reach the server");
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = undefined;
+  }
+
+  if (!response.ok) {
+    const error = (payload as ErrorBody | undefined)?.error;
+    throw new ApiError(
+      response.status,
+      typeof error?.code === "string" ? error.code : "UNKNOWN_ERROR",
+      typeof error?.message === "string" ? error.message : "Something went wrong",
+      error?.details,
+      typeof error?.requestId === "string" ? error.requestId : undefined,
+    );
+  }
+  return payload as T;
+}

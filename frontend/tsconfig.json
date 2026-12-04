@@ -1,0 +1,15 @@
+{
+  // Browser app: type-check only (Vite compiles and bundles). Inherits the strict settings
+  // from the root, but resolves modules the way a bundler does.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src", "vite.config.ts"]
+}

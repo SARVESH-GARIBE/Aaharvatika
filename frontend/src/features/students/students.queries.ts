@@ -1,0 +1,52 @@
+import type { EnrollStudentRequest, StudentDetailResponse } from "@aaharvatika/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toApiQuery, type ListState } from "./list-state";
+import { deactivateStudent, enrollStudent, getStudent, listStudents, markWrongNumber, reactivateStudent } from "./students.api";
+
+/**
+ * Every key starts with the mess id, so one mess's students can never be served for another,
+ * and leaving a mess can drop everything cached for it.
+ */
+export const studentKeys = {
+  all: (messId: string) => ["mess", messId, "students"] as const,
+  lists: (messId: string) => ["mess", messId, "students", "list"] as const,
+  list: (messId: string, state: ListState) => ["mess", messId, "students", "list", toApiQuery(state)] as const,
+  detail: (messId: string, studentId: string) => ["mess", messId, "students", "detail", studentId] as const,
+};
+
+export function useStudents(messId: string, state: ListState, enabled = true) {
+  return useQuery({
+    queryKey: studentKeys.list(messId, state),
+    queryFn: ({ signal }) => listStudents(messId, toApiQuery(state), signal),
+    enabled,
+    // While the next page or filter loads, keep showing the old rows — but ONLY from the same
+    // mess. (The built-in "keep previous data" would flash another mess's students.)
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === messId ? previous : undefined),
+  });
+}
+
+export function useStudent(messId: string, studentId: string) {
+  return useQuery({
+    queryKey: studentKeys.detail(messId, studentId),
+    queryFn: ({ signal }) => getStudent(messId, studentId, signal),
+  });
+}
+
+export function useStudentActions(messId: string) {
+  const client = useQueryClient();
+  /** Show the server's answer at once, and refresh every list that may now look different. */
+  const done = (student: StudentDetailResponse) => {
+    client.setQueryData(studentKeys.detail(messId, student.id), student);
+    void client.invalidateQueries({ queryKey: studentKeys.lists(messId) });
+    // Records linked to this one (the wrong number and its replacement) show each other.
+    for (const linked of [student.replacesStudentId, student.replacedByStudentId]) {
+      if (linked) void client.invalidateQueries({ queryKey: studentKeys.detail(messId, linked) });
+    }
+  };
+  return {
+    enroll: useMutation({ mutationFn: (body: EnrollStudentRequest) => enrollStudent(messId, body), onSuccess: done }),
+    deactivate: useMutation({ mutationFn: (id: string) => deactivateStudent(messId, id), onSuccess: done }),
+    reactivate: useMutation({ mutationFn: (id: string) => reactivateStudent(messId, id), onSuccess: done }),
+    markWrongNumber: useMutation({ mutationFn: (id: string) => markWrongNumber(messId, id), onSuccess: done }),
+  };
+}

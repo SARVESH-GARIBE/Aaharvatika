@@ -5,7 +5,7 @@ A mess management platform connecting **Messwalas** (mess owners), **Kitchen Sta
 Messwalas use the Messwala Panel and kitchen staff use the Kitchen Staff Interface. Students use
 WhatsApp; there is no Student dashboard.
 
-> **Status:** Backend foundation, identity and tenancy. No frontend or business features yet.
+> **Status:** Backend foundation, identity, tenancy and Student Management (API and Messwala Panel screens). The Kitchen Staff Interface and other business features are not started.
 
 ## Repository layout
 
@@ -13,7 +13,7 @@ WhatsApp; there is no Student dashboard.
 |-------------|-------------------------|------------------------------------------------------------------------|
 | `shared/`   | `@aaharvatika/shared`   | API contracts used by both apps: Zod schemas, types, enums, permission keys |
 | `backend/`  | `@aaharvatika/backend`  | One Express + TypeScript API (modular monolith) with Prisma/PostgreSQL |
-| `frontend/` | `@aaharvatika/frontend` | One React + TypeScript + Vite app (not started): Messwala Panel and Kitchen Staff Interface |
+| `frontend/` | `@aaharvatika/frontend` | One React + TypeScript + Vite app: Messwala Panel (sign-in, students) and Kitchen Staff Interface (not started) |
 | `docs/`     | —                       | Product, architecture, database and API documentation                  |
 
 This is a single **npm workspaces** monorepo: one root `package.json`, one `package-lock.json`
@@ -44,6 +44,7 @@ npm run typecheck      # type-check every workspace
 npm test               # unit + integration tests (integration uses aaharvatika_test)
 npm run build          # build shared → backend → frontend (in that order)
 npm run dev -w @aaharvatika/backend   # backend with auto-reload (http://localhost:4000)
+npm run dev -w @aaharvatika/frontend  # Messwala Panel (http://localhost:5173, proxies /api to the backend)
 ```
 
 Check it: `curl http://localhost:4000/api/v1/health/ready` → `{"status":"ok","checks":{"database":"up"}}`.
@@ -55,7 +56,9 @@ npm install <package> -w @aaharvatika/backend
 npm install -D <package> -w @aaharvatika/frontend
 ```
 
-_Frontend setup instructions will be added when the frontend is initialized._
+The frontend needs the backend running: it reaches it through the Vite proxy so that the session cookie
+works. Its tests need no backend or database (`npm test -w @aaharvatika/frontend`). Sign in with an
+account that is a messwala of an active mess.
 
 ## Documentation
 
