@@ -1,13 +1,14 @@
 import { PERMISSIONS } from "@aaharvatika/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { BellIcon, CloseIcon, LogoMark, LogoutIcon, MenuIcon, UsersIcon } from "../../components/ui/icons";
+import { BellIcon, CalendarIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, UsersIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 import { can } from "../../features/auth/permissions";
 import { useMess } from "../../routes/mess-context";
+import { GuardedNavLink, UnsavedChangesProvider } from "../../routes/unsaved-changes";
 import { MessSwitcher } from "./MessSwitcher";
 
 const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", STUDENT: "Student" } as const;
@@ -71,10 +72,13 @@ export function MesswalaLayout() {
   }, [pathname]);
 
   const base = `/m/${encodeURIComponent(membership.messId)}`;
+  // "Menus" covers the calendar, day, publishing and history pages, but not the templates (they have their own link).
+  const inMenus = pathname.startsWith(`${base}/menus/`) && !pathname.startsWith(`${base}/menus/templates`);
   const name = me.data?.user.name ?? "";
 
   return (
-    <>
+    // Main navigation asks before leaving a screen with unsaved edits (e.g. the template editor).
+    <UnsavedChangesProvider>
       <a href="#main-content" className="sr-only rounded-full bg-white text-sm font-medium text-charcoal shadow-raised focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[60] focus:px-5 focus:py-2.5">
         Skip to content
       </a>
@@ -101,10 +105,22 @@ export function MesswalaLayout() {
           <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
             {can(membership.role, PERMISSIONS.STUDENTS_VIEW) ? (
               <NavGroup label="People">
-                <NavLink to={`${base}/students`} className={({ isActive }) => navItem(isActive)}>
+                <GuardedNavLink to={`${base}/students`} className={({ isActive }) => navItem(isActive)}>
                   <UsersIcon className="size-5 shrink-0" />
                   Students
-                </NavLink>
+                </GuardedNavLink>
+              </NavGroup>
+            ) : null}
+            {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
+              <NavGroup label="Menus">
+                <GuardedNavLink to={`${base}/menus`} end className={({ isActive }) => navItem(isActive || inMenus)}>
+                  <CalendarIcon className="size-5 shrink-0" />
+                  Menus
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/menus/templates`} className={({ isActive }) => navItem(isActive)}>
+                  <GridIcon className="size-5 shrink-0" />
+                  Menu templates
+                </GuardedNavLink>
               </NavGroup>
             ) : null}
           </nav>
@@ -176,7 +192,7 @@ export function MesswalaLayout() {
           </div>
         </main>
       </div>
-    </>
+    </UnsavedChangesProvider>
   );
 }
 

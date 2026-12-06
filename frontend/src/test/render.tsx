@@ -11,9 +11,11 @@ function Location() {
   return <output data-testid="location">{location.pathname + location.search}</output>;
 }
 
-export function renderApp(entry: string | { pathname: string; state?: unknown }) {
+/** `realRetries` keeps the app's own retry policy (only the delay between attempts is removed). */
+export function renderApp(entry: string | { pathname: string; state?: unknown }, options: { realRetries?: boolean } = {}) {
   const client = createQueryClient();
-  client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false, staleTime: 0 } });
+  const queries = client.getDefaultOptions().queries;
+  client.setDefaultOptions({ queries: options.realRetries ? { ...queries, retryDelay: 0, staleTime: 0 } : { ...queries, retry: false, staleTime: 0 } });
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>

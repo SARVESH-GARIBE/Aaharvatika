@@ -1,8 +1,16 @@
 import { Navigate, Route, Routes } from "react-router";
 import { MesswalaLayout } from "./layouts/MesswalaLayout/MesswalaLayout";
 import { LoginPage } from "./pages/LoginPage";
+import { MenuCalendarPage } from "./pages/messwala/MenuCalendarPage";
+import { MealHistoryPage } from "./pages/messwala/MealHistoryPage";
+import { MenuDayPage } from "./pages/messwala/MenuDayPage";
+import { PublicationDetailPage, PublicationsPage } from "./pages/messwala/PublicationsPage";
+import { PublishPage } from "./pages/messwala/PublishPage";
 import { StudentDetailPage } from "./pages/messwala/StudentDetailPage";
 import { StudentsPage } from "./pages/messwala/StudentsPage";
+import { TemplateEditorPage } from "./pages/messwala/TemplateEditorPage";
+import { TemplatesPage } from "./pages/messwala/TemplatesPage";
+import { WithdrawPage } from "./pages/messwala/WithdrawPage";
 import { HomeRedirect } from "./routes/HomeRedirect";
 import { NotFound } from "./routes/NotFound";
 import { RequireAuth } from "./routes/RequireAuth";
@@ -20,6 +28,16 @@ export function AppRoutes() {
             <Route index element={<Navigate to="students" replace />} />
             <Route path="students" element={<StudentsPage />} />
             <Route path="students/:studentId" element={<StudentDetailPage />} />
+            <Route path="menus" element={<MenuCalendarPage />} />
+            <Route path="menus/days/:date" element={<MenuDayPage />} />
+            <Route path="menus/publish" element={<PublishPage />} />
+            <Route path="menus/withdraw" element={<WithdrawPage />} />
+            <Route path="menus/publications" element={<PublicationsPage />} />
+            <Route path="menus/publications/:publicationId" element={<PublicationDetailPage />} />
+            <Route path="menus/history/:date/:mealTypeId" element={<MealHistoryPage />} />
+            <Route path="menus/history/:date/:mealTypeId/:version" element={<MealHistoryPage />} />
+            <Route path="menus/templates" element={<TemplatesPage />} />
+            <Route path="menus/templates/:templateId" element={<TemplateEditorPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Route>
