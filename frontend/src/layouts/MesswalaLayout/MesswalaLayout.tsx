@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { BellIcon, CalendarIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, UsersIcon } from "../../components/ui/icons";
+import { BellIcon, CalendarIcon, ClipboardCheckIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, UsersIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 import { can } from "../../features/auth/permissions";
@@ -123,6 +123,14 @@ export function MesswalaLayout() {
                 <GuardedNavLink to={`${base}/menus/templates`} className={({ isActive }) => navItem(isActive)}>
                   <GridIcon className="size-5 shrink-0" />
                   Menu templates
+                </GuardedNavLink>
+              </NavGroup>
+            ) : null}
+            {can(membership.role, PERMISSIONS.MEALS_VIEW) ? (
+              <NavGroup label="Meals">
+                <GuardedNavLink to={`${base}/collections`} className={({ isActive }) => navItem(isActive)}>
+                  <ClipboardCheckIcon className="size-5 shrink-0" />
+                  Meal collections
                 </GuardedNavLink>
               </NavGroup>
             ) : null}

@@ -22,7 +22,7 @@ Aaharvatika is **one Git repository** and **one npm-workspaces monorepo**:
 |---|---|---|
 | `@aaharvatika/shared` | `shared/` | Contracts used by backend **and** frontend |
 | `@aaharvatika/backend` | `backend/` | Express API, modular monolith |
-| `@aaharvatika/frontend` | `frontend/` | One React app: Messwala Panel (started: sign-in and Student Management) and Kitchen Staff Interface (not started) |
+| `@aaharvatika/frontend` | `frontend/` | One React app: Messwala Panel (sign-in, students, menus, meal collections) and Kitchen Staff Interface (published menus, meal collection) |
 
 `shared` is listed first in the root `workspaces` array, so `npm run build --workspaces`
 always builds it before the apps that import it.
@@ -365,7 +365,8 @@ meals) refer to the membership id.
 
 ### Kitchen staff permissions
 
-`KITCHEN_STAFF` currently has `mess:view` only. **Each operational feature (cooking, meals,
+`KITCHEN_STAFF` has `mess:view`, `menus:view` (published menus) and `meals:collect` (scan meal passes, see
+collection counts), and never `meals:view` or `meals:void`. **Each operational feature (cooking, meals,
 inventory, wastage, …) must define and get agreement on its kitchen-staff permissions before it
 is implemented.** Nothing is granted by default.
 
@@ -433,9 +434,9 @@ and TanStack Query. Folders are created when a feature needs them.
 ```
 frontend/src/
   lib/            api-client.ts (the only code that calls the API), query-client.ts, errors.ts, format.ts
-  features/       auth/ and students/ — API calls, hooks and components of one feature
-  pages/          LoginPage and pages/messwala/ (route-level screens that compose features)
-  layouts/        MesswalaLayout (header, mess switcher, navigation)
+  features/       auth/, students/, templates/, menu-days/, publishing/, kitchen/, meals/ — API calls, hooks and components of one feature
+  pages/          LoginPage, pages/messwala/ and pages/kitchen/ (route-level screens that compose features)
+  layouts/        MesswalaLayout (header, mess switcher, navigation), KitchenLayout (kitchen tabs, no mess switcher)
   routes/         RequireAuth, RequireMess, HomeRedirect
   components/ui/  Button, Modal, ConfirmDialog, Alert, Toast, Skeleton
 ```
@@ -480,6 +481,49 @@ frontend/src/
 deactivated, wrong number, all), WhatsApp filter and sorting; "Add student". `/m/:messId/students/:studentId` —
 details, history and actions (deactivate, reactivate, report wrong number, then enroll the correct
 number as a linked new student). Backend rules: [API_DOCUMENTATION.md](API_DOCUMENTATION.md#students).
+
+### Meal collection screens (Step 7 · M3)
+
+Frontend for the meal pass and collection API (M2); no backend endpoint was added. Code:
+`features/meals/` (API calls, query hooks, scan logic, void dialog), `pages/kitchen/KitchenCollectPage.tsx`,
+`pages/messwala/MealCollectionsPage.tsx`. API and rules: [API_DOCUMENTATION.md](API_DOCUMENTATION.md#meal-collection-step-7--m2).
+
+**Kitchen — `/kitchen/collect`** (tab "Collect meals" next to "Published menus"; `meals:collect`). Built for a
+tablet at the counter:
+
+- One large field that stays focused. A hand-held scanner in keyboard mode types the code and presses Enter,
+  so students can be recorded one after another; a code can also be typed or pasted. Line breaks and spaces
+  are removed. A code that does not have the shared pass shape (`MEAL_PASS_TOKEN_PATTERN`) is refused on the
+  screen without a request.
+- Only `{ token }` is sent to `POST /kitchen/collections`; no mess id, student or meal. The server decides.
+- **No double submission:** while a scan is being checked, Enter and the button do nothing (the next code
+  waits in the field); the same code read again within 4 seconds is not re-sent. After a lost answer
+  (network error) the same pass can be scanned again at once, and the screen says the collection *may* have
+  been recorded: the rescan answers "already used" if it was.
+- **Answers:** success shows the student's **display name** and the meal (decision D6). Refusals have their own
+  wording: not valid (`PASS_INVALID` — unknown, replaced/revoked, another mess, or a student who may not collect;
+  the server deliberately does not say which), already used, already collected (with the time), too early (with
+  the time it opens), expired, meal withdrawn or mess closed, too many scans, and the kitchen-gate refusals.
+  Times are shown in the mess's time zone.
+- **Today's collections:** counts per published meal and a total (`GET /kitchen/collections/summary`),
+  refreshed every 30 seconds and immediately after a recorded collection. The kitchen never sees who collected,
+  phone numbers or any student list.
+
+**Messwala — `/m/:messId/collections`** (navigation "Meals → Meal collections"; `meals:view`, ACTIVE mess):
+
+- History for one date (default: the server's today for the mess) and optionally one meal; both live in the
+  address (`?date=&meal=`), with previous/next day and "Today". Totals of counted and voided collections. Each
+  row: time, student name, meal, status (counts / voided / collected again after a void) and who recorded it.
+- `/m/:messId/collections/:collectionId`: the full record, with a link to the exact menu version served.
+- **Void** (`meals:void`, messwala only): a dialog states the consequences, requires a reason (3–300
+  characters, the shared schema) and has an explicit "Void collection" button. The server appends a void; the
+  collection record is shown unchanged with the void (reason, who, when) beneath it. If someone voided it
+  meanwhile (`ALREADY_VOIDED`) the screen says nothing was changed and shows the recorded void.
+
+**Not implemented yet:** camera scanning. There is no QR decoder in the frontend and no camera-permission flow;
+decision D8 (iOS support with a small decoder library) is still to be chosen. Hand-held scanners and typed codes
+work now. **Passes are not yet delivered to students:** WhatsApp delivery is a later milestone; in development a
+pass is issued with `npm run meal:pass -w @aaharvatika/backend`.
 
 ### Frontend tests
 

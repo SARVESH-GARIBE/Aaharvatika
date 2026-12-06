@@ -103,3 +103,20 @@ export const TrashIcon = (p: IconProps) => (
     <path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l1 12a2 2 0 0 0 2 1.8h5a2 2 0 0 0 2-1.8l1-12M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2" />
   </Icon>
 );
+/** Scanning a meal pass (a QR code in a viewfinder). */
+export const ScanIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+    <rect x="8" y="8" width="3" height="3" rx="0.5" />
+    <rect x="13" y="8" width="3" height="3" rx="0.5" />
+    <rect x="8" y="13" width="3" height="3" rx="0.5" />
+    <path d="M13 13h3v3" />
+  </Icon>
+);
+/** A record of collected meals (a clipboard with a tick). */
+export const ClipboardCheckIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="5" y="4.5" width="14" height="16" rx="2.5" />
+    <path d="M9 4.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v.5M9 13l2 2 4-4.5" />
+  </Icon>
+);

@@ -7,20 +7,11 @@ import { glassDark, linkClass } from "../../components/ui/styles";
 import { useMe } from "../../features/auth/auth.hooks";
 import { PublishedMenuDay } from "../../features/kitchen/PublishedMenuDay";
 import { useKitchenMenus } from "../../features/kitchen/kitchen.queries";
+import { KITCHEN_REFUSALS } from "../../features/kitchen/kitchen-refusals";
 import { kitchenSummary } from "../../features/kitchen/menu-status";
 import { IMAGES } from "../../lib/images";
 import { ApiError } from "../../lib/api-client";
 import { describeError } from "../../lib/errors";
-
-const REFUSALS: Record<string, { title: string; text: string }> = {
-  NOT_FOUND: { title: "No kitchen is linked to this account", text: "Ask your messwala to add you to their mess as kitchen staff." },
-  KITCHEN_MESS_AMBIGUOUS: {
-    title: "This account is linked to more than one kitchen",
-    text: "A kitchen account can work for one mess at a time. Ask your messwala to fix this; you cannot choose a mess here.",
-  },
-  MESS_NOT_ACTIVE: { title: "This mess is not active yet", text: "Menus appear here once the mess has been approved." },
-  MESS_SUSPENDED: { title: "This mess is suspended", text: "Menus cannot be shown while the mess is suspended." },
-};
 
 /** Today and the next six days of PUBLISHED menus for the kitchen's own mess, refreshed every minute. */
 export function KitchenMenuPage() {
@@ -29,7 +20,7 @@ export function KitchenMenuPage() {
 
   if (menus.isPending) return <ListSkeleton label="Loading menus…" rows={3} />;
   if (menus.isError) {
-    const refusal = menus.error instanceof ApiError ? REFUSALS[menus.error.code] : undefined;
+    const refusal = menus.error instanceof ApiError ? KITCHEN_REFUSALS[menus.error.code] : undefined;
     if (refusal) {
       return (
         <div className="space-y-3">

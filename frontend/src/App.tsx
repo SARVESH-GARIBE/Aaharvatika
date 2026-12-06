@@ -1,8 +1,10 @@
 import { Navigate, Route, Routes } from "react-router";
 import { KitchenLayout } from "./layouts/KitchenLayout/KitchenLayout";
 import { MesswalaLayout } from "./layouts/MesswalaLayout/MesswalaLayout";
+import { KitchenCollectPage } from "./pages/kitchen/KitchenCollectPage";
 import { KitchenMenuPage } from "./pages/kitchen/KitchenMenuPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MealCollectionDetailPage, MealCollectionsPage } from "./pages/messwala/MealCollectionsPage";
 import { MenuCalendarPage } from "./pages/messwala/MenuCalendarPage";
 import { MealHistoryPage } from "./pages/messwala/MealHistoryPage";
 import { MenuDayPage } from "./pages/messwala/MenuDayPage";
@@ -29,6 +31,7 @@ export function AppRoutes() {
         <Route path="kitchen" element={<KitchenLayout />}>
           <Route index element={<Navigate to="menu" replace />} />
           <Route path="menu" element={<KitchenMenuPage />} />
+          <Route path="collect" element={<KitchenCollectPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route path="m/:messId" element={<RequireMess />}>
@@ -46,6 +49,8 @@ export function AppRoutes() {
             <Route path="menus/history/:date/:mealTypeId/:version" element={<MealHistoryPage />} />
             <Route path="menus/templates" element={<TemplatesPage />} />
             <Route path="menus/templates/:templateId" element={<TemplateEditorPage />} />
+            <Route path="collections" element={<MealCollectionsPage />} />
+            <Route path="collections/:collectionId" element={<MealCollectionDetailPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Route>

@@ -1,7 +1,13 @@
-import { Outlet, useNavigate } from "react-router";
-import { LogoMark, LogoutIcon } from "../../components/ui/icons";
+import { NavLink, Outlet, useNavigate } from "react-router";
+import { CalendarIcon, LogoMark, LogoutIcon, ScanIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
+
+/** Large, touch-friendly tabs: terracotta when active, as in the Messwala Panel's navigation. */
+const kitchenTab = (active: boolean) =>
+  `inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors duration-150 ${
+    active ? "bg-brand-600 text-white shadow-card" : "text-slate-700 hover:bg-charcoal/5 hover:text-charcoal"
+  }`;
 
 /**
  * The Kitchen Staff Interface frame. Deliberately minimal: no mess switcher, no management navigation and
@@ -45,6 +51,17 @@ export function KitchenLayout() {
             </button>
           </div>
         </div>
+        {/* Two kitchen screens only; nothing links to any /m/:messId/… management screen. */}
+        <nav aria-label="Kitchen" className="mx-auto flex max-w-6xl gap-1.5 px-4 pb-2.5 sm:px-6">
+          <NavLink to="collect" className={({ isActive }) => kitchenTab(isActive)}>
+            <ScanIcon className="size-5" />
+            Collect meals
+          </NavLink>
+          <NavLink to="menu" className={({ isActive }) => kitchenTab(isActive)}>
+            <CalendarIcon className="size-5" />
+            Published menus
+          </NavLink>
+        </nav>
       </header>
       <main id="main-content" className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <Outlet />

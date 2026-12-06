@@ -269,5 +269,8 @@ after a void the student needs a **new** pass to collect again, which becomes at
 collection, void and retention purge is written to the audit log (`meal_pass.issued`, `meal.collected`,
 `meal_collection.voided`, `meal_pass.purged`). The void reason is kept on the void, not in the audit log.
 
+**Frontend (M3):** the kitchen screen `/kitchen/collect` and the messwala screens `/m/:messId/collections` use exactly
+these routes; see [ARCHITECTURE.md](ARCHITECTURE.md#meal-collection-screens-step-7--m3) for their behaviour.
+
 **Retention:** `npm run meal:retention -w @aaharvatika/backend` deletes unused passes that stopped being valid
 at least 90 days ago (see [DATABASE.md](DATABASE.md#meal-passes-and-collections-step-7--m2)).
