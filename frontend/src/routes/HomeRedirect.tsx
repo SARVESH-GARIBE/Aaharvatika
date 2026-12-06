@@ -2,11 +2,12 @@ import { Navigate } from "react-router";
 import { Alert } from "../components/ui/Alert";
 import { useMe } from "../features/auth/auth.hooks";
 
-/** "/" → the user's first mess (a messwala's before a kitchen role). */
+/** "/" → a messwala's first mess; otherwise kitchen staff go to the Kitchen Staff Interface. */
 export function HomeRedirect() {
   const memberships = useMe().data?.memberships ?? [];
-  const first = memberships.find((m) => m.role === "MESSWALA") ?? memberships[0];
-  if (first) return <Navigate to={`/m/${encodeURIComponent(first.messId)}/students`} replace />;
+  const messwala = memberships.find((m) => m.role === "MESSWALA");
+  if (messwala) return <Navigate to={`/m/${encodeURIComponent(messwala.messId)}/students`} replace />;
+  if (memberships.some((m) => m.role === "KITCHEN_STAFF")) return <Navigate to="/kitchen/menu" replace />;
   return (
     <div className="mx-auto max-w-md p-6">
       <Alert tone="info" title="No mess yet">

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fail, membership, MESS_A, ok, signedIn, type FakeApi } from "../../test/fake-api";
 import { BREAKFAST, calendarMeal, calendarPage, calendarView, DAY, DAY_API, DAYS, dayPage, dayView, TODAY } from "../../test/menu-day-fixtures";
 import { currentUrl, renderApp } from "../../test/render";
+import { publishedMenus } from "../../test/publishing-fixtures";
 import { activeMealTypes, MEAL_TYPES } from "../../test/template-fixtures";
 
 /** Answers every calendar request for whatever range it asks. */
@@ -130,8 +131,10 @@ describe("the menu calendar", () => {
 
   it("is not offered to kitchen staff, and asks nothing of the server for them", async () => {
     const api = setup([membership({ role: "KITCHEN_STAFF" })]);
+    api.on("GET", "/kitchen/published-menus", ok(publishedMenus()));
     renderApp(calendarPage);
-    expect(await screen.findByText("Kitchen Staff Interface")).toBeTruthy();
+    await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
+    expect(api.calls.filter((c) => c.path.startsWith("/messes"))).toEqual([]); // no management or student request
     expect(screen.queryByRole("link", { name: "Menus" })).toBeNull();
     expect(api.callsTo("GET", DAYS)).toHaveLength(0);
   });

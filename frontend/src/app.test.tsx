@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { currentUrl, renderApp } from "./test/render";
+import { publishedMenus } from "./test/publishing-fixtures";
 import { fail, listOf, me, membership, mockApi, MESS_A, MESS_B, ok, signedIn, student, S1 } from "./test/fake-api";
 
 const LIST_A = `/messes/${MESS_A}/students`;
@@ -185,12 +186,13 @@ describe("finding the right mess", () => {
     },
   );
 
-  it("shows kitchen staff their own notice and never asks for student data", async () => {
+  it("sends kitchen staff to the Kitchen Staff Interface and never asks for student data", async () => {
     const api = signedIn([membership({ role: "KITCHEN_STAFF" })]);
+    api.on("GET", "/kitchen/published-menus", ok(publishedMenus()));
     renderApp(`/m/${MESS_A}/students`);
-    expect(await screen.findByText(/Kitchen Staff Interface is not available yet/)).toBeTruthy();
+    await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
+    expect(api.calls.filter((c) => c.path.startsWith("/messes"))).toEqual([]); // no management or student request
     expect(screen.queryByRole("link", { name: "Students" })).toBeNull();
-    expect(api.calls.filter((c) => c.path.includes("/students"))).toEqual([]);
   });
 
   it("holds student screens back for a mess that is not active, and offers no way to add", async () => {

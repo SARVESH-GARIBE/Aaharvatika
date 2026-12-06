@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from "react-router";
+import { KitchenLayout } from "./layouts/KitchenLayout/KitchenLayout";
 import { MesswalaLayout } from "./layouts/MesswalaLayout/MesswalaLayout";
+import { KitchenMenuPage } from "./pages/kitchen/KitchenMenuPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MenuCalendarPage } from "./pages/messwala/MenuCalendarPage";
 import { MealHistoryPage } from "./pages/messwala/MealHistoryPage";
@@ -23,6 +25,12 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route index element={<HomeRedirect />} />
+        {/* Kitchen Staff Interface: no mess in the URL (the server derives it from the kitchen membership). */}
+        <Route path="kitchen" element={<KitchenLayout />}>
+          <Route index element={<Navigate to="menu" replace />} />
+          <Route path="menu" element={<KitchenMenuPage />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
         <Route path="m/:messId" element={<RequireMess />}>
           <Route element={<MesswalaLayout />}>
             <Route index element={<Navigate to="students" replace />} />

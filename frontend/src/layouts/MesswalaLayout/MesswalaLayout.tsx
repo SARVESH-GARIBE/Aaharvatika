@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@aaharvatika/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router";
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { BellIcon, CalendarIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, UsersIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
@@ -75,6 +75,9 @@ export function MesswalaLayout() {
   // "Menus" covers the calendar, day, publishing and history pages, but not the templates (they have their own link).
   const inMenus = pathname.startsWith(`${base}/menus/`) && !pathname.startsWith(`${base}/menus/templates`);
   const name = me.data?.user.name ?? "";
+
+  // Kitchen staff never use the Messwala Panel: an /m/… address for a kitchen membership goes to the kitchen.
+  if (membership.role === "KITCHEN_STAFF") return <Navigate to="/kitchen/menu" replace />;
 
   return (
     // Main navigation asks before leaving a screen with unsaved edits (e.g. the template editor).
@@ -178,17 +181,11 @@ export function MesswalaLayout() {
 
         <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none sm:px-6 sm:py-8">
           <div ref={content}>
-            {membership.role === "KITCHEN_STAFF" ? (
-              <Alert tone="info" title="Kitchen Staff Interface">
-                The Kitchen Staff Interface is not available yet. Messwalas manage students from this panel.
-              </Alert>
-            ) : (
-              // Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
-              // local state from one mess can carry over to the next.
-              <Fragment key={membership.messId}>
-                <Outlet />
-              </Fragment>
-            )}
+            {/* Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
+                local state from one mess can carry over to the next. */}
+            <Fragment key={membership.messId}>
+              <Outlet />
+            </Fragment>
           </div>
         </main>
       </div>

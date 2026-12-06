@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { currentUrl, renderApp } from "../../test/render";
+import { publishedMenus } from "../../test/publishing-fixtures";
 import { fail, listOf, me, membership, mockApi, MESS_A, MESS_B, MESS_C, MESS_K, ok, signedIn, student } from "../../test/fake-api";
 
 const LIST = (messId: string) => `/messes/${messId}/students`;
@@ -43,13 +44,13 @@ describe("mess switcher: what it shows", () => {
     expect(optionLabels()).toEqual(["Annapurna Mess", "Chitra Mess — pending approval", "Dhaba Mess — suspended"]);
   });
 
-  it("shows the current mess even when it is a kitchen mess, never another one in its place", async () => {
-    signedIn([A, K]);
+  it("a kitchen mess's address leaves the Messwala Panel for the Kitchen Staff Interface, which has no mess switcher", async () => {
+    const api = signedIn([A, K]);
+    api.on("GET", "/kitchen/published-menus", ok(publishedMenus()));
     renderApp(`/m/${MESS_K}/students`);
-    const header = await screen.findByRole("banner");
-    expect(within(header).getByRole("combobox", { name: "Mess" })).toBeTruthy();
-    expect((within(header).getByRole("combobox") as HTMLSelectElement).value).toBe(MESS_K);
-    expect(within(header).getByText("Kitchen Mess")).toBeTruthy();
+    await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
+    expect(screen.queryByRole("combobox", { name: "Mess" })).toBeNull();
+    expect(api.calls.filter((c) => c.path.startsWith(`/messes/${MESS_K}`))).toEqual([]);
   });
 
   it("builds its list only from the server's answer, whatever the address bar says", async () => {

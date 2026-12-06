@@ -16,6 +16,7 @@ import {
   PREVIEW,
   PUBLICATIONS,
   publishPage,
+  publishedMenus,
   publishResult,
   T1,
   T2,
@@ -313,9 +314,10 @@ describe("publishing: mess status, roles and navigation", () => {
     document.body.innerHTML = "";
 
     api = setup([membership({ role: "KITCHEN_STAFF" })]);
+    api.on("GET", "/kitchen/published-menus", ok(publishedMenus()));
     renderApp(publishPage);
-    expect(await screen.findByText("Kitchen Staff Interface")).toBeTruthy();
-    expect(api.calls.filter((c) => c.path !== "/auth/me")).toHaveLength(0);
+    await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
+    expect(api.calls.filter((c) => c.path.startsWith("/messes"))).toEqual([]); // no management or student request
   });
 
   it("asks before leaving a preview that was not published, from the main navigation and in-page links", async () => {

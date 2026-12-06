@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { fail, membership, ok, signedIn, MESS_A } from "../../test/fake-api";
 import { currentUrl, renderApp } from "../../test/render";
+import { publishedMenus } from "../../test/publishing-fixtures";
 import { activeMealTypes, editorPage, MEAL_TYPES, summary, T1, T2, template, TEMPLATE, templateList, TEMPLATES, templatesPage } from "../../test/template-fixtures";
 
 function setup(items = [summary()], defaultTemplateId: string | null = null, memberships = [membership()]) {
@@ -82,8 +83,10 @@ describe("menu templates list", () => {
 
   it("is not offered to kitchen staff, and its address shows nothing to them", async () => {
     const api = setup([summary()], null, [membership({ role: "KITCHEN_STAFF" })]);
+    api.on("GET", "/kitchen/published-menus", ok(publishedMenus()));
     renderApp(templatesPage);
-    expect(await screen.findByText("Kitchen Staff Interface")).toBeTruthy();
+    await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
+    expect(api.calls.filter((c) => c.path.startsWith("/messes"))).toEqual([]); // no management or student request
     expect(screen.queryByRole("link", { name: "Menu templates" })).toBeNull();
     expect(api.callsTo("GET", TEMPLATES)).toHaveLength(0);
   });

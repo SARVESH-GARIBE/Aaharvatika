@@ -18,6 +18,7 @@ import {
   withMeal,
 } from "../../test/menu-day-fixtures";
 import { currentUrl, renderApp } from "../../test/render";
+import { publishedMenus } from "../../test/publishing-fixtures";
 
 function setup(view: MenuDayResponse = dayView(), memberships = [membership()]): FakeApi {
   const api = signedIn(memberships);
@@ -159,8 +160,10 @@ describe("viewing a day", () => {
 
   it("kitchen staff are not offered menus and their address shows nothing to them", async () => {
     const api = setup(dayView(), [membership({ role: "KITCHEN_STAFF" })]);
+    api.on("GET", "/kitchen/published-menus", ok(publishedMenus()));
     renderApp(dayPage());
-    expect(await screen.findByText("Kitchen Staff Interface")).toBeTruthy();
+    await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
+    expect(api.calls.filter((c) => c.path.startsWith("/messes"))).toEqual([]); // no management or student request
     expect(screen.queryByRole("link", { name: "Menus" })).toBeNull();
     expect(api.callsTo("GET", /menu-days/)).toHaveLength(0);
   });
