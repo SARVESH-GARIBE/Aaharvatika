@@ -1,3 +1,4 @@
+import { AlertIcon, CheckIcon } from "./icons";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 interface Toast {
@@ -23,7 +24,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4">
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center gap-2 px-4">
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onDone={() => setToasts((current) => current.filter((t) => t.id !== toast.id))} />
         ))}
@@ -40,10 +41,13 @@ function ToastItem({ toast, onDone }: { toast: Toast; onDone: () => void }) {
   return (
     <div
       role="status"
-      className={`pointer-events-auto flex max-w-md items-start gap-3 rounded-md px-4 py-3 text-sm text-white shadow-lg ${toast.tone === "success" ? "bg-emerald-800" : "bg-red-800"}`}
+      className={`pointer-events-auto flex max-w-md animate-toast-in items-start gap-3 rounded-lg bg-charcoal px-4 py-3 text-sm text-white shadow-raised`}
     >
-      <span>{toast.message}</span>
-      <button type="button" onClick={onDone} aria-label="Dismiss" className="-mr-1 rounded px-1 text-white/80 hover:text-white">
+      <span aria-hidden="true" className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ${toast.tone === "success" ? "bg-success-600" : "bg-red-600"}`}>
+        {toast.tone === "success" ? <CheckIcon className="size-3.5" /> : <AlertIcon className="size-3.5" />}
+      </span>
+      <span className="flex-1">{toast.message}</span>
+      <button type="button" onClick={onDone} aria-label="Dismiss" className="-mr-1 grid size-6 place-items-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white">
         ×
       </button>
     </div>

@@ -11,8 +11,11 @@ export function RequireAuth() {
 
   if (me.isPending) {
     return (
-      <div role="status" className="grid min-h-screen place-items-center text-slate-600">
-        Loading…
+      <div role="status" className="grid min-h-screen place-items-center text-sm text-slate-600">
+        <span className="flex items-center gap-3">
+          <span aria-hidden="true" className="size-5 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
+          Loading…
+        </span>
       </div>
     );
   }
@@ -20,7 +23,7 @@ export function RequireAuth() {
   // signed in with the memberships already on screen; the switcher says the refresh failed.
   if (me.isError && me.data === undefined) {
     return (
-      <div className="mx-auto max-w-md p-6">
+      <div className="mx-auto max-w-md px-6 py-16">
         <Alert tone="error" title="Could not load your account">
           {describeError(me.error).message}
         </Alert>

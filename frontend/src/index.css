@@ -1,9 +1,137 @@
 @import "tailwindcss";
 
+/*
+ * Aaharvatika design tokens. Every screen uses these names; no page defines its own colours, radii,
+ * shadows or timings.
+ *
+ *   brand    Terracotta (#C74732 = brand-600): primary actions, active navigation; brand-50/100 for selection.
+ *   charcoal #252525: sidebar and headings.      canvas  #F7F5F2: the warm page background.
+ *   success  #27845B (success-600).  warning #D99A27 (warning-500).  Neutral slate #64748B is Tailwind's slate-500.
+ *   line     warm hairlines instead of harsh grey borders.
+ *
+ * Radius scale (one scale, chosen per purpose — not everything is a pill):
+ *   rounded-md  12px  inputs, selects, buttons, nav items
+ *   rounded-lg  16px  cards, table containers, sections
+ *   rounded-xl  20px  dialogs and popovers
+ *   rounded-full      badges, avatars, the primary action
+ */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+
+  --color-brand-50: #fcf2ef;
+  --color-brand-100: #f8e1da;
+  --color-brand-200: #efc0b3;
+  --color-brand-300: #e39782;
+  --color-brand-400: #d66e55;
+  --color-brand-500: #cd5a41;
+  --color-brand-600: #c74732;
+  --color-brand-700: #a73a28;
+  --color-brand-800: #873023;
+  --color-brand-900: #6d281e;
+  --color-brand-950: #3d130d;
+
+  --color-charcoal: #252525;
+  --color-charcoal-soft: #2f2f2f;
+  --color-canvas: #f7f5f2;
+  --color-line: #ebe6e0;
+  --color-line-strong: #d9d2ca;
+
+  --color-success-50: #ebf6f0;
+  --color-success-100: #d3ecdf;
+  --color-success-200: #a7d8bf;
+  --color-success-600: #27845b;
+  --color-success-700: #1f6a49;
+  --color-success-800: #19563b;
+  --color-success-900: #13432e;
+
+  --color-warning-50: #fdf6e9;
+  --color-warning-100: #f9e9c9;
+  --color-warning-200: #f1d292;
+  --color-warning-500: #d99a27;
+  --color-warning-700: #a8731a;
+  --color-warning-800: #845a15;
+  --color-warning-900: #634411;
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+
+  --shadow-card: 0 1px 2px 0 rgb(37 37 37 / 0.04), 0 1px 3px 0 rgb(37 37 37 / 0.04);
+  --shadow-raised: 0 10px 30px -12px rgb(37 37 37 / 0.18), 0 2px 6px -2px rgb(37 37 37 / 0.06);
+  --shadow-dialog: 0 28px 60px -16px rgb(37 37 37 / 0.35);
+
+  --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --animate-fade-in: fade-in 160ms var(--ease-soft);
+  --animate-dialog-in: dialog-in 180ms var(--ease-soft);
+  --animate-toast-in: toast-in 200ms var(--ease-soft);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
 :root {
   color-scheme: light;
 }
 
-body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+@layer base {
+  body {
+    @apply bg-canvas font-sans text-charcoal antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply tracking-tight text-charcoal;
+  }
+
+  /* One visible focus ring for every interactive element, keyboard only. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-brand-100);
+  }
+}
+
+/* Fast and subtle by default; none at all for people who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
 }

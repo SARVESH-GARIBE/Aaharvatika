@@ -11,25 +11,25 @@ const columns = "md:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_9rem_11rem_7rem]";
  */
 export function StudentList({ students, messId }: { students: StudentResponse[]; messId: string }) {
   return (
-    <div>
-      <div aria-hidden="true" className={`hidden gap-4 px-4 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 md:grid ${columns}`}>
+    <div className="overflow-hidden rounded-lg border border-line bg-white shadow-card">
+      <div aria-hidden="true" className={`hidden gap-4 border-b border-line bg-canvas/70 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600 md:grid ${columns}`}>
         <span>Name</span>
         <span>Phone</span>
         <span>Status</span>
         <span>WhatsApp</span>
         <span>Enrolled</span>
       </div>
-      <ul className="space-y-2">
+      <ul className="divide-y divide-line">
         {students.map((student) => (
-          <li key={student.id} className={`grid gap-1 rounded-lg border border-slate-200 bg-white p-4 md:items-center md:gap-4 ${columns}`}>
+          <li key={student.id} className={`grid gap-1 px-5 py-4 transition-colors hover:bg-canvas/60 md:items-center md:gap-4 ${columns}`}>
             <Link
               to={`/m/${encodeURIComponent(messId)}/students/${encodeURIComponent(student.id)}`}
-              className="truncate text-base font-medium text-emerald-900 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-emerald-700"
+              className="truncate text-base font-medium text-charcoal underline-offset-4 transition-colors hover:text-brand-700 hover:underline"
             >
               {student.name}
             </Link>
             <span className="text-sm text-slate-700">
-              <span className="text-slate-500 md:hidden">Phone: </span>
+              <span className="text-slate-600 md:hidden">Phone: </span>
               {formatPhone(student.phone)}
             </span>
             <span>
@@ -39,7 +39,7 @@ export function StudentList({ students, messId }: { students: StudentResponse[];
               <WhatsAppBadge confirmed={student.whatsappConfirmed} />
             </span>
             <span className="text-sm text-slate-600">
-              <span className="text-slate-500 md:hidden">Enrolled: </span>
+              <span className="text-slate-600 md:hidden">Enrolled: </span>
               {formatDate(student.enrolledAt)}
             </span>
           </li>

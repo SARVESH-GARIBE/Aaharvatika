@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
@@ -13,6 +15,7 @@ import { StudentFilters } from "../../features/students/StudentFilters";
 import { StudentList } from "../../features/students/StudentList";
 import { useStudents } from "../../features/students/students.queries";
 import { describeError } from "../../lib/errors";
+import { IMAGES } from "../../lib/images";
 import { useMess } from "../../routes/mess-context";
 
 export function StudentsPage() {
@@ -49,17 +52,21 @@ export function StudentsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Students</h1>
-          {data ? <p className="text-sm text-slate-600">{data.total} {data.total === 1 ? "student" : "students"}{hasActiveFilters(state) ? " match" : ""}</p> : null}
-        </div>
-        {canManage && active ? (
-          <Button variant="primary" onClick={() => setAdding(true)}>
-            Add student
-          </Button>
-        ) : null}
-      </div>
+      <PageHeader
+        title="Students"
+        description={
+          <span className="inline-block min-h-5">
+            {data ? `${data.total} ${data.total === 1 ? "student" : "students"}${hasActiveFilters(state) ? " match" : ""}` : "Everyone who eats at this mess. Students get their menus on WhatsApp."}
+          </span>
+        }
+        actions={
+          canManage && active ? (
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              Add student
+            </Button>
+          ) : null
+        }
+      />
 
       {!active ? (
         <Alert tone="warning" title={messStatus === "SUSPENDED" ? "This mess is suspended" : "Waiting for approval"}>
@@ -86,26 +93,26 @@ export function StudentsPage() {
               </>
             ) : data && data.total === 0 ? (
               hasActiveFilters(state) ? (
-                <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center">
-                  <p className="font-medium">No students match these filters</p>
-                  <p className="mt-1 text-sm text-slate-600">Try a different search, or show all students.</p>
-                  <Button className="mt-4" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
-                    Clear filters
-                  </Button>
-                </div>
+                <EmptyState title="No students match these filters" action={<Button onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</Button>}>
+                  Try a different search, or show all students.
+                </EmptyState>
               ) : (
-                <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center">
-                  <p className="font-medium">No students yet</p>
-                  <p className="mt-1 text-sm text-slate-600">Add your first student with their name and mobile number.</p>
-                  {canManage ? (
-                    <Button variant="primary" className="mt-4" onClick={() => setAdding(true)}>
-                      Add student
-                    </Button>
-                  ) : null}
-                </div>
+                <EmptyState
+                  title="No students yet"
+                  image={IMAGES.emptyStates.noStudents}
+                  action={
+                    canManage ? (
+                      <Button variant="primary" onClick={() => setAdding(true)}>
+                        Add student
+                      </Button>
+                    ) : null
+                  }
+                >
+                  Add your first student with their name and mobile number.
+                </EmptyState>
               )
             ) : null}
-            {students.isFetching && !students.isPending ? <p className="mt-2 text-xs text-slate-500">Updating…</p> : null}
+            {students.isFetching && !students.isPending ? <p className="mt-2 text-xs text-slate-600">Updating…</p> : null}
           </section>
         </>
       )}

@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { mapEnrollError, type EnrollFailure } from "./enroll-errors";
 import { useStudentActions } from "./students.queries";
+import { controlBase } from "../../components/ui/styles";
 
 interface Props {
   messId: string;
@@ -15,7 +16,7 @@ interface Props {
   onEnrolled: (student: StudentDetailResponse) => void;
 }
 
-const input = "mt-1 block min-h-10 w-full rounded-md border px-3 text-sm focus-visible:outline-2 focus-visible:outline-emerald-700";
+const input = `mt-1.5 ${controlBase}`;
 
 export function EnrollStudentDialog({ messId, replaces, onClose, onEnrolled }: Props) {
   const { enroll } = useStudentActions(messId);
@@ -92,7 +93,7 @@ export function EnrollStudentDialog({ messId, replaces, onClose, onEnrolled }: P
             aria-invalid={fieldErrors.name ? true : undefined}
             aria-describedby={fieldErrors.name ? "student-name-error" : undefined}
             onChange={(event) => setName(event.target.value)}
-            className={`${input} ${fieldErrors.name ? "border-red-600" : "border-slate-300"}`}
+            className={`${input} ${fieldErrors.name ? "border-red-600" : "border-line-strong"}`}
           />
           {fieldErrors.name ? (
             <p id="student-name-error" className="mt-1 text-sm text-red-700">
@@ -117,14 +118,14 @@ export function EnrollStudentDialog({ messId, replaces, onClose, onEnrolled }: P
             aria-invalid={fieldErrors.phone ? true : undefined}
             aria-describedby={fieldErrors.phone ? "student-phone-error" : "student-phone-hint"}
             onChange={(event) => setPhone(event.target.value)}
-            className={`${input} ${fieldErrors.phone ? "border-red-600" : "border-slate-300"}`}
+            className={`${input} ${fieldErrors.phone ? "border-red-600" : "border-line-strong"}`}
           />
           {fieldErrors.phone ? (
             <p id="student-phone-error" className="mt-1 text-sm text-red-700">
               {fieldErrors.phone}
             </p>
           ) : (
-            <p id="student-phone-hint" className="mt-1 text-xs text-slate-500">
+            <p id="student-phone-hint" className="mt-1 text-xs text-slate-600">
               10-digit Indian mobile number. Check it twice: this is how the student is identified.
             </p>
           )}

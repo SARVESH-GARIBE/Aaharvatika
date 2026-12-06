@@ -1,14 +1,23 @@
 import { PERMISSIONS } from "@aaharvatika/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { Button } from "../../components/ui/Button";
+import { BellIcon, CloseIcon, LogoMark, LogoutIcon, MenuIcon, UsersIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 import { can } from "../../features/auth/permissions";
 import { useMess } from "../../routes/mess-context";
 import { MessSwitcher } from "./MessSwitcher";
+
+const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", STUDENT: "Student" } as const;
+
+/** The navigation item style: white on charcoal, terracotta when active. */
+export const NAV_ACTIVE = "bg-brand-600 text-white shadow-card";
+const navItem = (active: boolean) =>
+  `group flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors duration-150 ${
+    active ? NAV_ACTIVE : "text-white/75 hover:bg-white/8 hover:text-white"
+  }`;
 
 /** The Messwala Panel frame: which mess, where to go, who is signed in. */
 export function MesswalaLayout() {
@@ -18,6 +27,8 @@ export function MesswalaLayout() {
   const toast = useToast();
   const client = useQueryClient();
   const logout = useLogout();
+  const { pathname } = useLocation();
+  const [navOpen, setNavOpen] = useState(false);
 
   // Leaving a mess stops its requests still in flight and forgets everything cached for it, so
   // students of one mess are neither kept around nor filled in late while looking at another.
@@ -31,57 +42,194 @@ export function MesswalaLayout() {
     }
   }, [membership.messId, client]);
 
+  // The mobile drawer closes after every navigation, and the page behind it does not scroll while open.
+  useEffect(() => setNavOpen(false), [pathname]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = before;
+    };
+  }, [navOpen]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNavOpen(false);
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [navOpen]);
+
+  // A short fade when the screen changes. The page is not re-mounted (no lost state, no refetch).
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = content.current;
+    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!el || reduce || typeof el.animate !== "function") return;
+    el.animate([{ opacity: 0.4, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  }, [pathname]);
+
   const base = `/m/${encodeURIComponent(membership.messId)}`;
-  const navLink = ({ isActive }: { isActive: boolean }) =>
-    `rounded-md px-3 py-2 text-sm font-medium ${isActive ? "bg-emerald-100 text-emerald-900" : "text-slate-700 hover:bg-slate-100"}`;
+  const name = me.data?.user.name ?? "";
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <span className="text-lg font-semibold text-emerald-900">Aaharvatika</span>
+    <>
+      <a href="#main-content" className="sr-only rounded-full bg-white text-sm font-medium text-charcoal shadow-raised focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[60] focus:px-5 focus:py-2.5">
+        Skip to content
+      </a>
+      <div className="min-h-screen lg:pl-64">
+        {navOpen ? <div aria-hidden="true" className="fixed inset-0 z-30 animate-fade-in bg-charcoal/40 lg:hidden" onClick={() => setNavOpen(false)} /> : null}
 
-          <MessSwitcher />
+        <aside
+          id="app-sidebar"
+          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-charcoal text-white [&_:focus-visible]:outline-white transition-transform duration-200 ease-out lg:visible lg:translate-x-0 ${
+            navOpen ? "visible translate-x-0 shadow-dialog" : "invisible -translate-x-full"
+          }`}
+        >
+          <div className="flex h-16 items-center gap-3 px-5">
+            <LogoMark />
+            <div className="leading-tight">
+              <span className="block text-base font-semibold tracking-tight">Aaharvatika</span>
+              <span className="block text-xs text-white/70">Messwala Panel</span>
+            </div>
+            <button type="button" aria-label="Close menu" onClick={() => setNavOpen(false)} className="ml-auto grid size-9 place-items-center rounded-md text-white/70 hover:bg-white/10 hover:text-white lg:hidden">
+              <CloseIcon />
+            </button>
+          </div>
 
-          <nav aria-label="Main" className="flex gap-1">
+          <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
             {can(membership.role, PERMISSIONS.STUDENTS_VIEW) ? (
-              <NavLink to={`${base}/students`} className={navLink}>
-                Students
-              </NavLink>
+              <NavGroup label="People">
+                <NavLink to={`${base}/students`} className={({ isActive }) => navItem(isActive)}>
+                  <UsersIcon className="size-5 shrink-0" />
+                  Students
+                </NavLink>
+              </NavGroup>
             ) : null}
           </nav>
 
-          <div className="ml-auto flex items-center gap-3">
-            <span className="hidden text-sm text-slate-600 sm:inline">{me.data?.user.name}</span>
-            <Button
-              variant="ghost"
-              loading={logout.isPending}
-              onClick={() =>
-                logout.mutate(undefined, {
-                  onSettled: () => void navigate("/login", { replace: true }),
-                  onError: () => toast.show("error", "Could not reach the server. You may still be signed in on the server."),
-                })
-              }
-            >
-              Sign out
-            </Button>
-          </div>
-        </div>
-      </header>
+          <div className="border-t border-white/10 px-5 py-4 text-xs text-white/65">Students use WhatsApp: there is no student sign-in.</div>
+        </aside>
 
-      <main className="mx-auto max-w-5xl px-4 py-6">
-        {membership.role === "KITCHEN_STAFF" ? (
-          <Alert tone="info" title="Kitchen Staff Interface">
-            The Kitchen Staff Interface is not available yet. Messwalas manage students from this panel.
-          </Alert>
-        ) : (
-          // Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
-          // local state from one mess can carry over to the next.
-          <Fragment key={membership.messId}>
-            <Outlet />
-          </Fragment>
-        )}
-      </main>
+        <header className="sticky top-0 z-20 border-b border-line bg-white/85 backdrop-blur supports-[backdrop-filter]:bg-white/75">
+          <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-x-2 px-3 py-2 sm:gap-x-3 sm:px-6">
+            <button
+              type="button"
+              aria-label="Open menu"
+              aria-controls="app-sidebar"
+              aria-expanded={navOpen}
+              onClick={() => setNavOpen(true)}
+              className="grid size-10 place-items-center rounded-md text-charcoal hover:bg-charcoal/5 lg:hidden"
+            >
+              <MenuIcon />
+            </button>
+
+            <MessSwitcher />
+
+            <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+              <Notifications />
+              <div className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-1 sm:pr-3">
+                <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700 ring-1 ring-brand-100">
+                  {initials(name)}
+                </span>
+                <span className="hidden leading-tight sm:block">
+                  <span className="block text-sm font-medium text-charcoal">{name}</span>
+                  <span className="block text-xs text-slate-600">{ROLE_LABEL[membership.role]}</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Sign out"
+                disabled={logout.isPending}
+                aria-busy={logout.isPending || undefined}
+                onClick={() =>
+                  logout.mutate(undefined, {
+                    onSettled: () => void navigate("/login", { replace: true }),
+                    onError: () => toast.show("error", "Could not reach the server. You may still be signed in on the server."),
+                  })
+                }
+                className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-charcoal/5 hover:text-charcoal disabled:opacity-55"
+              >
+                <LogoutIcon className="size-5" />
+                <span aria-hidden="true" className="hidden sm:inline">
+                  Sign out
+                </span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none sm:px-6 sm:py-8">
+          <div ref={content}>
+            {membership.role === "KITCHEN_STAFF" ? (
+              <Alert tone="info" title="Kitchen Staff Interface">
+                The Kitchen Staff Interface is not available yet. Messwalas manage students from this panel.
+              </Alert>
+            ) : (
+              // Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
+              // local state from one mess can carry over to the next.
+              <Fragment key={membership.messId}>
+                <Outlet />
+              </Fragment>
+            )}
+          </div>
+        </main>
+      </div>
+    </>
+  );
+}
+
+function NavGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <p className="px-3 pb-1 text-[0.7rem] font-semibold uppercase tracking-wider text-white/65">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")).toUpperCase() || "?";
+}
+
+/** There is no notification source yet, so this says so honestly instead of showing a fake count. */
+function Notifications() {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        aria-label="Notifications"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="grid size-10 place-items-center rounded-full text-slate-600 transition-colors hover:bg-charcoal/5 hover:text-charcoal"
+      >
+        <BellIcon />
+      </button>
+      {open ? (
+        <div role="status" className="absolute right-0 top-12 z-30 w-72 animate-dialog-in rounded-xl border border-line bg-white p-4 text-sm shadow-raised">
+          <p className="font-semibold text-charcoal">No notifications</p>
+          <p className="mt-1 text-slate-600">You're all caught up.</p>
+        </div>
+      ) : null}
     </div>
   );
 }

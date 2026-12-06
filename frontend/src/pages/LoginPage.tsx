@@ -3,8 +3,12 @@ import { useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
+import { LogoMark } from "../components/ui/icons";
+import { Photo } from "../components/ui/Photo";
+import { glassDark, glassLight, inputClass, labelClass } from "../components/ui/styles";
 import { useLogin, useMe } from "../features/auth/auth.hooks";
 import { describeError } from "../lib/errors";
+import { IMAGES } from "../lib/images";
 
 /** Only same-site paths are accepted as a place to return to (never "//host" or a full URL). */
 function safeReturnPath(value: unknown): string {
@@ -38,50 +42,61 @@ export function LoginPage() {
   const failure = login.isError ? describeError(login.error) : null;
 
   return (
-    <main className="grid min-h-screen place-items-center px-4">
-      <form onSubmit={submit} noValidate className="w-full max-w-sm space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div>
-          <h1 className="text-xl font-semibold text-emerald-900">Aaharvatika</h1>
-          <p className="text-sm text-slate-600">Sign in to the Messwala Panel</p>
-        </div>
+    // Full-bleed photo for the whole page; brand, form and tagline float above it on frosted panels.
+    <main className="relative isolate flex min-h-screen flex-col overflow-hidden bg-charcoal p-4 sm:p-6">
+      <Photo src={IMAGES.website.signInHero} fill tone="dark" priority className="-z-10" imgClassName="object-[72%_center]" />
+      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-black/45 via-black/15 to-transparent" />
 
-        {formError || failure ? (
-          <Alert tone="error">
-            {formError ?? failure?.message}
-            {failure?.requestId ? <span className="mt-1 block text-xs opacity-75">Reference: {failure.requestId}</span> : null}
-          </Alert>
-        ) : null}
+      <div className={`${glassDark} flex w-fit items-center gap-3 px-3.5 py-2.5`}>
+        <LogoMark className="size-9" />
+        <span className="text-base font-semibold tracking-tight text-white" aria-hidden="true">
+          Aaharvatika
+        </span>
+      </div>
 
-        <div>
-          <label htmlFor="email" className="text-sm font-medium">
-            Email
-          </label>
-          <input
-            id="email"
-            type="email"
-            autoComplete="username"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 px-3 text-sm"
-          />
-        </div>
-        <div>
-          <label htmlFor="password" className="text-sm font-medium">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 px-3 text-sm"
-          />
-        </div>
-        <Button type="submit" variant="primary" loading={login.isPending} className="w-full">
-          Sign in
-        </Button>
-      </form>
+      <div className="flex flex-1 items-center justify-center py-8 lg:justify-start lg:pl-[6vw]">
+        <form onSubmit={submit} noValidate className={`${glassLight} w-full max-w-sm space-y-5 p-7 sm:p-8`}>
+          <div>
+            <h1 className="text-2xl font-semibold">Aaharvatika</h1>
+            <p className="mt-1 text-sm text-slate-700">Sign in to the Messwala Panel or the Kitchen</p>
+          </div>
+
+          {formError || failure ? (
+            <Alert tone="error">
+              {formError ?? failure?.message}
+              {failure?.requestId ? <span className="mt-1 block text-xs opacity-75">Reference: {failure.requestId}</span> : null}
+            </Alert>
+          ) : null}
+
+          <div>
+            <label htmlFor="email" className={labelClass}>
+              Email
+            </label>
+            <input id="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="password" className={labelClass}>
+              Password
+            </label>
+            <input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className={inputClass}
+            />
+          </div>
+          <Button type="submit" variant="primary" loading={login.isPending} className="w-full">
+            Sign in
+          </Button>
+        </form>
+      </div>
+
+      <div className={`${glassDark} hidden max-w-md space-y-1 p-5 sm:block`}>
+        <p className="text-lg font-semibold leading-snug text-white">Run your mess kitchen with calm, clear menus.</p>
+        <p className="text-sm text-white/80">Plan the week, publish what is served, and keep every student informed on WhatsApp.</p>
+      </div>
     </main>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { inputClass } from "../../components/ui/styles";
 import type { ListState } from "./list-state";
 
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -17,7 +18,7 @@ const SORT_OPTIONS = [
   { value: "enrolled:asc", label: "Oldest first" },
 ] as const;
 
-const control = "min-h-10 rounded-md border border-slate-300 bg-white px-3 text-sm focus-visible:outline-2 focus-visible:outline-emerald-700";
+const control = inputClass;
 
 interface Props {
   state: ListState;
@@ -40,8 +41,9 @@ export function StudentFilters({ state, onChange }: Props) {
   }, [state.q]);
 
   return (
-    <div className="space-y-3">
-      <div>
+    <div className="space-y-4 rounded-lg border border-line bg-white p-4 shadow-card">
+      <div className="relative">
+        <SearchGlyph />
         <label htmlFor="student-search" className="sr-only">
           Search students by name or phone number
         </label>
@@ -53,20 +55,20 @@ export function StudentFilters({ state, onChange }: Props) {
           autoComplete="off"
           placeholder="Search by name or phone number"
           onChange={(event) => setText(event.target.value)}
-          className={`${control} w-full`}
+          className={`${control} pl-10`}
         />
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-        <div role="group" aria-label="Show students" className="flex overflow-hidden rounded-md border border-slate-300 bg-white">
+        <div role="group" aria-label="Show students" className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-1 ring-1 ring-inset ring-line sm:flex sm:rounded-full">
           {STATUS_OPTIONS.map((option) => (
             <button
               key={option.value}
               type="button"
               aria-pressed={state.status === option.value}
               onClick={() => onChange({ status: option.value })}
-              className={`min-h-10 flex-1 px-3 text-sm font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700 sm:flex-none ${
-                state.status === option.value ? "bg-emerald-700 text-white" : "text-slate-700 hover:bg-slate-50"
+              className={`min-h-9 whitespace-nowrap rounded-md px-3.5 text-sm sm:flex-none sm:rounded-full font-medium transition-colors duration-150 sm:flex-none ${
+                state.status === option.value ? "bg-white text-brand-700 shadow-card ring-1 ring-brand-100" : "text-slate-600 hover:text-charcoal"
               }`}
             >
               {option.label}
@@ -74,12 +76,12 @@ export function StudentFilters({ state, onChange }: Props) {
           ))}
         </div>
 
-        <label className="flex flex-col text-xs font-medium text-slate-600">
+        <label className="flex flex-col text-xs font-medium text-slate-600 sm:w-48">
           WhatsApp
           <select
             value={state.whatsapp ?? ""}
             onChange={(event) => onChange({ whatsapp: event.target.value === "" ? null : (event.target.value as "confirmed" | "unconfirmed") })}
-            className={`${control} mt-1`}
+            className={`${control} mt-1.5`}
           >
             <option value="">Any</option>
             <option value="confirmed">Confirmed</option>
@@ -87,7 +89,7 @@ export function StudentFilters({ state, onChange }: Props) {
           </select>
         </label>
 
-        <label className="flex flex-col text-xs font-medium text-slate-600">
+        <label className="flex flex-col text-xs font-medium text-slate-600 sm:w-48">
           Sort by
           <select
             value={`${state.sort}:${state.order}`}
@@ -95,7 +97,7 @@ export function StudentFilters({ state, onChange }: Props) {
               const [sort, order] = event.target.value.split(":") as [ListState["sort"], ListState["order"]];
               onChange({ sort, order });
             }}
-            className={`${control} mt-1`}
+            className={`${control} mt-1.5`}
           >
             {SORT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -106,5 +108,14 @@ export function StudentFilters({ state, onChange }: Props) {
         </label>
       </div>
     </div>
+  );
+}
+
+function SearchGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4.5 -translate-y-1/2 text-slate-400">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4 4" />
+    </svg>
   );
 }

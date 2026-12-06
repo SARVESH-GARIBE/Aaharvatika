@@ -22,8 +22,8 @@ type Dialog = "deactivate" | "reactivate" | "wrong-number" | "replace" | null;
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-1 py-2 sm:grid-cols-[10rem_1fr]">
-      <dt className="text-sm text-slate-500">{label}</dt>
-      <dd className="text-sm text-slate-900">{children}</dd>
+      <dt className="text-sm text-slate-600">{label}</dt>
+      <dd className="text-sm text-charcoal">{children}</dd>
     </div>
   );
 }
@@ -67,12 +67,12 @@ export function StudentDetailPage() {
 
   return (
     <div className="space-y-6">
-      <Link to={studentsPath} className="text-sm text-emerald-900 underline-offset-2 hover:underline">
+      <Link to={studentsPath} className="text-sm font-medium text-brand-700 underline-offset-4 transition-colors hover:text-brand-800 hover:underline">
         ← All students
       </Link>
 
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{s.name}</h1>
+        <h1 className="text-2xl font-semibold sm:text-[1.65rem]">{s.name}</h1>
         <StudentStatusBadge status={s.status} />
       </header>
 
@@ -93,11 +93,11 @@ export function StudentDetailPage() {
         </Alert>
       ) : null}
 
-      <section aria-labelledby="details-heading" className="rounded-lg border border-slate-200 bg-white p-4">
+      <section aria-labelledby="details-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
         <h2 id="details-heading" className="mb-1 text-base font-semibold">
           Details
         </h2>
-        <dl className="divide-y divide-slate-100">
+        <dl className="divide-y divide-line">
           <Row label="Mobile number">{formatPhone(s.phone)}</Row>
           <Row label="Enrolled">{formatDate(s.enrolledAt)}</Row>
           <Row label="WhatsApp">
@@ -110,7 +110,7 @@ export function StudentDetailPage() {
           {s.wrongNumberAt ? <Row label="Reported wrong">{formatDateTime(s.wrongNumberAt)}</Row> : null}
           {s.replacesStudentId ? (
             <Row label="Replaces">
-              <Link to={detailPath(s.replacesStudentId)} className="text-emerald-900 underline">
+              <Link to={detailPath(s.replacesStudentId)} className="text-brand-700 underline">
                 The record with the wrong number
               </Link>
             </Row>
@@ -119,7 +119,7 @@ export function StudentDetailPage() {
       </section>
 
       {canManage && s.status !== "WRONG_NUMBER" ? (
-        <section aria-labelledby="actions-heading" className="rounded-lg border border-slate-200 bg-white p-4">
+        <section aria-labelledby="actions-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
           <h2 id="actions-heading" className="mb-3 text-base font-semibold">
             Actions
           </h2>
@@ -138,7 +138,7 @@ export function StudentDetailPage() {
         </section>
       ) : null}
 
-      <section aria-labelledby="history-heading" className="rounded-lg border border-slate-200 bg-white p-4">
+      <section aria-labelledby="history-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
         <h2 id="history-heading" className="mb-3 text-base font-semibold">
           History
         </h2>
