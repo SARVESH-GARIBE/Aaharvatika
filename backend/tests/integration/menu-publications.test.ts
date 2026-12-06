@@ -728,7 +728,7 @@ describe("published-menu reads", () => {
   it("return exactly the allow-listed fields: no template, override, provenance, author, hash or history", async () => {
     await publish();
     const res = await readPublished(D, D1);
-    expect(Object.keys(res).sort()).toEqual(["businessDate", "days", "mess", "now"]);
+    expect(Object.keys(res).sort()).toEqual(["businessDate", "days", "mess", "now", "timeZone"]);
     expect(res.mess).toEqual({ id: messA, name: "Annapurna Mess" });
     expect(res.businessDate).toBe(today);
     expect(res.days.map((d) => d.date)).toEqual([D, D1]);
@@ -756,9 +756,9 @@ describe("published-menu reads", () => {
     await publish();
     const res = await as(boss).get(`${base()}/published-menus/${D}`);
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body).sort()).toEqual(["businessDate", "closure", "date", "meals", "mess", "now"]);
+    expect(Object.keys(res.body).sort()).toEqual(["businessDate", "closure", "date", "meals", "mess", "now", "timeZone"]);
     const range = await readPublished(D, D);
-    expect({ ...res.body, now: range.now }).toEqual({ mess: range.mess, now: range.now, businessDate: range.businessDate, ...range.days[0] });
+    expect({ ...res.body, now: range.now }).toEqual({ mess: range.mess, now: range.now, businessDate: range.businessDate, timeZone: range.timeZone, ...range.days[0] });
     expect((await as(boss).get(`${base()}/published-menus/2026-02-30`)).status).toBe(400);
   });
 

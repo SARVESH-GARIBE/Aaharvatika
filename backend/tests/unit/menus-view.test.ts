@@ -30,13 +30,13 @@ function keyPaths(value: unknown, prefix = ""): string[] {
 
 describe("published-menu view (allow-list)", () => {
   const response: PublishedMenusResponse = buildPublishedMenusResponse({
-    mess: { id: "m1", name: "Annapurna Mess" }, now, businessDate: "2026-12-07", days: [day()],
+    mess: { id: "m1", name: "Annapurna Mess" }, now, businessDate: "2026-12-07", timeZone: "Asia/Kolkata", days: [day()],
   });
 
   it("contains exactly the allow-listed keys and nothing else", () => {
     const paths = new Set(keyPaths(response).map((p) => p.replace(/\[\]/g, "")));
     const expected = new Set([
-      ".mess", ".mess.id", ".mess.name", ".now", ".businessDate", ".days",
+      ".mess", ".mess.id", ".mess.name", ".now", ".businessDate", ".timeZone", ".days",
       ".days.date", ".days.closure", ".days.meals",
       ".days.meals.mealTypeId", ".days.meals.name", ".days.meals.key", ".days.meals.version", ".days.meals.publishedAt",
       ".days.meals.note", ".days.meals.items", ".days.meals.items.id", ".days.meals.items.name",

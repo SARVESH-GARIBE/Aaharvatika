@@ -14,6 +14,7 @@ import type { AuthRateLimits } from "./modules/auth/rate-limits.js";
 import { sessionCookieName } from "./modules/auth/session-token.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import type { DatabaseHealthCheck } from "./modules/health/health.service.js";
+import { kitchenRouter } from "./modules/kitchen/kitchen.routes.js";
 import { messRouter } from "./modules/mess/mess.routes.js";
 import { createMessService } from "./modules/mess/mess.service.js";
 import { createMealTypeService } from "./modules/menus/meal-type.service.js";
@@ -86,6 +87,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
+  // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
+  app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService));
   app.use(
     "/api/v1/messes",
     menuRouter(prisma, {

@@ -140,6 +140,44 @@ async function checkStudentEnrolment(
   }
 }
 
+/** Decision D1 (Step 7): a kitchen account belongs to at most one mess at a time. Does not say which mess. */
+const KITCHEN_MEMBERSHIP_EXISTS = () =>
+  AppError.conflict(
+    "KITCHEN_MEMBERSHIP_EXISTS",
+    "This account is already kitchen staff at a mess. A kitchen account can work for one mess at a time; end that membership first",
+  );
+
+/** Before making `userId` active kitchen staff: no OTHER active kitchen membership may exist, in any mess. */
+async function assertNoOtherKitchenMembership(tx: Prisma.TransactionClient, userId: string, exceptMemberId?: string): Promise<void> {
+  const other = await tx.messMember.findFirst({
+    where: {
+      userId,
+      role: "KITCHEN_STAFF",
+      deactivatedAt: null,
+      wrongNumberAt: null,
+      ...(exceptMemberId ? { id: { not: exceptMemberId } } : {}),
+    },
+    select: { id: true },
+  });
+  if (other) throw KITCHEN_MEMBERSHIP_EXISTS();
+}
+
+/** The database index behind D1 (mess_members_one_active_kitchen), hit only by concurrent requests. */
+function isKitchenIndexViolation(err: unknown): boolean {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") return false;
+  return `${err.message} ${JSON.stringify(err.meta ?? {})}`.includes("mess_members_one_active_kitchen");
+}
+
+/** Runs a member change; the D1 index backstop becomes the same 409 the pre-check gives. */
+async function withKitchenRule<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (isKitchenIndexViolation(err)) throw KITCHEN_MEMBERSHIP_EXISTS();
+    throw err;
+  }
+}
+
 export function createMessService(prisma: PrismaClient) {
   return {
     /** Creates a mess and makes the creator its MESSWALA — atomically, with an audit record. */
@@ -208,6 +246,7 @@ export function createMessService(prisma: PrismaClient) {
           });
           if (existing && existing.deactivatedAt !== null) throw MEMBER_INACTIVE();
           if (input.role === "STUDENT") await checkStudentEnrolment(tx, tenant.messId, userId, input);
+          if (input.role === "KITCHEN_STAFF") await assertNoOtherKitchenMembership(tx, userId);
 
           const member = await tx.messMember.create({
             data: {
@@ -240,6 +279,7 @@ export function createMessService(prisma: PrismaClient) {
           return toMemberResponse(member);
         });
       } catch (err) {
+        if (isKitchenIndexViolation(err)) throw KITCHEN_MEMBERSHIP_EXISTS();
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
           throw AppError.conflict("MEMBER_EXISTS", "This person is already a member of this mess");
         }
@@ -248,7 +288,7 @@ export function createMessService(prisma: PrismaClient) {
     },
 
     async changeRole(tenant: TenantContext, memberId: string, input: ChangeMemberRoleRequest, actor: Actor): Promise<MemberResponse> {
-      return prisma.$transaction(async (tx) => {
+      return withKitchenRule(() => prisma.$transaction(async (tx) => {
         const { actorRole } = await lockMess(tx, tenant.messId, actor.userId);
         // Scoped by mess: a member id from another mess is simply "not found".
         const member = await tx.messMember.findFirst({ where: { id: memberId, messId: tenant.messId }, select: memberSelect });
@@ -264,6 +304,7 @@ export function createMessService(prisma: PrismaClient) {
         }
         if (member.deactivatedAt !== null) throw MEMBER_INACTIVE();
         if (member.role === input.role) return toMemberResponse(member);
+        if (input.role === "KITCHEN_STAFF") await assertNoOtherKitchenMembership(tx, member.userId, member.id);
 
         const updated = await tx.messMember.update({ where: { id: member.id }, data: { role: input.role }, select: memberSelect });
         await recordAudit(tx, {
@@ -276,7 +317,7 @@ export function createMessService(prisma: PrismaClient) {
           ipAddress: actor.ipAddress,
         });
         return toMemberResponse(updated);
-      });
+      }));
     },
 
     /** Ends access immediately. The record, its id and its history are kept. */
@@ -321,7 +362,7 @@ export function createMessService(prisma: PrismaClient) {
       input: ReactivateMemberRequest,
       actor: Actor,
     ): Promise<MemberResponse> {
-      return prisma.$transaction(async (tx) => {
+      return withKitchenRule(() => prisma.$transaction(async (tx) => {
         const { actorRole, messStatus } = await lockMess(tx, tenant.messId, actor.userId);
         const member = await tx.messMember.findFirst({ where: { id: memberId, messId: tenant.messId }, select: memberSelect });
         if (!member) throw MEMBER_NOT_FOUND();
@@ -340,6 +381,7 @@ export function createMessService(prisma: PrismaClient) {
         if (!isStudent && (member.user.status !== "ACTIVE" || member.user.passwordHash === null)) {
           throw new AppError(404, "USER_NOT_FOUND", "This person's account is not active");
         }
+        if (input.role === "KITCHEN_STAFF") await assertNoOtherKitchenMembership(tx, member.userId, member.id);
 
         const updated = await tx.messMember.update({
           where: { id: member.id },
@@ -363,7 +405,7 @@ export function createMessService(prisma: PrismaClient) {
           ipAddress: actor.ipAddress,
         });
         return toMemberResponse(updated);
-      });
+      }));
     },
 
     /**

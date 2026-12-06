@@ -205,3 +205,27 @@ student): the new student is linked both ways (`replacesStudentId`, `replacedByS
 
 Every change is written to the audit log in the same transaction (`member.added`,
 `member.deactivated`, `member.reactivated`, `member.marked_wrong_number`), without phone numbers.
+
+## Kitchen (Step 7)
+
+The Kitchen Staff Interface API. **No route takes a mess id**: `requireKitchenMess` derives the mess from
+the signed-in account's own active `KITCHEN_STAFF` membership, read fresh on every request; a `messId` in
+the path, query, headers or body is ignored. A kitchen account has at most one active kitchen membership
+(database index; adding, re-roling or reactivating a second answers `409 KITCHEN_MEMBERSHIP_EXISTS`).
+
+| Route | Permission | Response |
+| --- | --- | --- |
+| `GET /api/v1/kitchen/published-menus?from&to` | `menus:view` | `200` `PublishedMenusResponse` (≤ 31 days; with no dates: the mess's today and the next 6 days) |
+| `GET /api/v1/kitchen/published-menus/:date` | `menus:view` | `200` `PublishedMenuView` |
+
+Same reader and serializer as the messwala `published-menus` routes (identical shape, including `timeZone`).
+Menus that may still change before their lock are included and marked by `service.phase = OPEN`.
+
+| Situation | Response |
+| --- | --- |
+| Not signed in | `401` |
+| No active kitchen membership (messwala-only, deactivated, none) | `404` |
+| More than one active kitchen membership (prevented by the index; defensive) | `409 KITCHEN_MESS_AMBIGUOUS` |
+| Mess `PENDING` · `SUSPENDED` | `403 MESS_NOT_ACTIVE` · `403 MESS_SUSPENDED` |
+
+Kitchen staff are refused (`403`) on every `/api/v1/messes/:messId/…` menu, student and member route.

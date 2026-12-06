@@ -85,12 +85,14 @@ export function buildPublishedMenusResponse(input: {
   mess: { id: string; name: string };
   now: Date;
   businessDate: string;
+  timeZone: string;
   days: readonly DayInput[];
 }): PublishedMenusResponse {
   return {
     mess: { id: input.mess.id, name: input.mess.name },
     now: input.now.toISOString(),
     businessDate: input.businessDate,
+    timeZone: input.timeZone,
     days: input.days.map((day) => buildDayView(day, input.now)),
   };
 }

@@ -10,7 +10,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { noClosures, type ClosureLookup } from "./closures.js";
-import { eachDate } from "./domain/calendar.js";
+import { addDays, eachDate } from "./domain/calendar.js";
 import { dayMealKey } from "./domain/days.js";
 import type { ServiceWindow } from "./domain/types.js";
 import { buildPublishedMenusResponse, type DayInput } from "./domain/view.js";
@@ -79,14 +79,14 @@ export async function getPublishedMenus(
       windows: dayWindows,
     };
   });
-  return buildPublishedMenusResponse({ mess: { id: mess.id, name: mess.name }, now: clock.now, businessDate: clock.businessDate, days });
+  return buildPublishedMenusResponse({ mess: { id: mess.id, name: mess.name }, now: clock.now, businessDate: clock.businessDate, timeZone: mess.timeZone, days });
 }
 
 /** The single-date shape: the same fields, flattened. */
 export function singleDay(response: PublishedMenusResponse): PublishedMenuView {
   const [day] = response.days;
   if (!day) throw new Error("A single-date read needs exactly one date");
-  return { mess: response.mess, now: response.now, businessDate: response.businessDate, ...day };
+  return { mess: response.mess, now: response.now, businessDate: response.businessDate, timeZone: response.timeZone, ...day };
 }
 
 export interface PublishedMenuServiceOptions extends MenuTxOptions {
@@ -150,6 +150,13 @@ export function createPublishedMenuService(prisma: PrismaClient, options: Publis
 
   return {
     range: (tenant: TenantContext, range: { from: string; to: string }) => read(tenant, range),
+
+    /** `days` dates starting at the mess's TODAY (database clock, mess time zone): the client needs no clock. */
+    async upcoming(tenant: TenantContext, days: number): Promise<PublishedMenusResponse> {
+      const mess = await prisma.mess.findUniqueOrThrow({ where: { id: tenant.messId }, select: { timeZone: true } });
+      const { businessDate } = await readClock(prisma, mess.timeZone, options);
+      return read(tenant, { from: businessDate, to: addDays(businessDate, days - 1) });
+    },
 
     async date(tenant: TenantContext, date: string): Promise<PublishedMenuView> {
       return singleDay(await read(tenant, { from: date, to: date }));

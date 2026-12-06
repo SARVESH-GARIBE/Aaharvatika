@@ -107,7 +107,7 @@ describe("creating a mess", () => {
   it("lists only the caller's own active staff memberships, whatever the request claims (it feeds the mess switcher)", async () => {
     const pending = await createMess(boss, "Pending Mess"); // starts PENDING
     await addStudent(boss, messA, RAVI, "Ravi"); // a student is not a dashboard membership
-    await addStaff(bossB, messB, kitchen, "KITCHEN_STAFF");
+    await addStaff(bossB, messB, kitchen, "MESSWALA"); // one active kitchen membership per account (D1)
 
     const mine = (await as(boss).get("/api/v1/auth/me")).body.memberships as { messId: string; messStatus: string; role: string }[];
     expect(mine.map((m) => m.messId).sort()).toEqual([messA, pending].sort());
@@ -128,7 +128,7 @@ describe("creating a mess", () => {
   });
 
   it("reflects a deactivation or a status change in the very next /auth/me", async () => {
-    await addStaff(bossB, messB, kitchen, "KITCHEN_STAFF");
+    await addStaff(bossB, messB, kitchen, "MESSWALA");
     const ids = async () => (await as(kitchen).get("/api/v1/auth/me")).body.memberships.map((m: { messId: string; messStatus: string }) => `${m.messId}:${m.messStatus}`);
     expect(await ids()).toEqual([`${messA}:ACTIVE`, `${messB}:ACTIVE`]);
 
@@ -418,7 +418,7 @@ describe("deactivation and reactivation", () => {
   });
 
   it("removes every kind of access immediately, in that mess only", async () => {
-    await addStaff(bossB, messB, kitchen, "KITCHEN_STAFF");
+    await addStaff(bossB, messB, kitchen, "MESSWALA");
     await as(boss).deactivate(url(kitchenMemberId));
 
     expect((await as(kitchen).get(`/api/v1/messes/${messA}`)).status).toBe(404);

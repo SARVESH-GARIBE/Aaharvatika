@@ -59,7 +59,7 @@ function templateIdOf(req: Request): string {
 }
 
 /** A date in the path must be a real calendar date ("2026-02-30" is not): 400 otherwise. */
-function dateOf(req: Request): string {
+export function dateOf(req: Request): string {
   return validate(menuDayParamsSchema.pick({ date: true }), { date: req.params["date"] }).date;
 }
 
@@ -74,7 +74,7 @@ function overrideMealTypeIdOf(req: Request): string {
  * Validates anything with a `from`/`to` range; a range longer than the schema allows is
  * 400 RANGE_TOO_LARGE (spec 8.2), every other problem 400 VALIDATION_ERROR.
  */
-function withRange<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
+export function withRange<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const parsed = schema.safeParse(input);
   if (parsed.success) return parsed.data;
   const tooLarge = parsed.error.issues.find((i) => (i as { params?: { code?: string } }).params?.code === "RANGE_TOO_LARGE");

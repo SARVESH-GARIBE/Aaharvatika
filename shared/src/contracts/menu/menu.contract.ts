@@ -580,6 +580,8 @@ export interface PublishedMenusResponse {
   /** The server's (database) clock reading and today's date in the mess's time zone. */
   now: string;
   businessDate: string;
+  /** The mess's IANA time zone, so clients format the absolute instants as the mess's local times. */
+  timeZone: string;
   days: PublishedDayView[];
 }
 
