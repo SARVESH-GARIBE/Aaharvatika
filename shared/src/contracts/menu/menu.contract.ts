@@ -298,6 +298,60 @@ export const setDefaultTemplateRequestSchema = z.object({
   defaultTemplateId: idSchema("template").nullable(),
 });
 
+export const templateParamsSchema = messParamsSchema.extend({ templateId: idSchema("template") });
+
+export const listTemplatesQuerySchema = z.object({
+  /** Include archived templates (default: active only). */
+  includeArchived: z.enum(["true", "false"]).default("false"),
+});
+
+/** One food item as stored in a template or override. Optional fields are null when absent. */
+export interface MenuItemResponse {
+  name: string;
+  description: string | null;
+  note: string | null;
+}
+
+export interface TemplateSummaryResponse {
+  id: string;
+  name: string;
+  description: string | null;
+  /** +1 on every change. Send it back as `expectedRevision` when saving. */
+  revision: number;
+  archived: boolean;
+  /** Whether this is the mess's default template (a convenience for the publish dialog; never applied automatically). */
+  isDefault: boolean;
+  /** Number of filled cells (weekday × meal type) in the grid. */
+  mealCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TemplateListResponse {
+  defaultTemplateId: string | null;
+  items: TemplateSummaryResponse[];
+}
+
+/** One filled cell of the weekly grid. A cell that is absent means nothing is planned. */
+export interface TemplateMealResponse {
+  /** ISO weekday: 1 = Monday … 7 = Sunday. */
+  weekday: number;
+  mealTypeId: string;
+  mealTypeName: string;
+  /**
+   * The meal type is archived. Such a cell is kept (so restoring the meal type brings it back) but is
+   * read-only: it cannot be sent in a save, a save leaves it untouched, and it is never published.
+   */
+  mealTypeArchived: boolean;
+  note: string | null;
+  items: MenuItemResponse[];
+}
+
+export interface TemplateResponse extends TemplateSummaryResponse {
+  /** Ordered by weekday, then by the meal types' display order. */
+  meals: TemplateMealResponse[];
+}
+
 // ── Overrides ────────────────────────────────────────────────────────────────
 
 export const setOverrideRequestSchema = z.discriminatedUnion("kind", [
@@ -310,6 +364,107 @@ export const copyFromVersionRequestSchema = z.object({
   mealTypeId: idSchema("meal type"),
   version: z.number().int().min(1),
 });
+export type CopyFromVersionRequest = z.output<typeof copyFromVersionRequestSchema>;
+
+export const menuDayParamsSchema = messParamsSchema.extend({ date: dateString });
+export const overrideParamsSchema = menuDayParamsSchema.extend({ mealTypeId: idSchema("meal type") });
+
+export const OVERRIDE_KINDS = ["CONTENT", "NOT_SERVED"] as const;
+export type OverrideKind = (typeof OVERRIDE_KINDS)[number];
+
+/** What one meal serves: a note and its items, in order. */
+export interface MealContentView {
+  note: string | null;
+  items: MenuItemResponse[];
+}
+
+/** The override set for one meal on one date. NOT_SERVED has no note and no items. */
+export interface OverrideView extends MealContentView {
+  kind: OverrideKind;
+  updatedAt: string;
+}
+
+/** The latest published version of a meal (a WITHDRAWN one counts as "nothing published"). */
+export interface CurrentVersionView {
+  version: number;
+  state: "PUBLISHED" | "WITHDRAWN";
+  publishedAt: string;
+}
+
+/** Service instants of a meal on a date. */
+export interface MealServiceView {
+  phase: MealPhase;
+  startsAt: string;
+  endsAt: string;
+  /** Edits close here: service start minus 30 minutes. */
+  locksAt: string;
+}
+
+/** One ACTIVE meal type on one date, as the day editor sees it. */
+export interface MenuDayMealView {
+  mealTypeId: string;
+  name: string;
+  key: DefaultMealTypeKey | null;
+  sortOrder: number;
+  /** null when the meal type has no service window on this date (it can be drafted, not published). */
+  service: MealServiceView | null;
+  /** Whether an override may be set or cleared now (date not past, and the meal is OPEN or has no window). */
+  editable: boolean;
+  override: OverrideView | null;
+  /** The default template's cell for this weekday, or null. */
+  templateMeal: MealContentView | null;
+  /** What the date would serve now; null when nothing (no plan, or "not served"). */
+  resolved: (MealContentView & { source: "TEMPLATE" | "OVERRIDE" }) | null;
+  current: CurrentVersionView | null;
+  /** The meal is OPEN and publishing now would create a new version. */
+  pendingChanges: boolean;
+}
+
+/** An override kept for a meal type that is now archived: shown, never applied, not editable. */
+export interface ArchivedOverrideView {
+  mealTypeId: string;
+  mealTypeName: string;
+  kind: OverrideKind;
+}
+
+export interface MenuDayTemplateRef {
+  id: string;
+  name: string;
+  revision: number;
+}
+
+export interface MenuDayResponse {
+  now: string;
+  businessDate: string;
+  timeZone: string;
+  date: string;
+  weekday: number;
+  /** The mess's default template, which "Revert to template" falls back to; null when none is set. */
+  template: MenuDayTemplateRef | null;
+  meals: MenuDayMealView[];
+  archivedOverrides: ArchivedOverrideView[];
+}
+
+export interface MenuCalendarMealView {
+  mealTypeId: string;
+  phase: MealPhase | null;
+  locksAt: string | null;
+  /** The date would serve something for this meal now. */
+  served: boolean;
+  hasOverride: boolean;
+  current: { version: number; state: "PUBLISHED" | "WITHDRAWN" } | null;
+  pendingChanges: boolean;
+}
+
+export interface MenuCalendarResponse {
+  now: string;
+  businessDate: string;
+  timeZone: string;
+  template: MenuDayTemplateRef | null;
+  /** Active meal types in display order; every day lists its meals in this order. */
+  mealTypes: Array<{ id: string; name: string; key: DefaultMealTypeKey | null; sortOrder: number }>;
+  days: Array<{ date: string; weekday: number; meals: MenuCalendarMealView[] }>;
+}
 
 // ── Ranges, preview, publish, withdraw ───────────────────────────────────────
 
@@ -430,3 +585,153 @@ export interface PublishedMenusResponse {
 
 /** Single-date read: the same fields, flattened. */
 export type PublishedMenuView = Omit<PublishedMenusResponse, "days"> & PublishedDayView;
+
+// ── Preview, publish, withdraw (Step 6) ─────────────────────────────────────
+
+export type WithdrawRequest = z.output<typeof withdrawRequestSchema>;
+
+export const PREVIEW_WARNINGS = ["ARCHIVED_MEAL_TYPE_IGNORED", "MEAL_CLOSED", "CLOSED_DAY_INCLUDED"] as const;
+export type PreviewWarning = (typeof PREVIEW_WARNINGS)[number];
+export type ContentChange = "NOTE_CHANGED" | "ITEMS_CHANGED";
+
+/** One (date, meal type) in a preview. Content fields are present only when there is something to publish. */
+export interface PreviewMealView {
+  mealTypeId: string;
+  name: string;
+  status: MealStatus;
+  /** Where the content comes from; null when nothing resolves. */
+  source: "TEMPLATE" | "OVERRIDE" | null;
+  /** The meal's latest version (published or withdrawn), or null. */
+  currentVersion: number | null;
+  /** The version publishing would create (NEW / CHANGED only), else null. */
+  nextVersion: number | null;
+  /** null when the meal type has no service window on this date. */
+  phase: MealPhase | null;
+  locksAt: string | null;
+  note: string | null;
+  items: MenuItemResponse[];
+  /** NEW / CHANGED only: what differs from the current version. */
+  changes: ContentChange[];
+  warnings: PreviewWarning[];
+  /** LOCKED only: whether a menu is published for this meal. */
+  published?: boolean;
+  /** LOCKED only: the resolved menu differs from what is published (so a change did NOT apply). */
+  wouldDiffer?: boolean;
+}
+
+export interface PreviewDayView {
+  date: string;
+  weekday: number;
+  closure: ClosureView | null;
+  meals: PreviewMealView[];
+  /** Archived meal types whose template cells or overrides were ignored on this date. */
+  ignored: Array<{ mealTypeId: string; source: "TEMPLATE" | "OVERRIDE" }>;
+}
+
+export interface PreviewTotals {
+  new: number;
+  changed: number;
+  unchanged: number;
+  empty: number;
+  closed: number;
+  locked: number;
+  noWindow: number;
+}
+
+export interface PreviewResponse {
+  now: string;
+  businessDate: string;
+  timeZone: string;
+  /** Send it back with the publish request: publishing refuses (PREVIEW_STALE) if anything changed meanwhile. */
+  digest: string;
+  template: MenuDayTemplateRef | null;
+  closedDays: "skip" | "include";
+  days: PreviewDayView[];
+  totals: PreviewTotals;
+}
+
+export type SkipReason = "UNCHANGED" | "EMPTY" | "CLOSED" | "LOCKED" | "NO_WINDOW" | "NOT_PUBLISHED";
+
+export interface PublishResponse {
+  /** null when nothing needed publishing (nothing was written). */
+  publicationId: string | null;
+  created: Array<{ date: string; mealTypeId: string; version: number }>;
+  unchanged: Array<{ date: string; mealTypeId: string }>;
+  skipped: Array<{ date: string; mealTypeId: string; reason: Exclude<SkipReason, "UNCHANGED" | "NOT_PUBLISHED"> }>;
+}
+
+export interface WithdrawResponse {
+  /** null when nothing could be withdrawn (nothing was written). */
+  publicationId: string | null;
+  withdrawn: Array<{ date: string; mealTypeId: string; version: number }>;
+  skipped: Array<{ date: string; mealTypeId: string; reason: "LOCKED" | "NOT_PUBLISHED" }>;
+}
+
+// ── History (messwala only) ─────────────────────────────────────────────────
+
+export const publicationParamsSchema = messParamsSchema.extend({ publicationId: idSchema("publication") });
+export const listPublicationsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export const mealVersionsParamsSchema = z.object({ date: dateString, mealTypeId: idSchema("meal type") });
+export const mealVersionParamsSchema = mealVersionsParamsSchema.extend({
+  version: z.coerce.number().int().min(1).max(1_000_000),
+});
+
+export interface PublicationSummaryResponse {
+  id: string;
+  kind: "PUBLISH" | "WITHDRAW";
+  from: string;
+  to: string;
+  templateId: string | null;
+  templateName: string | null;
+  closedDays: "skip" | "include" | null;
+  changeNote: string | null;
+  createdCount: number;
+  unchangedCount: number;
+  skippedCount: number;
+  publishedByName: string | null;
+  createdAt: string;
+}
+
+export interface PublicationListResponse {
+  items: PublicationSummaryResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface PublicationDetailResponse extends PublicationSummaryResponse {
+  meals: Array<{ date: string; mealTypeId: string; mealTypeName: string; version: number; state: "PUBLISHED" | "WITHDRAWN" }>;
+}
+
+export interface MealVersionSummary {
+  version: number;
+  previousVersion: number | null;
+  state: "PUBLISHED" | "WITHDRAWN";
+  source: "TEMPLATE" | "OVERRIDE" | null;
+  publishedAt: string;
+  publishedByName: string | null;
+  publicationId: string;
+  changeNote: string | null;
+  contentHash: string;
+  itemCount: number;
+}
+
+export interface MealVersionListResponse {
+  date: string;
+  mealTypeId: string;
+  /** Newest first. Empty when nothing was ever published for this meal. */
+  items: MealVersionSummary[];
+}
+
+export interface MealVersionResponse extends MealVersionSummary {
+  date: string;
+  mealTypeId: string;
+  /** Copied at publish time: renaming the meal type later does not change it. */
+  mealTypeName: string;
+  mealTypeKey: string | null;
+  note: string | null;
+  items: PublishedItemView[];
+}

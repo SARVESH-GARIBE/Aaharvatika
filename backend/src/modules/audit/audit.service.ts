@@ -20,13 +20,21 @@ export type AuditAction =
   | "meal_type.archived"
   | "meal_type.restored"
   | "meal_service_window.set"
-  | "menu_settings.changed";
+  | "menu_template.created"
+  | "menu_template.updated"
+  | "menu_template.archived"
+  | "menu_template.restored"
+  | "menu_settings.changed"
+  | "menu_override.set"
+  | "menu_override.cleared"
+  | "menu.published"
+  | "menu.withdrawn";
 
 export interface AuditEntry {
   action: AuditAction;
   actorUserId?: string | null;
   messId?: string | null;
-  targetType?: "user" | "mess" | "member" | "meal_type";
+  targetType?: "user" | "mess" | "member" | "meal_type" | "menu_template" | "menu_day" | "menu_publication";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

@@ -100,8 +100,18 @@ export function mapDatabaseError(err: unknown): unknown {
   if (text.includes("TIME_ZONE_LOCKED")) {
     return new AppError(409, "TIME_ZONE_LOCKED", "The time zone cannot change once the mess has service windows or published meals");
   }
+  // Publishing re-checks every rule under the lock first; these are the commit-time backstops (spec 5.3).
+  if (text.includes("MENU_LOCKED") || text.includes("VERSION_SEQUENCE")) {
+    return new AppError(409, "PREVIEW_STALE", "The menu changed since it was previewed (or a meal reached its lock time). Preview again");
+  }
+  if (text.includes("SERVICE_WINDOW_MISSING")) {
+    return new AppError(409, "SERVICE_WINDOW_MISSING", "A meal has no service window on that date, so it cannot be published");
+  }
   if (text.includes("meal_types_active_name_unique")) {
     return new AppError(409, "MEAL_TYPE_EXISTS", "A meal type with this name already exists");
+  }
+  if (text.includes("menu_templates_active_name_unique")) {
+    return new AppError(409, "TEMPLATE_NAME_EXISTS", "A template with this name already exists");
   }
   return err;
 }
