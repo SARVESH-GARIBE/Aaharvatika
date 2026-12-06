@@ -30,6 +30,12 @@ export const PERMISSIONS = {
    * publish, withdraw, history and the mess-scoped published-menu reads.
    */
   MENUS_MANAGE: "menus:manage",
+  /** KITCHEN: scan a student's meal pass to record a collection; see collection COUNTS (never a list). */
+  MEALS_COLLECT: "meals:collect",
+  /** MESSWALA: see individual meal collections (who, when, which meal, voids). */
+  MEALS_VIEW: "meals:view",
+  /** MESSWALA: void a collection, with a mandatory reason (audited; the collection itself is kept). */
+  MEALS_VOID: "meals:void",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -46,7 +52,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.STUDENTS_VIEW,
     PERMISSIONS.STUDENTS_MANAGE,
     PERMISSIONS.MENUS_MANAGE,
+    PERMISSIONS.MEALS_VIEW,
+    PERMISSIONS.MEALS_VOID,
   ],
-  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW],
+  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT],
   STUDENT: [],
 };

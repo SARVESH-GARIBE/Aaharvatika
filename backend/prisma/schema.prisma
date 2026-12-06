@@ -53,6 +53,9 @@ model User {
   publications    MenuPublication[]
   publishedMeals  PublishedMeal[]
 
+  mealCollectionsScanned MealCollection[]
+  mealCollectionVoids    MealCollectionVoid[]
+
   @@map("users")
 }
 
@@ -120,6 +123,10 @@ model Mess {
   publishedMeals   PublishedMeal[]
   publishedItems   PublishedMealItem[]
 
+  mealPasses          MealPass[]
+  mealCollections     MealCollection[]
+  mealCollectionVoids MealCollectionVoid[]
+
   @@map("messes")
 }
 
@@ -136,6 +143,9 @@ model MessMember {
   /// STUDENT only: when the holder of the phone number confirmed THIS membership over
   /// WhatsApp (opt-in). Null = no WhatsApp access and no messages. Nothing sets it yet.
   whatsappConfirmedAt DateTime? @map("whatsapp_confirmed_at") @db.Timestamptz(3)
+  /// STUDENT only: when the student opted out of WhatsApp for THIS membership (Step 7). Non-null = no
+  /// meal passes and no messages. Nothing sets it yet (the opt-out flow is Step 7 · M4).
+  whatsappOptedOutAt  DateTime? @map("whatsapp_opted_out_at") @db.Timestamptz(3)
   /// Null = active. Memberships are never deleted (DB trigger): they are deactivated, so
   /// the id and everything that refers to it survive. Every access check must filter on this.
   deactivatedAt       DateTime? @map("deactivated_at") @db.Timestamptz(3)
@@ -154,8 +164,13 @@ model MessMember {
   replaces   MessMember? @relation("Replacement", fields: [replacesMemberId], references: [id], onDelete: Restrict)
   replacedBy MessMember? @relation("Replacement")
 
+  mealPasses      MealPass[]
+  mealCollections MealCollection[]
+
   // One membership per person per mess is a PARTIAL unique index in the migration
   // (mess_members_one_current, WHERE wrong_number_at IS NULL), which Prisma cannot declare.
+  // Likewise one ACTIVE kitchen membership per user across all messes (mess_members_one_active_kitchen).
+  @@unique([messId, id])
   @@index([userId])
   @@index([messId, role])
   @@map("mess_members")
@@ -243,10 +258,12 @@ model MealType {
 
   mess Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
 
-  serviceWindows MealServiceWindow[]
-  templateMeals  MenuTemplateMeal[]
-  dayOverrides   MenuDayOverride[]
-  publishedMeals PublishedMeal[]
+  serviceWindows  MealServiceWindow[]
+  templateMeals   MenuTemplateMeal[]
+  dayOverrides    MenuDayOverride[]
+  publishedMeals  PublishedMeal[]
+  mealPasses      MealPass[]
+  mealCollections MealCollection[]
 
   // Unique active name per mess (case-insensitive) is a partial index in the migration.
   @@unique([messId, id])
@@ -412,7 +429,8 @@ model PublishedMeal {
   publication MenuPublication @relation(fields: [messId, publicationId], references: [messId, id], onDelete: Restrict)
   publisher   User            @relation(fields: [publishedBy], references: [id], onDelete: Restrict)
 
-  items PublishedMealItem[]
+  items       PublishedMealItem[]
+  collections MealCollection[]
 
   @@unique([messId, id])
   @@unique([messId, date, mealTypeId, version])
@@ -434,4 +452,104 @@ model PublishedMealItem {
 
   @@unique([publishedMealId, position])
   @@map("published_meal_items")
+}
+
+// ───────────────────────────── Meal operations (Step 7) ─────────────────────────────
+// Every table carries mess_id and links to other mess-scoped rows through COMPOSITE (mess_id, id) keys.
+// Hand-written in the migration: CHECKs, the partial "one live pass" index, the collection sequence
+// trigger (one ACTIVE collection per student, date and meal) and the append-only triggers.
+
+enum MealPassChannel {
+  /// Requested by the student over WhatsApp (Step 7 · M5).
+  WHATSAPP
+  /// Issued by the development-only script; refused in production.
+  DEV
+
+  @@map("meal_pass_channel")
+}
+
+/// A one-meal QR pass for one student. The QR carries only an opaque random token; this row stores its
+/// SHA-256 hash, never the token. A new pass for the same meal revokes the previous one (D7). Only two
+/// changes are ever allowed (trigger): revoking once and being used once.
+model MealPass {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  messId     String          @map("mess_id") @db.Uuid
+  memberId   String          @map("member_id") @db.Uuid
+  date       DateTime        @db.Date
+  mealTypeId String          @map("meal_type_id") @db.Uuid
+  /// SHA-256 (lower-case hex) of the token in the QR code.
+  tokenHash  String          @unique @map("token_hash") @db.Char(64)
+  channel    MealPassChannel
+  /// Database clock (trigger).
+  issuedAt   DateTime        @default(now()) @map("issued_at") @db.Timestamptz(3)
+  /// The collection window when the pass was issued (service start − 30 min, service end + 30 min).
+  /// Scans are judged against the LIVE window; `validUntil` is also the pass's expiry for retention.
+  validFrom  DateTime        @map("valid_from") @db.Timestamptz(3)
+  validUntil DateTime        @map("valid_until") @db.Timestamptz(3)
+  /// Set once when a newer pass replaces this one.
+  revokedAt  DateTime?       @map("revoked_at") @db.Timestamptz(3)
+  /// Set once, by the database, in the same transaction as the collection that used this pass.
+  usedAt     DateTime?       @map("used_at") @db.Timestamptz(3)
+
+  mess       Mess            @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member     MessMember      @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  mealType   MealType        @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  collection MealCollection?
+
+  @@unique([messId, id])
+  @@index([messId, memberId, date, mealTypeId])
+  @@map("meal_passes")
+}
+
+/// One collected meal: append-only. "Attempt" counts collections of the same student, date and meal:
+/// attempt n may exist only if attempt n − 1 was voided (trigger), so at most one is ever active.
+model MealCollection {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  messId          String   @map("mess_id") @db.Uuid
+  memberId        String   @map("member_id") @db.Uuid
+  date            DateTime @db.Date
+  mealTypeId      String   @map("meal_type_id") @db.Uuid
+  attempt         Int
+  /// The pass that was scanned. A pass is used at most once.
+  passId          String   @map("pass_id") @db.Uuid
+  /// The published version that was final when the meal was collected.
+  publishedMealId String   @map("published_meal_id") @db.Uuid
+  /// The kitchen account that scanned the pass.
+  collectedBy     String   @map("collected_by") @db.Uuid
+  /// Database clock (trigger).
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess          Mess                @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member        MessMember          @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  mealType      MealType            @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  pass          MealPass            @relation(fields: [messId, passId], references: [messId, id], onDelete: Restrict)
+  publishedMeal PublishedMeal       @relation(fields: [messId, publishedMealId], references: [messId, id], onDelete: Restrict)
+  collector     User                @relation(fields: [collectedBy], references: [id], onDelete: Restrict)
+  void          MealCollectionVoid?
+
+  @@unique([messId, id])
+  @@unique([messId, passId])
+  @@unique([messId, memberId, date, mealTypeId, attempt])
+  @@index([messId, date, mealTypeId])
+  @@map("meal_collections")
+}
+
+/// A messwala's correction: this collection did not count. Append-only; the collection itself is never
+/// changed. After a void, the student may collect the same meal again (with a new pass).
+model MealCollectionVoid {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  messId       String   @map("mess_id") @db.Uuid
+  collectionId String   @map("collection_id") @db.Uuid
+  /// Mandatory, 3–300 characters (CHECK).
+  reason       String   @db.VarChar(300)
+  voidedBy     String   @map("voided_by") @db.Uuid
+  /// Database clock (trigger).
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess       Mess           @relation(fields: [messId], references: [id], onDelete: Restrict)
+  collection MealCollection @relation(fields: [messId, collectionId], references: [messId, id], onDelete: Restrict)
+  voider     User           @relation(fields: [voidedBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, collectionId])
+  @@map("meal_collection_voids")
 }

@@ -3,7 +3,7 @@
 This document will describe the PostgreSQL data model managed through Prisma: entities,
 relationships, keys, constraints, indexes, tenant-scoped data, and the migration process.
 
-_Status: in progress. Phase 2 tables: `users`, `sessions`, `messes`, `mess_members`, `audit_logs`._
+_Status: in progress. Phase 2 tables: `users`, `sessions`, `messes`, `mess_members`, `audit_logs`. Step 7: `meal_passes`, `meal_collections`, `meal_collection_voids`._
 
 ## Tables (Phase 2)
 
@@ -20,6 +20,42 @@ and the partial index are in `backend/prisma/migrations/*_identity_and_tenancy/m
 Prisma cannot declare these, and `migrate diff` does not report them: keep them when changing
 `mess_members` or `users`. Because the index is partial, look a membership up with
 `findFirst({ where: { messId, userId, wrongNumberAt: null } })`.
+
+## Meal passes and collections (Step 7 · M2)
+
+Migration `*_meal_collection`. Every table is tenant-scoped: each foreign key to another tenant row is
+composite (`mess_id`, `id`), so a pass, collection or void can never point into another mess.
+
+| Table | Purpose | Key constraints |
+|---|---|---|
+| `meal_passes` | One-meal QR pass for one student | `token_hash` CHAR(64) lower-case hex, UNIQUE (the token itself is never stored); CHECK `valid_until > valid_from`; partial UNIQUE `meal_passes_one_live` (`mess_id`, `member_id`, `date`, `meal_type_id`) WHERE not revoked (a used pass stays live until a reissue revokes it); partial index `meal_passes_retention` (`valid_until`) WHERE unused |
+| `meal_collections` | One served meal (append-only) | UNIQUE (`mess_id`, `member_id`, `date`, `meal_type_id`, `attempt`); UNIQUE (`mess_id`, `pass_id`) — a pass serves at most one meal; CHECK `attempt >= 1`; FK to the pass and to the exact `published_meals` version served |
+| `meal_collection_voids` | Messwala void of a collection (append-only) | UNIQUE (`mess_id`, `collection_id`) — one void per collection; CHECK reason 3–300 characters |
+
+`mess_members.whatsapp_opted_out_at` (nullable) was added in the same migration.
+
+**Database rules (triggers), independent of the application:**
+
+| Rule | Enforced by |
+|---|---|
+| A pass's `issued_at` is the database clock; a new pass cannot be inserted already revoked or used | `meal_passes_before_insert` |
+| A pass can change in only two ways, each once: `revoked_at` null → set, `used_at` null → set. Nothing else (token, student, meal, window) can be changed | `meal_passes_before_change` |
+| A pass is **deleted only by retention**: never while unused-and-valid, never once used, never while any collection (active or voided) refers to it, and only 90 days after it stopped being valid (`LEAST(revoked_at, valid_until)`, judged by `clock_timestamp()`). Otherwise `MEAL_PASS_RETAINED` | `meal_passes_before_change` + the `ON DELETE RESTRICT` FK from `meal_collections` |
+| A collection needs a pass of the same student, date and meal that is neither revoked nor used; the pass is locked and marked used in the same statement | `meal_collections_before_insert` |
+| Attempt *n* > 1 is allowed only when attempt *n* − 1 exists and has been voided (one active collection per student and meal; recollection only after a void) | `meal_collections_before_insert` |
+| The collection's published meal is the `PUBLISHED` version for that date and meal; the member is a `STUDENT` | `meal_collections_before_insert` |
+| Collections and voids are never updated or deleted | `*_append_only` (`menu_history_block_modification`) |
+
+**Validity window.** The pass stores `valid_from` / `valid_until` = [service start − 30 min, service end + 30 min)
+of the window in force when it was issued. The **stored window is authoritative** at scan time. Passes are
+issued only once that window has opened; the meal is then already locked, and the existing
+`meal_service_windows` trigger refuses any window change that would affect a locked meal
+(`SERVICE_WINDOW_EFFECTIVE_DATE`). So a stored window cannot disagree with the live one.
+
+**Retention (approved, D17).** `purgeExpiredPasses` (`backend/src/modules/meals/retention.ts`,
+`npm run meal:retention -w @aaharvatika/backend`, meant to run once a day) deletes, in batches of 500 with
+`FOR UPDATE SKIP LOCKED`, exactly the passes the trigger allows, and writes one `meal_pass.purged` audit entry
+per mess and batch with the count. Collections, voids and audit entries are kept for ever.
 
 ### Migration history note
 
@@ -249,6 +285,33 @@ REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM aaharvatika_app;
 -- Memberships are deactivated, never deleted.
 REVOKE DELETE ON TABLE public.mess_members FROM aaharvatika_app;
 ```
+
+**After deploying `*_menu_management` and `*_meal_collection`, run once as `aaharvatika_owner`:**
+
+```sql
+-- Menu history and meal collections are append-only (second layer behind the *_append_only triggers).
+REVOKE UPDATE, DELETE ON TABLE
+  public.menu_publications, public.published_meals, public.published_meal_items, public.meal_service_windows,
+  public.meal_collections, public.meal_collection_voids
+FROM aaharvatika_app;
+-- Belt and braces: TRUNCATE skips row triggers. The default privileges above never grant it, so this is a no-op
+-- unless someone granted it by hand.
+REVOKE TRUNCATE ON ALL TABLES IN SCHEMA public FROM aaharvatika_app;
+```
+
+`meal_passes` keeps `UPDATE` and `DELETE` for the app role: revoking and using a pass are updates, and the
+retention job deletes. Both are limited by the `meal_passes_before_change` trigger, which applies to every
+role. These revokes do not change application behaviour (the triggers already refuse the same statements).
+
+| Table | App role (`aaharvatika_app`) |
+|---|---|
+| `meal_passes` | `SELECT, INSERT, UPDATE, DELETE`, all trigger-limited |
+| `meal_collections`, `meal_collection_voids` | `SELECT, INSERT` |
+| `audit_logs` | `SELECT, INSERT` |
+
+**What the database cannot stop:** the table owner (`aaharvatika_owner`) or a superuser can disable triggers
+or drop constraints. Keep the owner credentials for migrations only, out of the running API and out of
+everyday use.
 
 The default privileges above also cover Prisma's migration-history table, which would let the
 app role delete or alter migration records (tested: deleting them makes the next deploy re-run

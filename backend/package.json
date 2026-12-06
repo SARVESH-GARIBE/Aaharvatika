@@ -17,7 +17,9 @@
     "db:deploy": "prisma migrate deploy",
     "shared:build": "npm run build -w @aaharvatika/shared",
     "db:seed": "prisma db seed",
-    "mess:status": "npm run shared:build && npm run db:generate && tsx src/scripts/set-mess-status.ts"
+    "mess:status": "npm run shared:build && npm run db:generate && tsx src/scripts/set-mess-status.ts",
+    "meal:pass": "npm run shared:build && npm run db:generate && tsx src/scripts/issue-meal-pass.ts",
+    "meal:retention": "npm run shared:build && npm run db:generate && tsx src/scripts/purge-meal-passes.ts"
   },
   "dependencies": {
     "@aaharvatika/shared": "^0.1.0",

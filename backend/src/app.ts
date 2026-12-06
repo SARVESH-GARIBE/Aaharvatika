@@ -15,6 +15,9 @@ import { sessionCookieName } from "./modules/auth/session-token.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import type { DatabaseHealthCheck } from "./modules/health/health.service.js";
 import { kitchenRouter } from "./modules/kitchen/kitchen.routes.js";
+import { mealsRouter } from "./modules/meals/meals.routes.js";
+import { createMealsService } from "./modules/meals/meals.service.js";
+import type { ScanRateLimits } from "./modules/meals/scan-rate-limits.js";
 import { messRouter } from "./modules/mess/mess.routes.js";
 import { createMessService } from "./modules/mess/mess.service.js";
 import { createMealTypeService } from "./modules/menus/meal-type.service.js";
@@ -35,6 +38,8 @@ export interface AppConfig {
   trustProxyHops: number;
   passwordHashing: ScryptParams;
   authRateLimits: AuthRateLimits;
+  /** Kitchen meal-pass scans; defaults to DEFAULT_SCAN_RATE_LIMITS. */
+  scanRateLimits?: ScanRateLimits;
 }
 
 export interface AppDependencies {
@@ -72,6 +77,7 @@ export function createApp(deps: AppDependencies): Express {
   const menuDayService = createMenuDayService(prisma);
   const publicationService = createPublicationService(prisma);
   const publishedMenuService = createPublishedMenuService(prisma);
+  const mealsService = createMealsService(prisma);
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -88,7 +94,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
-  app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService));
+  app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, config.scanRateLimits));
+  app.use("/api/v1/messes", mealsRouter(prisma, mealsService));
   app.use(
     "/api/v1/messes",
     menuRouter(prisma, {

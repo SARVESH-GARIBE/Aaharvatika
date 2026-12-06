@@ -28,13 +28,17 @@ export type AuditAction =
   | "menu_override.set"
   | "menu_override.cleared"
   | "menu.published"
-  | "menu.withdrawn";
+  | "menu.withdrawn"
+  | "meal_pass.issued"
+  | "meal_pass.purged"
+  | "meal.collected"
+  | "meal_collection.voided";
 
 export interface AuditEntry {
   action: AuditAction;
   actorUserId?: string | null;
   messId?: string | null;
-  targetType?: "user" | "mess" | "member" | "meal_type" | "menu_template" | "menu_day" | "menu_publication";
+  targetType?: "user" | "mess" | "member" | "meal_type" | "menu_template" | "menu_day" | "menu_publication" | "meal_pass" | "meal_collection";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

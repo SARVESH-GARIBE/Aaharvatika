@@ -32,8 +32,14 @@ describe("role model", () => {
       PERMISSIONS.STUDENTS_VIEW,
       PERMISSIONS.STUDENTS_MANAGE,
       PERMISSIONS.MENUS_MANAGE,
+      PERMISSIONS.MEALS_VIEW,
+      PERMISSIONS.MEALS_VOID,
     ]);
-    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW]);
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT]);
+    // The kitchen records collections and sees counts, never who collected, and can never void.
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VIEW);
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VOID);
+    expect(ROLE_PERMISSIONS.MESSWALA).not.toContain(PERMISSIONS.MEALS_COLLECT);
     for (const role of ["KITCHEN_STAFF", "STUDENT"] as const) {
       expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_VIEW);
       expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_MANAGE);
@@ -51,9 +57,13 @@ describe("role model", () => {
     expect(ROLE_PERMISSIONS.STUDENT).not.toContain(PERMISSIONS.MENUS_MANAGE);
   });
 
-  it("defines no correction, collection, QR or shortage permission in this feature", () => {
-    const keys = Object.values(PERMISSIONS).join(" ");
-    expect(keys).not.toMatch(/correct|collect|qr|shortage/i);
+  it("menu permissions never grant correction, collection, QR or shortage powers (those are Step 7's own keys)", () => {
+    const menuKeys = Object.values(PERMISSIONS).filter((p) => p.startsWith("menus:")).join(" ");
+    expect(menuKeys).not.toMatch(/correct|collect|qr|shortage/i);
+    // The complete set: nothing beyond the approved keys (Step 7 · M2 adds the three meals:* keys).
+    expect(Object.values(PERMISSIONS).sort()).toEqual(
+      ["mess:view", "members:view", "members:manage", "students:view", "students:manage", "menus:view", "menus:manage", "meals:collect", "meals:view", "meals:void"].sort(),
+    );
   });
 
   it("gives STUDENT no dashboard permission at all", () => {

@@ -14,3 +14,4 @@ export * from "./contracts/auth/auth.contract.js";
 export * from "./contracts/mess/mess.contract.js";
 export * from "./contracts/student/student.contract.js";
 export * from "./contracts/menu/menu.contract.js";
+export * from "./contracts/meals/meals.contract.js";

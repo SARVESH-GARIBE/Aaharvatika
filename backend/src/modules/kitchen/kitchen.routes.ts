@@ -1,9 +1,11 @@
-import { PERMISSIONS, publishedMenusQuerySchema } from "@aaharvatika/shared";
+import { collectRequestSchema, kitchenCollectionSummaryQuerySchema, PERMISSIONS, publishedMenusQuerySchema } from "@aaharvatika/shared";
 import { Router } from "express";
 import type { PrismaClient } from "../../config/database.js";
 import { requireAuth } from "../../middleware/authenticate.js";
 import { requireKitchenMess } from "../../middleware/require-kitchen-mess.js";
-import { tenantOf } from "../../shared/http/validate.js";
+import { authOf, tenantOf, validate } from "../../shared/http/validate.js";
+import type { MealsService } from "../meals/meals.service.js";
+import { createScanRateLimiters, DEFAULT_SCAN_RATE_LIMITS, type ScanRateLimits } from "../meals/scan-rate-limits.js";
 import { dateOf, withRange } from "../menus/menu.routes.js";
 import type { PublishedMenuService } from "../menus/published-menu.service.js";
 
@@ -19,8 +21,16 @@ export const KITCHEN_DEFAULT_DAYS = 7;
  * GET /published-menus/:date     the same for one date                                         [menus:view] → 200
  *
  * Both call the SAME reader and serializer as the messwala routes (spec 02 §5.7): no kitchen-specific logic.
+ *
+ * POST /collections { token }        scan a student's meal pass (rate-limited per account)       [meals:collect] → 201
+ * GET  /collections/summary?date     ACTIVE collection COUNTS per published meal (default today)  [meals:collect] → 200
  */
-export function kitchenRouter(prisma: PrismaClient, published: PublishedMenuService): Router {
+export function kitchenRouter(
+  prisma: PrismaClient,
+  published: PublishedMenuService,
+  meals: MealsService,
+  scanLimits: ScanRateLimits = DEFAULT_SCAN_RATE_LIMITS,
+): Router {
   const router = Router();
   router.use(requireAuth);
   const viewMenus = requireKitchenMess(prisma, PERMISSIONS.MENUS_VIEW);
@@ -36,6 +46,18 @@ export function kitchenRouter(prisma: PrismaClient, published: PublishedMenuServ
 
   router.get("/published-menus/:date", viewMenus, async (req, res) => {
     res.json(await published.date(tenantOf(req), dateOf(req)));
+  });
+
+  const collect = requireKitchenMess(prisma, PERMISSIONS.MEALS_COLLECT);
+
+  router.post("/collections", ...createScanRateLimiters(scanLimits), collect, async (req, res) => {
+    const { token } = validate(collectRequestSchema, req.body);
+    res.status(201).json(await meals.collect(tenantOf(req), token, { userId: authOf(req).userId, ipAddress: req.ip }));
+  });
+
+  router.get("/collections/summary", collect, async (req, res) => {
+    const { date } = validate(kitchenCollectionSummaryQuerySchema, req.query);
+    res.json(await meals.kitchenSummary(tenantOf(req), date));
   });
 
   return router;

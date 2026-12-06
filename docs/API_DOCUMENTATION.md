@@ -229,3 +229,45 @@ Menus that may still change before their lock are included and marked by `servic
 | Mess `PENDING` · `SUSPENDED` | `403 MESS_NOT_ACTIVE` · `403 MESS_SUSPENDED` |
 
 Kitchen staff are refused (`403`) on every `/api/v1/messes/:messId/…` menu, student and member route.
+
+### Meal collection (Step 7 · M2)
+
+A meal pass is a one-meal QR code. The QR holds only an opaque token (`AHV1.` + 22 base64url characters,
+128 random bits); the server stores its SHA-256 hash. Passes are issued by the backend (the WhatsApp flow,
+M4+; `npm run meal:pass -w @aaharvatika/backend` in development only), never through a public route.
+
+| Route | Permission | Response |
+| --- | --- | --- |
+| `POST /api/v1/kitchen/collections` `{ "token": "AHV1.…" }` | `meals:collect` | `201` `CollectResponse`: the student's **display name** and the meal |
+| `GET /api/v1/kitchen/collections/summary?date` | `meals:collect` | `200` `KitchenCollectionSummary`: active collection **counts** per meal (default: the mess's today) |
+
+The token is looked up only within the kitchen's own mess. Scans are rate-limited per kitchen account:
+120 per minute, and 30 **failed** scans per 5 minutes (`429 TOO_MANY_REQUESTS`).
+
+| Scan result | Response |
+| --- | --- |
+| Unknown, malformed, replaced or another mess's token; student no longer eligible | `404 PASS_INVALID` (no reason given) |
+| This pass was already used | `409 PASS_USED` |
+| The student already has an active collection of this meal | `409 ALREADY_COLLECTED` (`details`: `collectedAt`, `studentName`) |
+| Before the pass's stored `validFrom` (service start − 30 min) | `409 PASS_NOT_YET_VALID` (`details.validFrom`) |
+| At or after the pass's stored `validUntil` (service end + 30 min) | `409 PASS_EXPIRED` |
+| The meal was withdrawn or the mess is closed | `409 MEAL_NOT_AVAILABLE` (`details.reason`: `NOT_PUBLISHED` · `CLOSED`) |
+
+The window checked is the one **stored on the pass**. A pass is issued only after its window opens, and the
+meal is then locked, so the service time cannot change under it.
+
+**Messwala** (mounted at `/api/v1/messes/:messId`; ACTIVE messes; kitchen staff and students get `403`):
+
+| Route | Permission | Response |
+| --- | --- | --- |
+| `GET …/meal-collections?date&mealTypeId` | `meals:view` | `200` `MealCollectionListResponse`: every collection with its void, and totals |
+| `GET …/meal-collections/:collectionId` | `meals:view` | `200` `MealCollectionView` (unknown or another mess's id: `404`) |
+| `POST …/meal-collections/:collectionId/void` `{ "reason" }` (3–300 characters) | `meals:void` | `201` `MealCollectionView` with `void`; again: `409 ALREADY_VOIDED` |
+
+A void never changes or deletes the collection: it appends a void record. The pass that was used stays used;
+after a void the student needs a **new** pass to collect again, which becomes attempt *n* + 1. Every issue,
+collection, void and retention purge is written to the audit log (`meal_pass.issued`, `meal.collected`,
+`meal_collection.voided`, `meal_pass.purged`). The void reason is kept on the void, not in the audit log.
+
+**Retention:** `npm run meal:retention -w @aaharvatika/backend` deletes unused passes that stopped being valid
+at least 90 days ago (see [DATABASE.md](DATABASE.md#meal-passes-and-collections-step-7--m2)).
