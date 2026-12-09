@@ -53,6 +53,7 @@ Every error uses this shape:
 | 409 | `MEMBER_INACTIVE` | The membership is deactivated; reactivate it instead (students: `details.studentId` names it) |
 | 409 | `MEMBER_ALREADY_INACTIVE` / `MEMBER_ALREADY_ACTIVE` | Repeating a deactivation or reactivation |
 | 409 | `MEMBER_WRONG_NUMBER` | Reactivating or re-marking a wrong-number membership |
+| 409 | `STUDENT_HAS_SUBSCRIPTION` | Deactivating a student, or marking a wrong number, while a meal plan subscription still covers a later day (M4a; see Billing) |
 | 409 | `NOT_A_STUDENT` | Marking a staff membership as a wrong number |
 | 409 | `PHONE_PREVIOUSLY_WRONG` | The number was marked wrong in this mess |
 | 409 | `MEMBER_NOT_MARKED_WRONG` / `MEMBER_ALREADY_REPLACED` | `replacesMemberId` points at an unmarked or already replaced membership |
@@ -234,7 +235,13 @@ Kitchen staff are refused (`403`) on every `/api/v1/messes/:messId/…` menu, st
 
 A meal pass is a one-meal QR code. The QR holds only an opaque token (`AHV1.` + 22 base64url characters,
 128 random bits); the server stores its SHA-256 hash. Passes are issued by the backend (the WhatsApp flow,
-M4+; `npm run meal:pass -w @aaharvatika/backend` in development only), never through a public route.
+milestone W2; `npm run meal:pass -w @aaharvatika/backend` in development only), never through a public route.
+
+A pass is issued only to an eligible student (D3: active, WhatsApp-confirmed, not opted out, ACTIVE mess, a
+published meal that is not closed). **From M4a, where billing is enabled** (a billing policy is in effect on the
+meal's date) the student also needs a subscription covering that date whose plan includes that meal on that
+weekday; otherwise the pass is refused (`NOT_SUBSCRIBED`). Unpaid dues are never checked. The scan route does
+not re-check billing: a pass already issued stays valid.
 
 | Route | Permission | Response |
 | --- | --- | --- |
@@ -274,3 +281,210 @@ these routes; see [ARCHITECTURE.md](ARCHITECTURE.md#meal-collection-screens-step
 
 **Retention:** `npm run meal:retention -w @aaharvatika/backend` deletes unused passes that stopped being valid
 at least 90 days ago (see [DATABASE.md](DATABASE.md#meal-passes-and-collections-step-7--m2)).
+
+## Billing (M4a)
+
+Payments & Billing setup: policies, plans, items and subscriptions (design:
+[features/03-payments-billing.md](features/03-payments-billing.md)). Mounted at `/api/v1/messes/:messId/billing`.
+**Messwala only** (`billing:view`, `billing:manage`); kitchen staff and students get `403`. The mess comes from the
+caller's membership; another mess's ids (and malformed ids) are `404`.
+
+**Money** is whole **paise** (JSON integers, 1 … 10^12; `₹3,000.00` = `300000`). Percentages are basis points
+(`5000` = 50 %). Dates are `YYYY-MM-DD` in the mess time zone; months `YYYY-MM`.
+
+Policy, plan and item routes work for a `PENDING` mess too (setup before going live). Subscription routes need
+an `ACTIVE` mess.
+
+| Route | Permission | Response |
+| --- | --- | --- |
+| `GET …/billing/policy` | `billing:view` | `200` `BillingPolicyResponse`: `current`, `upcoming`, `history`, `defaults` |
+| `POST …/billing/policy` `{ effectiveFrom, skipCreditBps, closureCreditBps, skipCutoffMinutes, uncoveredCollections, feeTiming? }` | `billing:manage` | `201` new policy row; `effectiveFrom` must be the 1st of the current or a later month, else `409 POLICY_EFFECTIVE_DATE_INVALID` (`details.earliest`) |
+| `GET …/billing/plans?includeArchived` | `billing:view` | `200` plans with the current version |
+| `POST …/billing/plans` `{ name, pricePaise, meals: [{ mealTypeId, ratePaise, weekdays }] }` | `billing:manage` | `201` `BillingPlanDetail` (version 1) |
+| `GET …/billing/plans/:planId` | `billing:view` | `200` `BillingPlanDetail`: every version, `currentSubscriptions` |
+| `POST …/billing/plans/:planId/versions` `{ expectedVersion, pricePaise, meals }` | `billing:manage` | `201` new version; `409 PLAN_VERSION_CHANGED` if another version was added meanwhile |
+| `POST …/billing/plans/:planId/archive` · `/restore` | `billing:manage` | `200` |
+| `GET …/billing/plans/:planId/versions/:version/breakdown?month` | `billing:view` | `200` `PlanMonthBreakdown`: scheduled meals, meal part, fixed part, fee |
+| `GET …/billing/items?includeArchived` · `POST …/billing/items` `{ name, kind, unitPricePaise, reductionCreditPaise?, mealTypeIds }` | view · manage | `200` · `201` |
+| `GET …/billing/items/:itemId` · `POST …/versions` `{ expectedVersion, … }` · `POST …/archive` · `/restore` | view · manage | as for plans (`ITEM_VERSION_CHANGED`) |
+| `GET …/billing/subscriptions?status=current\|all&memberId` | `billing:view` | `200` `SubscriptionView[]` (student **display name** only, never the phone) |
+| `POST …/billing/subscriptions` `{ memberId, planVersionId, startsOn }` (no `endsOn`: always open-ended; end it with `…/end`) | `billing:manage` | `201` `SubscriptionView` |
+| `GET …/billing/subscriptions/:subscriptionId` | `billing:view` | `200` with its standing item changes |
+| `POST …/billing/subscriptions/:subscriptionId/end` `{ endsOn }` | `billing:manage` | `200`; `endsOn` = start − 1 cancels before the start |
+| `POST …/billing/subscriptions/:subscriptionId/change-plan` `{ planVersionId, effectiveFrom }` | `billing:manage` | `201` `ChangePlanResponse` `{ ended, started }`. Standing portion changes **reset**: the new subscription starts with none |
+| `POST …/billing/subscriptions/:subscriptionId/item-changes` `{ itemVersionId, mealTypeId, quantityDelta, effectiveFrom }` | `billing:manage` | `201` |
+
+**Refusals** (all `409` unless shown):
+
+| Code | When |
+| --- | --- |
+| `422 PLAN_RATES_EXCEED_PRICE` | The meal rates exceed the price in some possible month (`details`: `maxMealPartPaise`, `pricePaise`) |
+| `PLAN_NAME_EXISTS` · `ITEM_NAME_EXISTS` | An active plan/item already has that name (case-insensitive) |
+| `PLAN_ARCHIVED` · `ITEM_ARCHIVED` · `MEAL_TYPE_ARCHIVED` | New versions, subscriptions or changes on archived things |
+| `PLAN_VERSION_NOT_CURRENT` · `ITEM_VERSION_NOT_CURRENT` | A subscription or change must use the current version |
+| `NOT_A_STUDENT` · `STUDENT_NOT_ACTIVE` | Only an active student membership can subscribe |
+| `SUBSCRIPTION_OVERLAP` | The student already has a subscription on some of those dates (`details.subscriptionId`) |
+| `SUBSCRIPTION_ENDED` · `PLAN_UNCHANGED` | Ending twice or changing an ended subscription · changing to the same plan version |
+| `SUBSCRIPTION_END_BEFORE_COLLECTION` | A counted (not voided) collection exists after the new end date (`details.lastCollectionDate`) |
+| `STUDENT_HAS_SUBSCRIPTION` | Returned by the **student and member deactivate and wrong-number routes**, never ended silently. Refused while a subscription still covers a day after today (`details`: `subscriptionId`, `startsOn`, `endsOn`). End it first; ending it today is allowed |
+| `DATE_TOO_EARLY` · `DATE_TOO_LATE` | Before the 1st of the current month (`details.earliest`), or more than 366 days ahead |
+| `ITEM_CHANGE_OUTSIDE_SUBSCRIPTION` · `ITEM_NOT_A_PORTION` · `REDUCTION_NOT_OFFERED` · `ITEM_NOT_APPLICABLE` · `MEAL_NOT_IN_PLAN` | Standing item change not possible |
+| `503 BILLING_BUSY` | Another billing change for the same student held the lock for more than 3 s; retry |
+
+Every change is audited in the same transaction: `billing_policy.set`, `billing_plan.created` / `.versioned` /
+`.archived` / `.restored`, the same for `billing_item`, `subscription.started` / `.ended` / `.plan_changed` /
+`.item_changed`.
+
+## Accounts, payments and the ledger (M4b)
+
+Mounted at `/api/v1/messes/:messId/billing`. **Messwala only, ACTIVE mess.** Permissions:
+- `billing:view`: read accounts.
+- `payments:record`: payments, refunds and reversals.
+- `billing:manage`: adjustments.
+
+Kitchen staff and students get `403`. Another mess's students, payments or entries are `404`, as are non-student members and malformed ids.
+
+**Balances.** A student's balance is the sum of their ledger entries, in paise:
+- positive = the student owes;
+- negative = credit (paid in advance).
+
+Nothing is edited or deleted; mistakes are corrected with new entries.
+
+**Idempotency.** Every write except `…/payments/check` needs an `Idempotency-Key` header: 8–128 characters of letters, digits and `_ . : -`.
+- Missing or malformed key: `400 IDEMPOTENCY_KEY_REQUIRED`.
+- The same key with the same request returns the original record: `201` with header `Idempotent-Replayed: true`. The body shows the record's current state.
+- The same key with a different request: `409 IDEMPOTENCY_KEY_REUSED`.
+- Keys are unique per mess, across payments, refunds and manual entries.
+
+| Route | Permission | Response |
+| --- | --- | --- |
+| `GET …/billing/accounts?status=all\|due\|credit\|settled` | `billing:view` | `200` `AccountListResponse`: every student account (inactive students included) with its balance, plus totals |
+| `GET …/billing/accounts/:memberId` | `billing:view` | `200` `AccountDetailResponse`: balance, due, credit, entries (oldest first), payments with `refundablePaise`, refunds |
+| `GET …/billing/ledger/recent?limit=1…50` (default 20) | `billing:view` | `200` `RecentLedgerResponse`: the mess's latest entries, newest first, each with `studentName` (read-only; M4d dashboard) |
+| `POST …/billing/accounts/:memberId/payments/check` `{ amountPaise, method, reference? }` | `payments:record` | `200` `{ matches }`: possible duplicates. **Warning only** |
+| `POST …/billing/accounts/:memberId/payments` `{ amountPaise, method, reference?, receivedOn }` | `payments:record` | `201` `{ payment, entry }`; `entry` is the `PAYMENT` posting, −amount |
+| `POST …/billing/accounts/:memberId/refunds` `{ paymentId, amountPaise, method, reference?, paidOn, reason }` | `payments:record` | `201` `{ refund, entry }`; `entry` is the `REFUND` posting, +amount |
+| `POST …/billing/accounts/:memberId/adjustments` `{ amountPaise, reason }` | `billing:manage` | `201` `{ entry }` (`ADJUSTMENT`). The amount is signed and never 0: + = owes more, − = credit |
+| `POST …/billing/ledger/:entryId/reverse` `{ reason }` | `payments:record` | `201` `{ entry }`: a `REVERSAL` of exactly −amount, at most once |
+
+**Field rules**
+- `method` is one of `CASH`, `UPI`, `BANK_TRANSFER`, `OTHER`.
+- `reference` is optional, at most 100 characters; blank means none.
+- `reason` is 3–300 characters. It is kept on the record, never in the audit log.
+- `receivedOn` and `paidOn` are dates in the mess's calendar: not in the future, at most 366 days back. A refund is never dated before its payment.
+
+**Possible duplicates.** A payment counts as a possible duplicate of an earlier, unreversed payment by the same student when either:
+- it has the same reference (case-insensitive); or
+- it has the same amount and method within 10 minutes.
+
+Such a payment is **always recorded**. It is linked through `possibleDuplicateOf` and audited as `payment.flagged_possible_duplicate`. A real duplicate is corrected by reversing it.
+
+**Refund limit.** At most min(the payment's amount − its unreversed refunds, the account's current credit). This is checked under the student's account lock, and again by a database trigger.
+
+**Reversals.**
+- Only `PAYMENT`, `REFUND` and `ADJUSTMENT` entries can be reversed by hand. Fees and credits are corrected by settlement (M4c).
+- A payment with active refunds cannot be reversed: reverse the refunds first.
+- Reversing a payment may leave the student owing again; that is intended, because the money never arrived.
+
+| Refusal | When |
+| --- | --- |
+| `409 REFUND_EXCEEDS_REFUNDABLE` | `details`: `refundablePaise`, `paymentRemainingPaise`, `creditPaise` |
+| `409 REFUND_PAYMENT_REVERSED` | Refunding a reversed payment |
+| `409 REFUNDS_EXIST` | Reversing a payment that still has refunds |
+| `409 ALREADY_REVERSED` | `details.reversalEntryId` |
+| `409 NOT_REVERSIBLE` | A reversal, or a derived entry |
+| `409 DATE_TOO_EARLY` · `DATE_TOO_LATE` | `details`: `field`, plus `earliest` or `latest` |
+| `409 MEMBER_WRONG_NUMBER` | Payment on a wrong-number record: record it on the corrected student |
+| `503 BILLING_BUSY` | The account was locked by another change for more than 3 s; retry with the same key |
+
+**Audit:** `payment.recorded`, `payment.flagged_possible_duplicate`, `refund.recorded`, `ledger.adjusted` and `ledger.reversed`. Each records ids, amounts, methods and dates, never reasons or phone numbers.
+
+**Since M4c**, every entry carries `postedCycleId` (always set: every entry belongs to a billing cycle),
+`serviceDate` and `mealTypeId` (meal entries only). `recordedBy` is null only for entries posted automatically for
+late events.
+
+Manual entries are posted into the open cycle containing today, else the oldest open cycle after it. Without one
+the request is refused with **`409 NO_OPEN_CYCLE`** and nothing is written: open the month first. They take that
+month's period lock, so they may wait for a cycle close (`503 BILLING_BUSY` after 3 s).
+
+## Billing engine (M4c)
+
+Mounted at `/api/v1/messes/:messId/billing`. **Messwala only, ACTIVE mess.** Kitchen staff and students get
+`403`; another mess's cycles, statements, adjustments, students or items are `404`. Amounts are integer paise;
+dates are `YYYY-MM-DD` in the mess's time zone; instants are ISO UTC.
+
+| Route | Permission | Response |
+| --- | --- | --- |
+| `GET …/billing/cycles` | `billing:view` | `200` `CycleListResponse`: cycles (oldest first), `businessDate`, `timeZone`, `nextMonthToOpen` |
+| `POST …/billing/cycles/preview-open` `{ month }` | `billing:manage` | `200` `OpenCyclePreviewResponse`: the policy to pin, each subscription's prorated fee (covered/scheduled meals, meal part, fixed part), total, `previewHash` |
+| `POST …/billing/cycles/open` `{ month, previewHash }` | `billing:manage` | `201` `OpenCycleResponse`; every fee posted as `PLAN_FEE` (`fee:{subscription}:{cycle}`) |
+| `POST …/billing/cycles/:cycleId/preview-close` | `billing:manage` | `200` `ClosePreviewResponse`: `blockers` (the refusals close would give now), pending/failed late events, what settlement would still post |
+| `POST …/billing/cycles/:cycleId/close` | `billing:manage` | `200` `CloseCycleResponse`: entries posted and reversed, late events processed, statements written |
+| `GET …/billing/cycles/:cycleId/reconciliation` | `billing:view` | `200` `ReconciliationResponse`: entries posted by type, uncovered collections (policy `FLAG`: listed, never charged), late corrections settled into the cycle, late events still pending or FAILED, `balanced` |
+| `GET …/billing/summary?cycle=:cycleId` | `billing:view` | `200` `CycleSummaryResponse`: per student opening, fees, meal credits, add-ons, payments, refunds, corrections, closing; `FROZEN` (closed) or `LIVE` (open) |
+| `GET …/billing/statements/:statementId` | `billing:view` | `200` `StatementView`: the frozen totals and `lines` = every entry posted in the cycle (with service dates) |
+| `GET …/billing/meal-adjustments?memberId&from&to` | `billing:view` | `200` `MealAdjustmentListResponse` (default: the current month) |
+| `POST …/billing/meal-adjustments` `{ memberId, kind, date, mealTypeId, itemId?, quantity?, requestedVia, requestedAt?, overrideReason? }` | `billing:manage` | `201` `MealAdjustmentView` |
+| `POST …/billing/meal-adjustments/:adjustmentId/cancel` `{ reason?, overrideReason? }` | `billing:manage` | `200` `MealAdjustmentView` with its `cancellation` |
+| `POST …/billing/cycles/:cycleId/uncovered-collections/:collectionId/dismiss` `{ reason }` | `billing:manage` | `201` `UncoveredDismissalView` ("reviewed, no charge"; never a ledger entry); the same request again `200` with `Idempotent-Replayed: true` |
+| `POST …/billing/outbox/retry` | `billing:manage` | `200` `{ reset, processed, failed, skipped }`: makes every waiting late event (FAILED included) due now, then settles them |
+
+**Adjustments.**
+- `kind` is one of:
+  - `SKIP`: no item, quantity 1;
+  - `EXTRA_ITEM` / `ITEM_REDUCTION`: a PORTION item;
+  - `EXTRA_MEAL`: a MEAL item, quantity 1;
+  - `GUEST_MEAL`: a MEAL item, quantity = guests.
+- The item's current price (for `ITEM_REDUCTION`, its reduction credit) is copied.
+- `requestedVia` is one of `IN_PERSON`, `PHONE`, `WHATSAPP_MESSAGE`, `MESSWALA_INITIATED`. `requestedAt` is
+  informational only.
+- The **cutoff** is the meal's service start minus the policy's `skipCutoffMinutes`. It is stored on the row and
+  returned as `cutoffAt`.
+  - Before the cutoff: `ON_TIME` (an `overrideReason` is refused: `OVERRIDE_NOT_NEEDED`).
+  - After it: `overrideReason` (3–300 characters) is required and the month's cycle must be open; the result is
+    `LATE_OVERRIDE`.
+  - Guest meals (`AFTER_SERVICE`) are recorded only after the meal's service has ended, for a meal that was served.
+- Cancellations follow the same timing against the stored cutoff. A late cancellation of an `EXTRA_ITEM` or
+  `EXTRA_MEAL` is recorded but **keeps the charge** (R3); the response shows `cancellation.chargeRetained: true`.
+  Guest meals cannot be cancelled.
+- Reasons stay on the rows, never in the audit log.
+
+**What settlement posts at close** (per student, date and meal; the first rule that matches):
+1. Not in the plan → nothing.
+2. Not served → `CLOSURE_CREDIT` (100 % of the rate).
+3. Collected → standing portion changes and `ITEM_REDUCTION` credits.
+4. Not collected with a live skip → `SKIP_CREDIT` (50 %, rounded half up).
+
+One-off orders (R3): `EXTRA_ITEM` and `EXTRA_MEAL` are charged unless cancelled before the cutoff, whether or not
+the meal was served or collected. `GUEST_MEAL` is always charged. `ITEM_REDUCTION` is credited only when the meal
+was collected. Late collections and voids in a closed month are settled into the oldest open cycle
+automatically. Corrections to a closed month are ledger `ADJUSTMENT`s.
+
+**Meal passes.** A student needs a subscription that schedules the meal, **or a live `EXTRA_MEAL` order**. Dues
+are never read.
+
+**Subscriptions (changed in M4c).** Starting inside an open cycle posts the prorated `PLAN_FEE` at once. Ending
+posts `FEE_PRORATION` (`fee-end:{subscription}:{cycle}`) for each open cycle with a fee. A plan change does both.
+Dates in a closed cycle are refused with `409 CYCLE_CLOSED`.
+
+| Refusal | When |
+| --- | --- |
+| `409 BILLING_NOT_ENABLED` | No policy in effect for the month (open, adjustments) |
+| `409 CYCLE_EXISTS` · `CYCLE_NOT_CONSECUTIVE` · `CYCLE_TOO_EARLY` · `CYCLE_TOO_FAR_AHEAD` | Opening: already open; not the next month (`details.nextMonth`); the first cycle is this month or the next; at most one month ahead |
+| `409 PREVIEW_STALE` | Fees or subscriptions changed since the preview |
+| `409 NEXT_CYCLE_NOT_OPEN` · `PREVIOUS_CYCLE_OPEN` · `CYCLE_NOT_OVER` · `CYCLE_NOT_SETTLED` · `CYCLE_ALREADY_CLOSED` | Close preconditions (a meal pass for the month still valid: `CYCLE_NOT_SETTLED`) |
+| `409 BILLING_EVENTS_FAILED` | A late event could not be settled during close; nothing was closed; `details.eventKeys`; the attempt is recorded |
+| `409 SETTLEMENT_MISMATCH` | A posted entry no longer matches its pinned inputs (a bug); nothing is written |
+| `409 CYCLE_CLOSED` · `CYCLE_NOT_OPEN` | A change in a closed month; a late override while the month's cycle is not open |
+| `409 NOT_SCHEDULED` · `ALREADY_COVERED` · `ALREADY_SKIPPED` · `ALREADY_ORDERED` · `ALREADY_CANCELLED` | Adjustment slot rules |
+| `409 OVERRIDE_REASON_REQUIRED` · `OVERRIDE_NOT_NEEDED` | Cutoff passed without a reason (`details.cutoffAt`); a reason before the cutoff |
+| `409 NO_SERVICE_TIME` · `ITEM_KIND_MISMATCH` · `ITEM_NOT_APPLICABLE` · `REDUCTION_NOT_OFFERED` · `ITEM_ARCHIVED` | Meal or item rules |
+| `409 GUEST_MEAL_TOO_EARLY` · `MEAL_NOT_SERVED` · `GUEST_MEAL_NOT_CANCELLABLE` | Guest meals: before the service ended (`details.servedUntil`); a meal not served; any cancellation |
+| `409 NO_OPEN_CYCLE` | A manual posting with no open cycle containing or after its date |
+| `409 NOT_UNCOVERED` · `COLLECTION_VOIDED` · `ALREADY_DISMISSED` | Dismissal: covered collection; voided collection; already dismissed with another reason |
+| `503 BILLING_BUSY` | A lock was held too long (close waits up to 10 s, other writes 3 s); retry |
+
+**Audit:** `billing_cycle.opened`, `billing_cycle.closed`, `meal_adjustment.recorded`, `meal_adjustment.recorded_late`,
+`meal_adjustment.cancelled`, `meal_adjustment.cancelled_late` (with `chargeRetained`), `billing.late_correction_posted`,
+`billing.uncovered_collection_dismissed`, `billing.outbox_retry_requested`. Ids, kinds,
+quantities, timeliness, cutoffs and amounts only.

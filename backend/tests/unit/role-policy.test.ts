@@ -34,12 +34,19 @@ describe("role model", () => {
       PERMISSIONS.MENUS_MANAGE,
       PERMISSIONS.MEALS_VIEW,
       PERMISSIONS.MEALS_VOID,
+      PERMISSIONS.BILLING_VIEW,
+      PERMISSIONS.BILLING_MANAGE,
+      PERMISSIONS.PAYMENTS_RECORD,
     ]);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT]);
     // The kitchen records collections and sees counts, never who collected, and can never void.
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VIEW);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VOID);
     expect(ROLE_PERMISSIONS.MESSWALA).not.toContain(PERMISSIONS.MEALS_COLLECT);
+    // Billing (M4) is messwala-only: the kitchen and students never see or change money.
+    for (const role of ["KITCHEN_STAFF", "STUDENT"] as const) {
+      expect(ROLE_PERMISSIONS[role].filter((p) => p.startsWith("billing:") || p.startsWith("payments:"))).toEqual([]);
+    }
     for (const role of ["KITCHEN_STAFF", "STUDENT"] as const) {
       expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_VIEW);
       expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_MANAGE);
@@ -60,9 +67,24 @@ describe("role model", () => {
   it("menu permissions never grant correction, collection, QR or shortage powers (those are Step 7's own keys)", () => {
     const menuKeys = Object.values(PERMISSIONS).filter((p) => p.startsWith("menus:")).join(" ");
     expect(menuKeys).not.toMatch(/correct|collect|qr|shortage/i);
-    // The complete set: nothing beyond the approved keys (Step 7 · M2 adds the three meals:* keys).
+    // The complete set: nothing beyond the approved keys (Step 7 · M2 adds the three meals:* keys; Payments M4a
+    // adds billing:view and billing:manage; M4b adds payments:record).
     expect(Object.values(PERMISSIONS).sort()).toEqual(
-      ["mess:view", "members:view", "members:manage", "students:view", "students:manage", "menus:view", "menus:manage", "meals:collect", "meals:view", "meals:void"].sort(),
+      [
+        "mess:view",
+        "members:view",
+        "members:manage",
+        "students:view",
+        "students:manage",
+        "menus:view",
+        "menus:manage",
+        "meals:collect",
+        "meals:view",
+        "meals:void",
+        "billing:view",
+        "billing:manage",
+        "payments:record",
+      ].sort(),
     );
   });
 

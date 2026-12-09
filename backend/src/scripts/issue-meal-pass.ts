@@ -1,5 +1,5 @@
 /**
- * DEVELOPMENT ONLY: issue a meal pass by hand, to try the kitchen scan before WhatsApp delivery exists (M5).
+ * DEVELOPMENT ONLY: issue a meal pass by hand, to try the kitchen scan before WhatsApp delivery exists (milestone W2).
  * Refused when NODE_ENV is "production". Applies every issuing rule (eligibility, published, not closed,
  * window not over) and revokes the student's previous pass for that meal, exactly like the real flow.
  *

@@ -354,6 +354,7 @@ meals) refer to the membership id.
 |---|---|
 | Who | A `MESSWALA` of that mess; never on themselves |
 | Deactivate | Sets `deactivatedAt`; access ends on the next request; other messes unaffected; audited (`member.deactivated`) |
+| Students with a meal plan (M4a) | Deactivating a student, or marking a wrong number, is refused (`409 STUDENT_HAS_SUBSCRIPTION`) while a subscription still covers a later day. The messwala ends it first; it is never ended silently. The check runs under the mess row lock and then the student's billing lock (L0 → L3) |
 | While inactive | Treated as a non-member everywhere; hidden from the member list unless `includeInactive=true`; cannot be changed (`409 MEMBER_INACTIVE`) |
 | Adding the same person again | Refused (`409 MEMBER_INACTIVE`) — never silently revived or overwritten |
 | Reactivate | Explicit; **the role must be stated**; same membership id; student ↔ staff conversion refused; never for a [wrong number](#wrong-phone-numbers) |
@@ -369,6 +370,29 @@ meals) refer to the membership id.
 collection counts), and never `meals:view` or `meals:void`. **Each operational feature (cooking, meals,
 inventory, wastage, …) must define and get agreement on its kitchen-staff permissions before it
 is implemented.** Nothing is granted by default.
+
+### Billing permissions (M4a–M4c)
+
+`billing:view`, `billing:manage` and `payments:record` (M4b: payments, refunds, reversals) belong to `MESSWALA` only. Kitchen staff and students have no billing
+permission, and kitchen staff permissions are unchanged. The billing module (`backend/src/modules/billing/`)
+is organised as follows:
+
+- `catalogue.service.ts`: policies, plans and items.
+- `subscription.service.ts`: subscriptions.
+- `ledger.service.ts` (M4b): accounts, payments, refunds, adjustments and reversals; `idempotency.ts`: Idempotency-Key handling, request hashes, UUIDv7 ids.
+- `eligibility.ts`: the meal-pass billing rule.
+- `money.ts` and `plan-pricing.ts`: integer-paise arithmetic and FLAT pricing.
+- `billing-tx.ts`: transactions, the account lock and error mapping.
+- M4c: `periods.ts` (the billing-period lock L1, `lockMealSlot`, posting cycles), `settlement.ts`, `fees.ts`,
+  `cycle.service.ts` (open/close, statements, summary, reconciliation), `adjustment.service.ts` (meal adjustments),
+  `outbox.ts` (late-event worker; a 60 s sweep runs in `server.ts`), `test-hooks.ts` (test-only pause points,
+  refused in production).
+
+Lock order across billing and meals: L0 mess row → L1 billing period (M4c) → L2 meal slot (M2) → L3 billing
+account → L4 rows. Since M4c every meal lock (L2) is taken through `lockMealSlot`, after L1 of the meal's month
+(invariant I1, asserted by database triggers), so closing a month takes L1 exclusive and never L2. Every billing transaction takes the mess row `FOR KEY SHARE` (L0) first. Without it, the implicit
+foreign-key lock on `messes`, taken after L3, could deadlock with a membership change that holds the mess row
+`FOR UPDATE` and then takes L3. See [features/03-payments-billing.md](features/03-payments-billing.md).
 
 ### Invariants
 
@@ -387,6 +411,17 @@ is implemented.** Nothing is granted by default.
 Limits: the trigger protects removal/change, not creating a mess with no messwala (the service
 creates both in one transaction); a database owner can disable triggers or truncate; refused
 requests are not audited.
+
+### Milestone roadmap
+
+| Milestones | Scope | Status |
+|---|---|---|
+| Step 7 · M1–M3 | Kitchen access and published menus · meal passes and collection (backend) · collection screens | Done |
+| Payments · M4a | Billing policies, plans, items, subscriptions, meal-pass eligibility | Implemented, reviewed |
+| Payments · M4b | Ledger, payments, refunds, reversals, manual adjustments | Implemented, awaiting review |
+| Payments · M4c | Meal adjustments, settlement, cycles, the billing outbox, statements | Implemented, awaiting review |
+| Payments · M4d | Messwala billing screens | Implemented, awaiting review |
+| WhatsApp · W1–W5 | The former Step 7 M4–M8, with the same scope and order. W1 is the opt-out flow and W2 is WhatsApp delivery and pass requests | Not started |
 
 ### Future platform operations (roadmap)
 
@@ -524,6 +559,30 @@ tablet at the counter:
 decision D8 (iOS support with a small decoder library) is still to be chosen. Hand-held scanners and typed codes
 work now. **Passes are not yet delivered to students:** WhatsApp delivery is a later milestone; in development a
 pass is issued with `npm run meal:pass -w @aaharvatika/backend`.
+
+### Billing screens (Payments · M4d)
+
+Under `/m/:messId/billing` (navigation group "Billing", shown with `billing:view`; MESSWALA only):
+
+| Screen | Route | What it does |
+|---|---|---|
+| Billing overview | `billing` | Posted totals (outstanding, credit, payments this month) kept apart from **pending settlement** (the server's close dry run: not yet posted), the current cycle, students with dues, recent transactions |
+| Student accounts | `billing/accounts`, `billing/accounts/:memberId` | Balances (search, due/credit/settled filter); one student's ledger, payments, refunds, subscription and meal adjustments; record payment (duplicate warning, never blocking), refund, reverse, ledger adjustment; assign / change / end plan, standing portion change |
+| Meal adjustments | `billing/adjustments` | Month list; record skip, extra item, item reduction, extra meal, guest meal; cancel. The server decides the cutoff: on `OVERRIDE_REASON_REQUIRED` the form asks for an override reason |
+| Billing cycles | `billing/cycles`, `billing/cycles/:cycleId`, `billing/statements/:statementId` | Open a month (server preview + hash, then confirm); close with blockers and pending settlement shown, explicit confirmation; reconciliation (uncovered collections with dismissal, late events with retry); frozen statements |
+| Subscriptions | `billing/subscriptions` | Current or all subscriptions by student, with dates and portion changes |
+| Plans & items, policy | `billing/plans`, `billing/plans/:planId`, `billing/items`, `billing/policy` | Create plans and new price versions (meals, rates, weekdays), the server's monthly fee breakdown, archive/restore; items; billing policy (setup screens also work while the mess is PENDING) |
+
+Rules the frontend follows:
+- **Amounts:** every amount comes from the server in integer paise. The frontend only formats it, or parses typed rupees
+  as text (no floating point). It never calculates a fee, credit, balance or cutoff.
+- **Ledger writes** (payment, refund, adjustment, reversal) send an `Idempotency-Key`. The key stays the same while the
+  request is unchanged, so a retry after a lost response is replayed by the server and never posted twice. Buttons
+  are disabled while a request runs.
+- **Queries:** every billing query key starts with `["mess", messId, …]`, so leaving a mess drops it. Every billing
+  write refreshes all billing data of the mess.
+- **Code:** `frontend/src/features/billing/` (API client, query hooks, money formatting, error messages, dialogs) and
+  `frontend/src/pages/messwala/billing/`.
 
 ### Frontend tests
 

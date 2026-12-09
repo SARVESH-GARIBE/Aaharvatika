@@ -32,13 +32,51 @@ export type AuditAction =
   | "meal_pass.issued"
   | "meal_pass.purged"
   | "meal.collected"
-  | "meal_collection.voided";
+  | "meal_collection.voided"
+  | "billing_policy.set"
+  | "billing_plan.created"
+  | "billing_plan.versioned"
+  | "billing_plan.archived"
+  | "billing_plan.restored"
+  | "billing_item.created"
+  | "billing_item.versioned"
+  | "billing_item.archived"
+  | "billing_item.restored"
+  | "subscription.started"
+  | "subscription.ended"
+  | "subscription.plan_changed"
+  | "subscription.item_changed"
+  | "payment.recorded"
+  | "payment.flagged_possible_duplicate"
+  | "refund.recorded"
+  | "ledger.adjusted"
+  | "ledger.reversed"
+  | "billing_cycle.opened"
+  | "billing_cycle.closed"
+  | "meal_adjustment.recorded"
+  | "meal_adjustment.recorded_late"
+  | "meal_adjustment.cancelled"
+  | "meal_adjustment.cancelled_late"
+  | "billing.late_correction_posted"
+  | "billing.uncovered_collection_dismissed"
+  | "billing.outbox_retry_requested";
 
 export interface AuditEntry {
   action: AuditAction;
   actorUserId?: string | null;
   messId?: string | null;
-  targetType?: "user" | "mess" | "member" | "meal_type" | "menu_template" | "menu_day" | "menu_publication" | "meal_pass" | "meal_collection";
+  targetType?: "user" | "mess" | "member" | "meal_type" | "menu_template" | "menu_day" | "menu_publication" | "meal_pass"
+    | "meal_collection"
+    | "billing_policy"
+    | "billing_plan"
+    | "billing_item"
+    | "subscription"
+    | "payment"
+    | "refund"
+    | "ledger_entry"
+    | "billing_cycle"
+    | "meal_adjustment"
+    | "billing_outbox";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

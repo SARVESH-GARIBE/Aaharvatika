@@ -36,6 +36,12 @@ export const PERMISSIONS = {
   MEALS_VIEW: "meals:view",
   /** MESSWALA: void a collection, with a mandatory reason (audited; the collection itself is kept). */
   MEALS_VOID: "meals:void",
+  /** MESSWALA: see billing policies, plans, items and subscriptions (later also accounts and statements). */
+  BILLING_VIEW: "billing:view",
+  /** MESSWALA: change billing policies, plans, items and subscriptions, and post ledger adjustments (audited). */
+  BILLING_MANAGE: "billing:manage",
+  /** MESSWALA: record payments and refunds, and reverse payment, refund and adjustment entries (audited). */
+  PAYMENTS_RECORD: "payments:record",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -54,6 +60,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.MENUS_MANAGE,
     PERMISSIONS.MEALS_VIEW,
     PERMISSIONS.MEALS_VOID,
+    PERMISSIONS.BILLING_VIEW,
+    PERMISSIONS.BILLING_MANAGE,
+    PERMISSIONS.PAYMENTS_RECORD,
   ],
   KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT],
   STUDENT: [],

@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { BellIcon, CalendarIcon, ClipboardCheckIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, UsersIcon } from "../../components/ui/icons";
+import { BellIcon, CalendarIcon, ClipboardCheckIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, ReceiptIcon, UsersIcon, WalletIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 import { can } from "../../features/auth/permissions";
@@ -131,6 +131,38 @@ export function MesswalaLayout() {
                 <GuardedNavLink to={`${base}/collections`} className={({ isActive }) => navItem(isActive)}>
                   <ClipboardCheckIcon className="size-5 shrink-0" />
                   Meal collections
+                </GuardedNavLink>
+              </NavGroup>
+            ) : null}
+            {can(membership.role, PERMISSIONS.BILLING_VIEW) ? (
+              <NavGroup label="Billing">
+                <GuardedNavLink to={`${base}/billing`} end className={({ isActive }) => navItem(isActive)}>
+                  <WalletIcon className="size-5 shrink-0" />
+                  Billing overview
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/billing/accounts`} className={({ isActive }) => navItem(isActive)}>
+                  <UsersIcon className="size-5 shrink-0" />
+                  Student accounts
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/billing/adjustments`} className={({ isActive }) => navItem(isActive)}>
+                  <ClipboardCheckIcon className="size-5 shrink-0" />
+                  Meal adjustments
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/billing/cycles`} className={({ isActive }) => navItem(isActive || pathname.startsWith(`${base}/billing/statements`))}>
+                  <ReceiptIcon className="size-5 shrink-0" />
+                  Billing cycles
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/billing/subscriptions`} className={({ isActive }) => navItem(isActive)}>
+                  <CalendarIcon className="size-5 shrink-0" />
+                  Subscriptions
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/billing/plans`} className={({ isActive }) => navItem(isActive || pathname.startsWith(`${base}/billing/items`))}>
+                  <GridIcon className="size-5 shrink-0" />
+                  Plans &amp; items
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/billing/policy`} className={({ isActive }) => navItem(isActive)}>
+                  <ReceiptIcon className="size-5 shrink-0" />
+                  Billing policy
                 </GuardedNavLink>
               </NavGroup>
             ) : null}

@@ -120,3 +120,15 @@ export const ClipboardCheckIcon = (p: IconProps) => (
     <path d="M9 4.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v.5M9 13l2 2 4-4.5" />
   </Icon>
 );
+export const WalletIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="6" width="17" height="13" rx="3" />
+    <path d="M3.5 9.5h17M16 14h1.5M6 6l9-2.5 1 2.5" />
+  </Icon>
+);
+export const ReceiptIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 3.5h12v17l-2.5-1.5-2 1.5-1.5-1.5-1.5 1.5-2-1.5L6 20.5z" />
+    <path d="M9 8h6M9 11.5h6M9 15h3.5" />
+  </Icon>
+);

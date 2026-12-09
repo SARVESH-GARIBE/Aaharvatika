@@ -19,7 +19,8 @@
     "db:seed": "prisma db seed",
     "mess:status": "npm run shared:build && npm run db:generate && tsx src/scripts/set-mess-status.ts",
     "meal:pass": "npm run shared:build && npm run db:generate && tsx src/scripts/issue-meal-pass.ts",
-    "meal:retention": "npm run shared:build && npm run db:generate && tsx src/scripts/purge-meal-passes.ts"
+    "meal:retention": "npm run shared:build && npm run db:generate && tsx src/scripts/purge-meal-passes.ts",
+    "billing:outbox": "npm run shared:build && npm run db:generate && tsx src/scripts/billing-outbox.ts"
   },
   "dependencies": {
     "@aaharvatika/shared": "^0.1.0",

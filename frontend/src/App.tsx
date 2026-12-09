@@ -15,6 +15,11 @@ import { StudentsPage } from "./pages/messwala/StudentsPage";
 import { TemplateEditorPage } from "./pages/messwala/TemplateEditorPage";
 import { TemplatesPage } from "./pages/messwala/TemplatesPage";
 import { WithdrawPage } from "./pages/messwala/WithdrawPage";
+import { AccountPage, AccountsPage } from "./pages/messwala/billing/AccountsPages";
+import { BillingOverviewPage } from "./pages/messwala/billing/BillingOverviewPage";
+import { ItemsPage, PlanDetailPage, PlansPage, PolicyPage } from "./pages/messwala/billing/CatalogPages";
+import { CycleDetailPage, CyclesPage, StatementPage } from "./pages/messwala/billing/CyclesPages";
+import { MealAdjustmentsPage, SubscriptionsPage } from "./pages/messwala/billing/OperationsPages";
 import { HomeRedirect } from "./routes/HomeRedirect";
 import { NotFound } from "./routes/NotFound";
 import { RequireAuth } from "./routes/RequireAuth";
@@ -51,6 +56,18 @@ export function AppRoutes() {
             <Route path="menus/templates/:templateId" element={<TemplateEditorPage />} />
             <Route path="collections" element={<MealCollectionsPage />} />
             <Route path="collections/:collectionId" element={<MealCollectionDetailPage />} />
+            <Route path="billing" element={<BillingOverviewPage />} />
+            <Route path="billing/accounts" element={<AccountsPage />} />
+            <Route path="billing/accounts/:memberId" element={<AccountPage />} />
+            <Route path="billing/subscriptions" element={<SubscriptionsPage />} />
+            <Route path="billing/adjustments" element={<MealAdjustmentsPage />} />
+            <Route path="billing/cycles" element={<CyclesPage />} />
+            <Route path="billing/cycles/:cycleId" element={<CycleDetailPage />} />
+            <Route path="billing/statements/:statementId" element={<StatementPage />} />
+            <Route path="billing/plans" element={<PlansPage />} />
+            <Route path="billing/plans/:planId" element={<PlanDetailPage />} />
+            <Route path="billing/items" element={<ItemsPage />} />
+            <Route path="billing/policy" element={<PolicyPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Route>

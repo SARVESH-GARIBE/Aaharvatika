@@ -26,6 +26,8 @@ export interface RequestOptions {
   /** Undefined values are left out. */
   query?: Record<string, string | number | boolean | undefined>;
   signal?: AbortSignal;
+  /** Extra request headers (e.g. an Idempotency-Key for billing writes). */
+  headers?: Record<string, string>;
 }
 
 function buildUrl(path: string, query: RequestOptions["query"]): string {
@@ -42,13 +44,13 @@ interface ErrorBody {
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, query, signal } = options;
+  const { method = "GET", body, query, signal, headers } = options;
   let response: Response;
   try {
     response = await fetch(buildUrl(path, query), {
       method,
       credentials: "same-origin",
-      headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(headers ?? {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       ...(signal ? { signal } : {}),
     });

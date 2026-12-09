@@ -12,6 +12,13 @@ import { createAuthService } from "./modules/auth/auth.service.js";
 import type { ScryptParams } from "./modules/auth/password.js";
 import type { AuthRateLimits } from "./modules/auth/rate-limits.js";
 import { sessionCookieName } from "./modules/auth/session-token.js";
+import { billingRouter } from "./modules/billing/billing.routes.js";
+import { createCatalogueService } from "./modules/billing/catalogue.service.js";
+import { createAdjustmentService } from "./modules/billing/adjustment.service.js";
+import { createCycleService } from "./modules/billing/cycle.service.js";
+import { createLedgerService } from "./modules/billing/ledger.service.js";
+import { createOutboxWorker } from "./modules/billing/outbox.js";
+import { createSubscriptionService } from "./modules/billing/subscription.service.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import type { DatabaseHealthCheck } from "./modules/health/health.service.js";
 import { kitchenRouter } from "./modules/kitchen/kitchen.routes.js";
@@ -78,6 +85,12 @@ export function createApp(deps: AppDependencies): Express {
   const publicationService = createPublicationService(prisma);
   const publishedMenuService = createPublishedMenuService(prisma);
   const mealsService = createMealsService(prisma);
+  const catalogueService = createCatalogueService(prisma);
+  const subscriptionService = createSubscriptionService(prisma);
+  const ledgerService = createLedgerService(prisma);
+  const cycleService = createCycleService(prisma);
+  const adjustmentService = createAdjustmentService(prisma);
+  const outboxWorker = createOutboxWorker(prisma);
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -96,6 +109,7 @@ export function createApp(deps: AppDependencies): Express {
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
   app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, config.scanRateLimits));
   app.use("/api/v1/messes", mealsRouter(prisma, mealsService));
+  app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
   app.use(
     "/api/v1/messes",
     menuRouter(prisma, {

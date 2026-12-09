@@ -12,6 +12,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
+import { assertNoOpenSubscription } from "../billing/subscription.service.js";
 import { DEFAULT_MEAL_TYPES } from "../menus/default-meal-types.js";
 import { canAssignRole, canManageRole } from "./role-policy.js";
 
@@ -333,6 +334,8 @@ export function createMessService(prisma: PrismaClient) {
         if (member.deactivatedAt !== null) {
           throw AppError.conflict("MEMBER_ALREADY_INACTIVE", "This membership is already deactivated");
         }
+        // Never leaves a subscription running for someone without access (L0 held above, then L3).
+        if (member.role === "STUDENT") await assertNoOpenSubscription(tx, tenant.messId, member.id);
 
         const updated = await tx.messMember.update({
           where: { id: member.id },
@@ -423,6 +426,8 @@ export function createMessService(prisma: PrismaClient) {
           throw AppError.conflict("NOT_A_STUDENT", "Only a student membership is identified by a phone number");
         }
         if (member.wrongNumberAt !== null) throw MEMBER_WRONG_NUMBER();
+        // Marking a wrong number also ends access: same rule as deactivation.
+        await assertNoOpenSubscription(tx, tenant.messId, member.id);
 
         const now = new Date();
         const updated = await tx.messMember.update({

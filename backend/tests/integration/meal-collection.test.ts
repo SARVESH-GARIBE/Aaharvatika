@@ -347,8 +347,12 @@ describe("integrity enforced by the database", () => {
   it("a void needs a real reason (database CHECK, as well as the API)", async () => {
     const pass = await issue();
     const result = await at(IN()).collect(kitchenTenant(), pass.token, actor(kitchen));
+    // Holding the billing-period lock (L1) of the meal's month, as every void must since M4c.
     await expect(
-      prisma.$executeRaw`INSERT INTO meal_collection_voids (id, mess_id, collection_id, reason, voided_by) VALUES (${randomUUID()}::uuid, ${messA}::uuid, ${result.collection.id}::uuid, '  ', ${boss.id}::uuid)`,
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(billing_period_lock_key(${messA}::uuid, ${D}::date))`;
+        await tx.$executeRaw`INSERT INTO meal_collection_voids (id, mess_id, collection_id, reason, voided_by) VALUES (${randomUUID()}::uuid, ${messA}::uuid, ${result.collection.id}::uuid, '  ', ${boss.id}::uuid)`;
+      }),
     ).rejects.toThrow(/meal_collection_voids_reason/);
   });
 });

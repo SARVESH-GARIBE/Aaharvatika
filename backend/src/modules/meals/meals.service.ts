@@ -13,6 +13,9 @@ import { noClosures, type ClosureLookup } from "../menus/closures.js";
 import { dayMealKey } from "../menus/domain/days.js";
 import type { ServiceWindow } from "../menus/domain/types.js";
 import { fromDbDate, toDbDate, versionsOf, windowsOf } from "../menus/menu-read.js";
+import { billingAllowsPass } from "../billing/eligibility.js";
+import { lockMealSlot } from "../billing/periods.js";
+import { assertTestHooksAllowed, type PauseHook } from "../billing/test-hooks.js";
 import { assertClockSeamAllowed, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import type { Actor } from "../mess/mess.service.js";
 import { closureCovers, hashPassToken, isWellFormedToken, newPassToken, positionInWindow, scanWindow } from "./domain.js";
@@ -20,6 +23,8 @@ import { closureCovers, hashPassToken, isWellFormedToken, newPassToken, position
 export interface MealsServiceOptions extends MenuTxOptions {
   /** Where closed days come from (the Holidays feature); defaults to "every day is open". */
   closures?: ClosureLookup;
+  /** TEST SEAM ONLY (refused in production): pauses a transaction at named points (afterL1, afterL2, beforeCommit). */
+  pause?: PauseHook;
 }
 
 type Tx = Prisma.TransactionClient;
@@ -41,6 +46,8 @@ const MEAL_NOT_AVAILABLE = (reason: "NOT_PUBLISHED" | "CLOSED" | "NO_SERVICE_TIM
 /** Why a pass cannot be issued (returned to the caller, e.g. the WhatsApp flow, never shown to the kitchen). */
 export type PassRefusal =
   | "NOT_ELIGIBLE"
+  /** Billing is enabled for that date and no subscription (or extra-meal order) covers the meal (M4a, R1). */
+  | "NOT_SUBSCRIBED"
   | "MESS_NOT_ACTIVE"
   | "MEAL_TYPE_NOT_FOUND"
   | "NOT_PUBLISHED"
@@ -70,15 +77,6 @@ export interface IssuedPass {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────────────────────────────
-
-/**
- * Serializes everything that decides "has this student collected this meal" (issue, collect, void) for
- * one mess, date and meal, inside the current transaction. The database rules (unique keys, the attempt
- * trigger) are the backstop.
- */
-async function lockMeal(tx: Tx, messId: string, date: string, mealTypeId: string): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`meal:${messId}:${date}:${mealTypeId}`}, 0))`;
-}
 
 /** A student who may receive passes and collect meals (decision D3). */
 const isEligibleStudent = (m: { role: string; deactivatedAt: Date | null; wrongNumberAt: Date | null; whatsappConfirmedAt: Date | null; whatsappOptedOutAt: Date | null }) =>
@@ -161,13 +159,14 @@ function isActiveCollectionViolation(err: unknown): boolean {
 /**
  * Meal passes and meal collection (Step 7 · M2), one mess at a time.
  *
- * Issuing, collecting and voiding run in one transaction each, serialized per (mess, date, meal) by an
- * advisory lock, with the database clock read AFTER the lock (or, in tests only, the fixed clock seam).
+ * Issuing, collecting and voiding run in one transaction each, serialized per (mess, date, meal) by the meal
+ * lock (L2) — always taken through lockMealSlot, after the billing-period lock (L1) of the meal's month (M4c, I1) — with the database clock read AFTER the lock (or, in tests only, the fixed clock seam).
  * Every write is audited in the same transaction. Collections and voids are append-only; one ACTIVE
  * collection per student, date and meal is enforced by the database itself.
  */
 export function createMealsService(prisma: PrismaClient, options: MealsServiceOptions = {}) {
   assertClockSeamAllowed(options);
+  assertTestHooksAllowed(options);
   const closures = options.closures ?? noClosures;
 
   async function clockFor(tx: Tx, messId: string) {
@@ -178,14 +177,15 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
   return {
     /**
      * Issues a pass for one student and meal, revoking any earlier live pass for the same meal (D7).
-     * Internal: called by the WhatsApp flow (M5), the development script and tests; no HTTP route.
-     * Refuses (PassRefusedError) unless the student is eligible (D3), the meal is published, not closed,
+     * Internal: called by the WhatsApp flow (milestone W2), the development script and tests; no HTTP route.
+     * Refuses (PassRefusedError) unless the student is eligible (D3) — and, where billing is enabled for that
+     * date, subscribed to a plan that schedules this meal (M4a) — the meal is published, not closed,
      * has a service time, its collection window is OPEN now, and the student has not collected it.
      */
     async issuePass(input: { messId: string; memberId: string; date: string; mealTypeId: string; channel: "WHATSAPP" | "DEV" }): Promise<IssuedPass> {
       return prisma.$transaction(
         async (tx) => {
-          await lockMeal(tx, input.messId, input.date, input.mealTypeId);
+          await lockMealSlot(tx, input.messId, input.date, input.mealTypeId, options.pause);
           const clock = await clockFor(tx, input.messId);
           if (clock.status !== "ACTIVE") throw new PassRefusedError("MESS_NOT_ACTIVE");
           const member = await tx.messMember.findFirst({
@@ -193,6 +193,8 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
             select: { role: true, deactivatedAt: true, wrongNumberAt: true, whatsappConfirmedAt: true, whatsappOptedOutAt: true },
           });
           if (!member || !isEligibleStudent(member)) throw new PassRefusedError("NOT_ELIGIBLE");
+          // Under the meal lock, so it is decided together with everything else about this meal. Never reads dues.
+          if (!(await billingAllowsPass(tx, input))) throw new PassRefusedError("NOT_SUBSCRIBED");
           const type = await tx.mealType.findFirst({ where: { messId: input.messId, id: input.mealTypeId }, select: { id: true } });
           if (!type) throw new PassRefusedError("MEAL_TYPE_NOT_FOUND");
 
@@ -258,7 +260,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
             const found = await tx.mealPass.findFirst({ where: { tokenHash, messId: tenant.messId }, select: { id: true, date: true, mealTypeId: true } });
             if (!found) throw PASS_INVALID();
             const date = fromDbDate(found.date);
-            await lockMeal(tx, tenant.messId, date, found.mealTypeId);
+            await lockMealSlot(tx, tenant.messId, date, found.mealTypeId, options.pause);
 
             const pass = await tx.mealPass.findUniqueOrThrow({
               where: { id: found.id },
@@ -321,6 +323,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
               },
               ipAddress: actor.ipAddress,
             });
+            if (options.pause) await options.pause("beforeCommit");
             return {
               status: "COLLECTED",
               collection: {
@@ -402,7 +405,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
         async (tx) => {
           const found = await tx.mealCollection.findFirst({ where: { messId: tenant.messId, id: collectionId }, select: { date: true, mealTypeId: true } });
           if (!found) throw AppError.notFound("Collection not found");
-          await lockMeal(tx, tenant.messId, fromDbDate(found.date), found.mealTypeId);
+          await lockMealSlot(tx, tenant.messId, fromDbDate(found.date), found.mealTypeId, options.pause);
           const row = await tx.mealCollection.findUniqueOrThrow({ where: { id: collectionId }, select: { ...collectionSelect } });
           if (row.void) throw AppError.conflict("ALREADY_VOIDED", "This collection has already been voided");
 
@@ -417,6 +420,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
             metadata: { memberId: row.memberId, date: fromDbDate(row.date), mealTypeId: row.mealTypeId, attempt: row.attempt },
             ipAddress: actor.ipAddress,
           });
+          if (options.pause) await options.pause("beforeCommit");
           return collectionView(await tx.mealCollection.findUniqueOrThrow({ where: { id: collectionId }, select: collectionSelect }));
         },
         { timeout: TRANSACTION_TIMEOUT_MS },

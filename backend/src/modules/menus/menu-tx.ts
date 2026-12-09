@@ -72,7 +72,7 @@ export function isLockTimeout(err: unknown): boolean {
 }
 
 /** The text a database error carries, wherever the driver put it (for mapping trigger and index errors). */
-function errorText(err: unknown): string {
+export function errorText(err: unknown): string {
   const e = err as { message?: unknown; meta?: { message?: unknown }; cause?: unknown } | null;
   if (!e || typeof e !== "object") return "";
   const own = [e.message, e.meta?.message].filter((v): v is string => typeof v === "string").join(" ");

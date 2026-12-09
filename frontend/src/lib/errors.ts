@@ -16,6 +16,7 @@ const KNOWN: Record<string, string> = {
   MESS_SUSPENDED: "This mess has been suspended.",
   NOT_FOUND: "That could not be found.",
   MEMBER_ALREADY_INACTIVE: "This student is already deactivated.",
+  STUDENT_HAS_SUBSCRIPTION: "This student still has a meal plan. End the subscription first, then try again.",
   MEMBER_ALREADY_ACTIVE: "This student is already active.",
   MEMBER_WRONG_NUMBER: "This record was marked as a wrong number and can no longer be changed.",
   MEMBER_ALREADY_REPLACED: "The correct number has already been enrolled for this student.",

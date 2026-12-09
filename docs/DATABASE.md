@@ -3,7 +3,7 @@
 This document will describe the PostgreSQL data model managed through Prisma: entities,
 relationships, keys, constraints, indexes, tenant-scoped data, and the migration process.
 
-_Status: in progress. Phase 2 tables: `users`, `sessions`, `messes`, `mess_members`, `audit_logs`. Step 7: `meal_passes`, `meal_collections`, `meal_collection_voids`._
+_Status: in progress. Phase 2 tables: `users`, `sessions`, `messes`, `mess_members`, `audit_logs`. Step 7: `meal_passes`, `meal_collections`, `meal_collection_voids`. Payments & Billing M4a: `billing_policies`, `billing_plans`, `billing_plan_versions`, `billing_plan_version_meals`, `billing_items`, `billing_item_versions`, `billing_item_version_meal_types`, `subscriptions`, `subscription_item_changes`. M4b: `payments`, `refunds`, `ledger_entries`. M4c: `billing_cycles`, `meal_adjustments`, `meal_adjustment_cancellations`, `billing_outbox`, `billing_statements`, `billing_uncovered_dismissals`._
 
 ## Tables (Phase 2)
 
@@ -56,6 +56,118 @@ issued only once that window has opened; the meal is then already locked, and th
 `npm run meal:retention -w @aaharvatika/backend`, meant to run once a day) deletes, in batches of 500 with
 `FOR UPDATE SKIP LOCKED`, exactly the passes the trigger allows, and writes one `meal_pass.purged` audit entry
 per mess and batch with the count. Collections, voids and audit entries are kept for ever.
+
+## Payments & Billing (M4a)
+
+Migration `20261207120000_billing_plans_subscriptions` (additive; one transaction). Design:
+[features/03-payments-billing.md](features/03-payments-billing.md). Money is `BIGINT` **paise** (1 … 10^12),
+percentages `INT` basis points (0 … 10000), weekday sets a 7-bit mask (bit 0 = Monday, 1 … 127). Every foreign
+key to a tenant row is composite (`mess_id`, `id`).
+
+| Table | Purpose | Key constraints |
+|---|---|---|
+| `billing_policies` | Billing rules of a mess, effective-dated by month (append-only) | CHECK `effective_from` is the 1st of a month; bps 0–10000; `skip_cutoff_minutes` 0–1440; enums `uncovered_collection_policy` (`IGNORE`, `FLAG`), `billing_fee_timing` (`PREPAID`) |
+| `billing_plans` | A named plan | name trimmed, 1–80 characters; partial UNIQUE `billing_plans_active_name_unique` (`mess_id`, `lower(name)`) WHERE not archived; only `archived_at`/`updated_at` may change; never deleted |
+| `billing_plan_versions` | Immutable price of a plan (append-only) | UNIQUE (`plan_id`, `version`); `price_paise` 1 … 10^12; `pricing_mode` `FLAT`; `created_xact` |
+| `billing_plan_version_meals` | Per-meal rate and weekdays of a version (append-only) | UNIQUE (`plan_version_id`, `meal_type_id`); `rate_paise` 1 … 10^12; `weekdays` 1 … 127 |
+| `billing_items` | A named add-on (`PORTION` or `MEAL`) | as `billing_plans` (`billing_items_active_name_unique`) |
+| `billing_item_versions` | Immutable unit price (append-only) | UNIQUE (`item_id`, `version`); `unit_price_paise` 1 … 10^12; `reduction_credit_paise` null or 1 … 10^12 |
+| `billing_item_version_meal_types` | Meals an item version applies to (append-only) | PK (`item_version_id`, `meal_type_id`) |
+| `subscriptions` | A student on a pinned plan version for a date range | CHECK `ends_on >= starts_on − 1` (start − 1 = cancelled before the start); `ends_on`, `ended_by`, `ended_at` set together; `replaces_subscription_id` UNIQUE, never itself; never deleted |
+| `subscription_item_changes` | Standing portion change from a date (append-only) | `quantity_delta` −20 … 20 |
+
+**Database rules (triggers), independent of the application:**
+
+| Rule | Enforced by |
+|---|---|
+| Account lock **L3** = `pg_advisory_xact_lock(billing_account_lock_key(mess, member))` (`hashtextextended('billing-account:'…)`), the same key the service takes first; the triggers take it again (re-entrant) as a backstop | `billing_account_lock_key` |
+| A policy's `created_at` is the database clock; `effective_from` not before the 1st of the current month **in the mess time zone** (`POLICY_EFFECTIVE_DATE_INVALID`); the mess is share-locked; policies are never changed or deleted | `billing_policies_before_insert`, `billing_policies_a_share_mess`, `billing_policies_append_only` |
+| A mess's time zone cannot change once it has a billing policy (as for menus) | `messes_time_zone_guard` (replaced, extended) |
+| Plans and items: only archive/restore; no delete | `billing_plans_guard`, `billing_items_guard` (`billing_catalogue_guard`) |
+| A version is the next number (`PLAN_VERSION_SEQUENCE` / `ITEM_VERSION_SEQUENCE`) of a non-archived plan/item (`PLAN_ARCHIVED` / `ITEM_ARCHIVED`), with the plan/item row locked; a `MEAL` item has no reduction credit | `billing_plan_versions_before_insert`, `billing_item_versions_before_insert` |
+| A version's meal rows can be inserted only in the transaction that created it (`created_xact`; `PLAN_VERSION_IMMUTABLE` / `ITEM_VERSION_IMMUTABLE`) | `billing_plan_version_meals_before_insert`, `billing_item_version_meal_types_before_insert` |
+| At commit a version has at least one meal (`PLAN_VERSION_EMPTY` / `ITEM_VERSION_EMPTY`) and the rates fit the price in every possible month (`PLAN_RATES_EXCEED_PRICE`, via `billing_plan_max_meal_part`) | deferred `billing_plan_versions_complete`, `billing_item_versions_complete` |
+| Versions and their meal rows, policies and standing changes are never updated or deleted | `*_append_only` (`menu_history_block_modification`) |
+| A subscription: takes L3; an active `STUDENT` membership; the current version of an active plan; no overlap with the student's other subscriptions (`subscription_dates` ranges); a replacement must replace an ended subscription of the same student ending the day before | `subscriptions_before_insert` |
+| A subscription is only ended, once (`ended_at` = database clock); not before a counted (not voided) collection it covers (`SUBSCRIPTION_END_BEFORE_COLLECTION`); never deleted | `subscriptions_before_change` |
+| A standing change: takes L3; inside the subscription's dates; a current version of an active `PORTION` item applicable to the meal; the plan covers the meal; negative only with a reduction credit | `subscription_item_changes_before_insert` |
+
+Overlap is enforced by trigger + account lock rather than a `btree_gist` `EXCLUDE` constraint, so no extension
+is needed on Neon. Verification: applied to the scratch test database only (6 migrations), and
+`prisma migrate diff` reports no difference. **Not applied to Neon.**
+
+## Payments and ledger (M4b)
+
+Migration `20261207150000_payments_ledger` (additive; one transaction; enums `ledger_entry_type`, `payment_method`).
+**The ledger is the only source of balances:** a student's balance = Σ `ledger_entries.amount_paise` (positive =
+owes, negative = credit). All three tables are append-only; corrections are new entries.
+
+| Table | Purpose | Key constraints |
+|---|---|---|
+| `payments` | A manual payment received (`CASH`, `UPI`, `BANK_TRANSFER`, `OTHER`) | `amount_paise` 1 … 10^12; `reference` trimmed ≤ 100; UNIQUE (`mess_id`, `idempotency_key`) with `request_hash` (SHA-256 hex); `possible_duplicate_of` → a payment of the same mess (warning only, never itself) |
+| `refunds` | Money paid back, always against a payment | Same amount, reference and key rules; `reason` 3–300 characters; composite FK to the payment |
+| `ledger_entries` | One signed amount on one student account | `amount_paise` ≠ 0, \|amount\| ≤ 10^12, sign fixed per type (CHECK); UNIQUE (`mess_id`, `source_key`); UNIQUE (`mess_id`, `reverses_entry_id`) — reversed at most once; UNIQUE (`mess_id`, `payment_id`) and (`mess_id`, `refund_id`) — one posting each; type ↔ link CHECKs (`PAYMENT` ⇔ `payment_id`, `REFUND` ⇔ `refund_id`, `REVERSAL` ⇔ `reverses_entry_id`); `reason` exactly on `ADJUSTMENT`/`REVERSAL`; idempotency key only on those two |
+
+**Database rules (triggers):**
+
+| Rule | Enforced by |
+|---|---|
+| Every payment, refund and entry takes the student's account lock (L3, `billing_account_lock_key`; a no-op when the service already holds it) and the database clock | `payments_before_insert`, `refunds_before_insert`, `ledger_entries_before_insert` |
+| `posted_on` = the mess's business date (`mess_business_date`: database clock in the mess time zone), whatever the writer sent | `ledger_entries_before_insert` |
+| Payments only for a student membership that is not a wrong-number record; never received in the future; a possible-duplicate link only to the same student's payment | `payments_before_insert` |
+| A refund: the same student's payment, locked (L4); not reversed; paid on/after the payment, not in the future; amount ≤ min(payment − its unreversed refunds, the account's credit) (`REFUND_EXCEEDS_REFUNDABLE`) | `refunds_before_insert` |
+| A `PAYMENT`/`REFUND` entry mirrors its row exactly (same student; −payment / +refund); keys `payment:{id}`, `refund:{id}`, `adjustment:{id}`, `reversal:{entry}` (`LEDGER_SOURCE_KEY_INVALID`) | `ledger_entries_before_insert` |
+| A `REVERSAL`: the exact negative of a non-reversal entry of the same student; reversing a `PAYMENT` locks it and needs no active refund (`REFUNDS_EXIST`); reversing a `REFUND` locks it | `ledger_entries_before_insert` |
+| Derived types (`PLAN_FEE`, credits, charges, `FEE_PRORATION`) were refused until settlement existed (`LEDGER_TYPE_NOT_ENABLED`); M4c replaced the function (below) | `ledger_entries_before_insert` |
+| A payment or refund is posted in the same transaction (checked at commit: `PAYMENT_NOT_POSTED`, `REFUND_NOT_POSTED`) | deferred `payments_posted`, `refunds_posted` |
+| Nothing is updated or deleted | `*_append_only` (`menu_history_block_modification`) |
+| The time zone cannot change once the mess has a payment or ledger entry | `messes_time_zone_guard` (replaced, extended) |
+
+Helper functions used by triggers and reads: `ledger_entry_reversed`, `billing_account_balance`,
+`payment_refunded_paise`, `mess_business_date`. Not in M4b (by design): billing cycles and `posted_cycle_id` (M4c
+adds them and maps `posted_on` to a cycle), the period lock L1. Verification: applied to the scratch test
+database only (7 migrations); `prisma migrate diff` reports no difference. **Not applied to Neon.**
+
+## Billing engine (M4c)
+
+Migration `20261207180000_billing_engine`: one transaction. Four new enums (`billing_cycle_state`,
+`meal_adjustment_kind`, `adjustment_request_channel`, `adjustment_timeliness`) and six new tables. Two columns change
+on `ledger_entries`: `posted_cycle_id` is added **NOT NULL** (every entry belongs to a cycle; the migration refuses
+to run if ledger entries already exist) and `created_by` becomes nullable (settlement by the worker only). Existing data is not
+touched. Four functions are replaced: `ledger_entries_before_insert`, `billing_policies_before_insert`,
+`messes_time_zone_guard`, plus new additive triggers on `meal_collections`, `meal_collection_voids`,
+`subscriptions` and `subscription_item_changes`.
+
+| Table | Purpose | Key constraints |
+|---|---|---|
+| `billing_cycles` | One billing month (calendar month, mess time zone), with its pinned policy | UNIQUE (`mess_id`, `period_start`); `period_start` = the 1st, `period_end` = the last day (CHECK); `state` CLOSED ⇔ `closed_at` ⇔ `closed_by` |
+| `meal_adjustments` | SKIP, EXTRA_ITEM, ITEM_REDUCTION, EXTRA_MEAL, GUEST_MEAL for one student, date and meal | quantity 1–20 (SKIP and EXTRA_MEAL: 1); item version and copied `unit_price_paise` on every kind except SKIP; `service_window_id`, `cutoff_at`, `timeliness` (`AFTER_SERVICE` ⇔ GUEST_MEAL, `LATE_OVERRIDE` ⇔ `override_reason`); partial UNIQUE one active SKIP / EXTRA_MEAL per slot (`meal_adjustments_one_active`) |
+| `meal_adjustment_cancellations` | The cancellation of an adjustment | UNIQUE (`mess_id`, `adjustment_id`); timeliness ON_TIME or LATE_OVERRIDE (⇔ `override_reason`); reasons 3–300 |
+| `billing_outbox` | A collection or void that committed after its month closed | UNIQUE (`mess_id`, `event_key`) (`collection:{id}` / `void:{id}`); `source_month` = month of `service_date`; `processed_at` ⇔ `processed_cycle_id`; partial index on pending rows |
+| `billing_statements` | One student's frozen statement for one closed cycle | UNIQUE (`mess_id`, `cycle_id`, `member_id`); closing = opening + fees + meal credits + add-ons + payments + refunds + corrections (CHECK); sign CHECKs |
+| `billing_uncovered_dismissals` | A messwala's "reviewed, no charge" for an uncovered collection | UNIQUE (`mess_id`, `collection_id`); composite FKs to the collection and its cycle; `reason` 3–300; `dismissed_by`, `dismissed_at` (database clock); append-only; the collection must be in the cycle's month and not voided (`DISMISSAL_INVALID`) |
+| `ledger_entries` (changed) | `posted_cycle_id` NOT NULL → `billing_cycles` (composite FK) | meal entries carry `service_date` + `meal_type_id`, fees never (CHECK `ledger_entries_meal_link`); `created_by` null only for settlement entries (CHECK `ledger_entries_creator`) |
+
+**Database rules (triggers and functions):**
+
+| Rule | Enforced by |
+|---|---|
+| L1 key: `billing_period_lock_key(mess, month)`; `billing_holds_period_lock` / `billing_holds_lock` read `pg_locks` for this connection | functions |
+| I1: a collection, void, adjustment or cancellation needs L1 of its date's month (`BILLING_PERIOD_LOCK_MISSING`); fires after the existing triggers | `*_z_period_lock`, `meal_adjustment_cancellations_before_insert` |
+| A late event (month CLOSED) writes its outbox row in the same transaction, holding L1 of the oldest open month (`BILLING_TARGET_LOCK_MISSING`) | `meal_collections_billing_outbox`, `meal_collection_voids_billing_outbox` (`billing_outbox_enqueue`) |
+| Outbox rows: only retry state changes; processed once; never deleted | `billing_outbox_before_change` |
+| Opening: L1 exclusive held, consecutive months (`BILLING_CYCLE_NOT_CONSECUTIVE`), the policy in effect pinned (`BILLING_NOT_ENABLED`, `BILLING_POLICY_MISMATCH`); mess row `FOR SHARE` | `billing_cycles_before_insert`, `billing_cycles_a_share_mess` |
+| Closing is the only change: L1 exclusive, no earlier OPEN cycle (`PREVIOUS_CYCLE_OPEN`), the next cycle OPEN (`NEXT_CYCLE_NOT_OPEN`), no unprocessed outbox row (`BILLING_EVENTS_PENDING`); never deleted | `billing_cycles_before_change` |
+| Every ledger entry goes into an OPEN cycle whose L1 the poster holds (`CYCLE_CLOSED`, `BILLING_TARGET_LOCK_MISSING`); manual entries default to `billing_posting_cycle` (the open cycle containing the date, else the oldest open one after it; none → `NO_OPEN_CYCLE`); derived types need a cycle (`BILLING_CYCLE_REQUIRED`) and their deterministic key, tied to the same student's subscription, adjustment or standing change (`fee:`, `fee-end:`, `skip:`, `closure:`, `order:`, `standing:`, optional `#g{n}`) | `ledger_entries_before_insert` (replaced) |
+| Adjustments: a student; the meal's own window; the item's kind, applicability and copied price; never in a CLOSED month (`CYCLE_CLOSED`); ON_TIME only by `cutoff_at` (database clock); LATE_OVERRIDE only while the month is OPEN (`CYCLE_NOT_OPEN`); only the cancellation stamp may change | `meal_adjustments_before_insert`, `meal_adjustments_before_change` |
+| Cancellations: same timing rules against the stored cutoff; never a guest meal (`GUEST_MEAL_NOT_CANCELLABLE`); copy `cancelled_at` onto the adjustment once; append-only (a late cancellation of an extra item/meal keeps its charge in settlement) | `meal_adjustment_cancellations_before_insert` / `_after_insert` / `_append_only` |
+| Statements: written only by the close of their cycle (OPEN, L1 exclusive) and equal to the ledger (`STATEMENT_MISMATCH`); append-only | `billing_statements_before_insert`, `billing_statements_append_only` |
+| A policy never takes effect in a month whose cycle has opened (`POLICY_EFFECTIVE_DATE_INVALID`) | `billing_policies_before_insert` (replaced) |
+| Subscriptions and standing changes never reach into a closed cycle (`CYCLE_CLOSED`) | `subscriptions_z_closed_cycle`, `subscription_item_changes_z_closed_cycle` |
+| The time zone is fixed once a cycle exists | `messes_time_zone_guard` (replaced, extended) |
+
+Helper functions: `billing_closed_through`, `billing_cycle_state_on`, `billing_posting_cycle`. Verification: applied to
+the scratch test database only (8 migrations); `prisma migrate diff` reports no difference. **Not applied to Neon.**
 
 ### Migration history note
 
@@ -286,7 +398,7 @@ REVOKE UPDATE, DELETE ON TABLE public.audit_logs FROM aaharvatika_app;
 REVOKE DELETE ON TABLE public.mess_members FROM aaharvatika_app;
 ```
 
-**After deploying `*_menu_management` and `*_meal_collection`, run once as `aaharvatika_owner`:**
+**After deploying `*_menu_management`, `*_meal_collection`, `*_billing_plans_subscriptions` and `*_payments_ledger`, run once as `aaharvatika_owner`** (on a database that already ran the earlier statements, run only the new ones):
 
 ```sql
 -- Menu history and meal collections are append-only (second layer behind the *_append_only triggers).
@@ -294,6 +406,20 @@ REVOKE UPDATE, DELETE ON TABLE
   public.menu_publications, public.published_meals, public.published_meal_items, public.meal_service_windows,
   public.meal_collections, public.meal_collection_voids
 FROM aaharvatika_app;
+-- Billing (M4a): versions, policies and standing changes are append-only; plans, items and subscriptions are
+-- never deleted (they keep UPDATE, limited by their triggers to archive/restore and ending).
+REVOKE UPDATE, DELETE ON TABLE
+  public.billing_policies, public.billing_plan_versions, public.billing_plan_version_meals,
+  public.billing_item_versions, public.billing_item_version_meal_types, public.subscription_item_changes
+FROM aaharvatika_app;
+REVOKE DELETE ON TABLE public.billing_plans, public.billing_items, public.subscriptions FROM aaharvatika_app;
+-- Payments and ledger (M4b): append-only.
+REVOKE UPDATE, DELETE ON TABLE public.payments, public.refunds, public.ledger_entries FROM aaharvatika_app;
+-- Billing engine (M4c): cancellations and statements are append-only; cycles, adjustments and the outbox are never
+-- deleted (they keep UPDATE, limited by their triggers to closing, the cancellation stamp and retry state).
+REVOKE UPDATE, DELETE ON TABLE public.meal_adjustment_cancellations, public.billing_statements,
+  public.billing_uncovered_dismissals FROM aaharvatika_app;
+REVOKE DELETE ON TABLE public.billing_cycles, public.meal_adjustments, public.billing_outbox FROM aaharvatika_app;
 -- Belt and braces: TRUNCATE skips row triggers. The default privileges above never grant it, so this is a no-op
 -- unless someone granted it by hand.
 REVOKE TRUNCATE ON ALL TABLES IN SCHEMA public FROM aaharvatika_app;
@@ -308,6 +434,9 @@ role. These revokes do not change application behaviour (the triggers already re
 | `meal_passes` | `SELECT, INSERT, UPDATE, DELETE`, all trigger-limited |
 | `meal_collections`, `meal_collection_voids` | `SELECT, INSERT` |
 | `audit_logs` | `SELECT, INSERT` |
+| `billing_policies`, `billing_plan_versions`, `billing_plan_version_meals`, `billing_item_versions`, `billing_item_version_meal_types`, `subscription_item_changes` | `SELECT, INSERT` |
+| `billing_plans`, `billing_items`, `subscriptions` | `SELECT, INSERT, UPDATE` (trigger-limited) |
+| `payments`, `refunds`, `ledger_entries` | `SELECT, INSERT` |
 
 **What the database cannot stop:** the table owner (`aaharvatika_owner`) or a superuser can disable triggers
 or drop constraints. Keep the owner credentials for migrations only, out of the running API and out of

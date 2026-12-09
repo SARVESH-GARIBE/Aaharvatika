@@ -56,6 +56,21 @@ model User {
   mealCollectionsScanned MealCollection[]
   mealCollectionVoids    MealCollectionVoid[]
 
+  billingPoliciesSet       BillingPolicy[]
+  billingPlanVersions      BillingPlanVersion[]
+  billingItemVersions      BillingItemVersion[]
+  subscriptionsCreated     Subscription[]                 @relation("SubscriptionCreator")
+  subscriptionsEnded       Subscription[]                 @relation("SubscriptionEnder")
+  subscriptionItemsSet     SubscriptionItemChange[]
+  paymentsRecorded         Payment[]                      @relation("PaymentRecorder")
+  refundsRecorded          Refund[]                       @relation("RefundRecorder")
+  ledgerEntriesPosted      LedgerEntry[]                  @relation("LedgerEntryCreator")
+  billingCyclesOpened      BillingCycle[]                 @relation("BillingCycleOpener")
+  billingCyclesClosed      BillingCycle[]                 @relation("BillingCycleCloser")
+  mealAdjustmentsSet       MealAdjustment[]
+  mealAdjustmentsCancelled MealAdjustmentCancellation[]
+  uncoveredDismissals      UncoveredCollectionDismissal[]
+
   @@map("users")
 }
 
@@ -127,6 +142,25 @@ model Mess {
   mealCollections     MealCollection[]
   mealCollectionVoids MealCollectionVoid[]
 
+  billingPolicies             BillingPolicy[]
+  billingPlans                BillingPlan[]
+  billingPlanVersions         BillingPlanVersion[]
+  billingPlanVersionMeals     BillingPlanVersionMeal[]
+  billingItems                BillingItem[]
+  billingItemVersions         BillingItemVersion[]
+  billingItemMealTypes        BillingItemVersionMealType[]
+  subscriptions               Subscription[]
+  subscriptionItemChanges     SubscriptionItemChange[]
+  payments                    Payment[]
+  refunds                     Refund[]
+  ledgerEntries               LedgerEntry[]
+  billingCycles               BillingCycle[]
+  mealAdjustments             MealAdjustment[]
+  mealAdjustmentCancellations MealAdjustmentCancellation[]
+  billingOutbox               BillingOutbox[]
+  billingStatements           BillingStatement[]
+  uncoveredDismissals         UncoveredCollectionDismissal[]
+
   @@map("messes")
 }
 
@@ -144,7 +178,7 @@ model MessMember {
   /// WhatsApp (opt-in). Null = no WhatsApp access and no messages. Nothing sets it yet.
   whatsappConfirmedAt DateTime? @map("whatsapp_confirmed_at") @db.Timestamptz(3)
   /// STUDENT only: when the student opted out of WhatsApp for THIS membership (Step 7). Non-null = no
-  /// meal passes and no messages. Nothing sets it yet (the opt-out flow is Step 7 · M4).
+  /// meal passes and no messages. Nothing sets it yet (the opt-out flow is milestone W1).
   whatsappOptedOutAt  DateTime? @map("whatsapp_opted_out_at") @db.Timestamptz(3)
   /// Null = active. Memberships are never deleted (DB trigger): they are deactivated, so
   /// the id and everything that refers to it survive. Every access check must filter on this.
@@ -164,8 +198,15 @@ model MessMember {
   replaces   MessMember? @relation("Replacement", fields: [replacesMemberId], references: [id], onDelete: Restrict)
   replacedBy MessMember? @relation("Replacement")
 
-  mealPasses      MealPass[]
-  mealCollections MealCollection[]
+  mealPasses        MealPass[]
+  mealCollections   MealCollection[]
+  subscriptions     Subscription[]
+  payments          Payment[]
+  refunds           Refund[]
+  ledgerEntries     LedgerEntry[]
+  mealAdjustments   MealAdjustment[]
+  billingOutbox     BillingOutbox[]
+  billingStatements BillingStatement[]
 
   // One membership per person per mess is a PARTIAL unique index in the migration
   // (mess_members_one_current, WHERE wrong_number_at IS NULL), which Prisma cannot declare.
@@ -265,6 +306,13 @@ model MealType {
   mealPasses      MealPass[]
   mealCollections MealCollection[]
 
+  billingPlanMeals        BillingPlanVersionMeal[]
+  billingItemMealTypes    BillingItemVersionMealType[]
+  subscriptionItemChanges SubscriptionItemChange[]
+  ledgerEntries           LedgerEntry[]
+  mealAdjustments         MealAdjustment[]
+  billingOutbox           BillingOutbox[]
+
   // Unique active name per mess (case-insensitive) is a partial index in the migration.
   @@unique([messId, id])
   @@unique([messId, defaultKey])
@@ -286,6 +334,8 @@ model MealServiceWindow {
   mess          Mess     @relation(fields: [messId], references: [id], onDelete: Restrict)
   mealType      MealType @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
   createdByUser User     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  mealAdjustments MealAdjustment[]
 
   @@unique([messId, id])
   @@index([messId, mealTypeId, effectiveFrom(sort: Desc), createdAt(sort: Desc)])
@@ -460,7 +510,7 @@ model PublishedMealItem {
 // trigger (one ACTIVE collection per student, date and meal) and the append-only triggers.
 
 enum MealPassChannel {
-  /// Requested by the student over WhatsApp (Step 7 · M5).
+  /// Requested by the student over WhatsApp (milestone W2).
   WHATSAPP
   /// Issued by the development-only script; refused in production.
   DEV
@@ -519,13 +569,14 @@ model MealCollection {
   /// Database clock (trigger).
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  mess          Mess                @relation(fields: [messId], references: [id], onDelete: Restrict)
-  member        MessMember          @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
-  mealType      MealType            @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
-  pass          MealPass            @relation(fields: [messId, passId], references: [messId, id], onDelete: Restrict)
-  publishedMeal PublishedMeal       @relation(fields: [messId, publishedMealId], references: [messId, id], onDelete: Restrict)
-  collector     User                @relation(fields: [collectedBy], references: [id], onDelete: Restrict)
-  void          MealCollectionVoid?
+  mess               Mess                          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member             MessMember                    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  mealType           MealType                      @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  pass               MealPass                      @relation(fields: [messId, passId], references: [messId, id], onDelete: Restrict)
+  publishedMeal      PublishedMeal                 @relation(fields: [messId, publishedMealId], references: [messId, id], onDelete: Restrict)
+  collector          User                          @relation(fields: [collectedBy], references: [id], onDelete: Restrict)
+  void               MealCollectionVoid?
+  uncoveredDismissal UncoveredCollectionDismissal?
 
   @@unique([messId, id])
   @@unique([messId, passId])
@@ -552,4 +603,625 @@ model MealCollectionVoid {
 
   @@unique([messId, collectionId])
   @@map("meal_collection_voids")
+}
+
+// ───────────────────────────── Payments & Billing (M4) ─────────────────────────────
+// See docs/features/03-payments-billing.md. Money is ALWAYS integer paise (bigint), percentages basis points.
+// Every table carries mess_id and links through COMPOSITE (mess_id, id) keys. Hand-written in the migration:
+// CHECKs, partial unique name indexes, immutability triggers, the plan-price reconciliation and the
+// subscription overlap / end rules.
+
+/// When a cycle's plan fee is posted. Only PREPAID exists (approved); POSTPAID can be added later.
+enum BillingFeeTiming {
+  PREPAID
+
+  @@map("billing_fee_timing")
+}
+
+/// What reconciliation does with a collection no subscription covers. Never an automatic charge.
+enum UncoveredCollectionPolicy {
+  IGNORE
+  FLAG
+
+  @@map("uncovered_collection_policy")
+}
+
+/// How a plan is priced. Only FLAT exists in M4 (approved N1): a fixed monthly price.
+enum BillingPricingMode {
+  FLAT
+
+  @@map("billing_pricing_mode")
+}
+
+enum BillingItemKind {
+  /// A per-unit add-on of a meal (e.g. roti): extra units, and optionally fewer units for a credit.
+  PORTION
+  /// A whole meal (guest or extra meal), charged per meal.
+  MEAL
+
+  @@map("billing_item_kind")
+}
+
+/// A mess's billing rules, effective-dated by calendar month and append-only: the policy for a month is the
+/// row with the greatest effective_from <= the month's first day (ties: the newest). Having a policy in effect
+/// on a date is what "billing is enabled" means for that date (decision R1).
+model BillingPolicy {
+  id                   String                    @id @default(uuid(7)) @db.Uuid
+  messId               String                    @map("mess_id") @db.Uuid
+  /// Always the 1st of a month (CHECK).
+  effectiveFrom        DateTime                  @map("effective_from") @db.Date
+  /// 0–10000 (CHECK). Approved default 5000 = 50 %.
+  skipCreditBps        Int                       @map("skip_credit_bps")
+  /// 0–10000 (CHECK). Approved default 10000 = 100 %.
+  closureCreditBps     Int                       @map("closure_credit_bps")
+  /// Minutes before the service window starts by which a skip must be recorded, 0–1440 (CHECK).
+  skipCutoffMinutes    Int                       @map("skip_cutoff_minutes")
+  uncoveredCollections UncoveredCollectionPolicy @map("uncovered_collections")
+  feeTiming            BillingFeeTiming          @map("fee_timing")
+  createdBy            String                    @map("created_by") @db.Uuid
+  /// Database clock (trigger).
+  createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess    Mess           @relation(fields: [messId], references: [id], onDelete: Restrict)
+  creator User           @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  cycles  BillingCycle[]
+
+  @@unique([messId, id])
+  @@index([messId, effectiveFrom(sort: Desc), createdAt(sort: Desc)])
+  @@map("billing_policies")
+}
+
+/// A plan in the mess's catalogue. Never deleted; archived. Its prices live in immutable versions.
+model BillingPlan {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  messId     String    @map("mess_id") @db.Uuid
+  name       String    @db.VarChar(80)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess     Mess                 @relation(fields: [messId], references: [id], onDelete: Restrict)
+  versions BillingPlanVersion[]
+
+  // Unique active name per mess (case-insensitive) is a partial index in the migration.
+  @@unique([messId, id])
+  @@map("billing_plans")
+}
+
+/// One immutable price of a plan. Versions count up from 1 with no gaps (trigger). FLAT: the monthly price;
+/// the per-meal rates must fit inside it in every possible month (deferred trigger, PLAN_RATES_EXCEED_PRICE).
+model BillingPlanVersion {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  messId      String             @map("mess_id") @db.Uuid
+  planId      String             @map("plan_id") @db.Uuid
+  version     Int
+  pricingMode BillingPricingMode @map("pricing_mode")
+  /// The monthly price, in paise (CHECK 1 … 10^12).
+  pricePaise  BigInt             @map("price_paise")
+  /// The transaction that created the version (trigger): its meals can be added only in that transaction.
+  createdXact BigInt             @default(dbgenerated("((pg_current_xact_id())::text)::bigint")) @map("created_xact")
+  createdBy   String             @map("created_by") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess          Mess                     @relation(fields: [messId], references: [id], onDelete: Restrict)
+  plan          BillingPlan              @relation(fields: [messId, planId], references: [messId, id], onDelete: Restrict)
+  creator       User                     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  meals         BillingPlanVersionMeal[]
+  subscriptions Subscription[]
+
+  @@unique([messId, id])
+  @@unique([planId, version])
+  @@map("billing_plan_versions")
+}
+
+/// A meal type a plan version covers: its per-meal rate (the base of skip and closure credits) and the
+/// weekdays it is scheduled on. Immutable; added only with its version.
+model BillingPlanVersionMeal {
+  id            String @id @default(uuid(7)) @db.Uuid
+  messId        String @map("mess_id") @db.Uuid
+  planVersionId String @map("plan_version_id") @db.Uuid
+  mealTypeId    String @map("meal_type_id") @db.Uuid
+  /// Paise per meal (CHECK 1 … 10^12).
+  ratePaise     BigInt @map("rate_paise")
+  /// ISO weekdays as a bit mask: bit (d − 1) set = scheduled on weekday d (1 = Monday … 7 = Sunday); 1–127 (CHECK).
+  weekdays      Int    @db.SmallInt
+
+  mess        Mess               @relation(fields: [messId], references: [id], onDelete: Restrict)
+  planVersion BillingPlanVersion @relation(fields: [messId, planVersionId], references: [messId, id], onDelete: Restrict)
+  mealType    MealType           @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([planVersionId, mealTypeId])
+  @@map("billing_plan_version_meals")
+}
+
+/// An add-on in the mess's catalogue (extra roti, guest meal…). Never deleted; archived. Kind is fixed.
+model BillingItem {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  messId     String          @map("mess_id") @db.Uuid
+  name       String          @db.VarChar(80)
+  kind       BillingItemKind
+  archivedAt DateTime?       @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess     Mess                 @relation(fields: [messId], references: [id], onDelete: Restrict)
+  versions BillingItemVersion[]
+
+  // Unique active name per mess (case-insensitive) is a partial index in the migration.
+  @@unique([messId, id])
+  @@map("billing_items")
+}
+
+/// One immutable price of an item. Versions count up from 1 with no gaps (trigger).
+model BillingItemVersion {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  messId               String   @map("mess_id") @db.Uuid
+  itemId               String   @map("item_id") @db.Uuid
+  version              Int
+  /// Paise per unit (CHECK 1 … 10^12).
+  unitPricePaise       BigInt   @map("unit_price_paise")
+  /// PORTION only: paise credited per unit taken LESS; null = reductions not offered (CHECK; MEAL: always null).
+  reductionCreditPaise BigInt?  @map("reduction_credit_paise")
+  createdXact          BigInt   @default(dbgenerated("((pg_current_xact_id())::text)::bigint")) @map("created_xact")
+  createdBy            String   @map("created_by") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess            Mess                         @relation(fields: [messId], references: [id], onDelete: Restrict)
+  item            BillingItem                  @relation(fields: [messId, itemId], references: [messId, id], onDelete: Restrict)
+  creator         User                         @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  mealTypes       BillingItemVersionMealType[]
+  standingItems   SubscriptionItemChange[]
+  mealAdjustments MealAdjustment[]
+
+  @@unique([messId, id])
+  @@unique([itemId, version])
+  @@map("billing_item_versions")
+}
+
+/// The meal types an item version applies to (at least one; added only with its version).
+model BillingItemVersionMealType {
+  messId        String @map("mess_id") @db.Uuid
+  itemVersionId String @map("item_version_id") @db.Uuid
+  mealTypeId    String @map("meal_type_id") @db.Uuid
+
+  mess        Mess               @relation(fields: [messId], references: [id], onDelete: Restrict)
+  itemVersion BillingItemVersion @relation(fields: [messId, itemVersionId], references: [messId, id], onDelete: Restrict)
+  mealType    MealType           @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+
+  @@id([itemVersionId, mealTypeId])
+  @@map("billing_item_version_meal_types")
+}
+
+/// One student membership on one PINNED plan version, for the dates starts_on … ends_on (inclusive; null =
+/// open-ended). A student's subscriptions never overlap (trigger, under the account lock). Only ending is
+/// allowed afterwards, once; ends_on = starts_on − 1 cancels a subscription before it starts. A plan change
+/// ends one subscription and starts the next (which records the one it replaces).
+model Subscription {
+  id                     String    @id @default(uuid(7)) @db.Uuid
+  messId                 String    @map("mess_id") @db.Uuid
+  memberId               String    @map("member_id") @db.Uuid
+  planVersionId          String    @map("plan_version_id") @db.Uuid
+  startsOn               DateTime  @map("starts_on") @db.Date
+  endsOn                 DateTime? @map("ends_on") @db.Date
+  replacesSubscriptionId String?   @unique @map("replaces_subscription_id") @db.Uuid
+  createdBy              String    @map("created_by") @db.Uuid
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedBy                String?   @map("ended_by") @db.Uuid
+  endedAt                DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  mess        Mess               @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member      MessMember         @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  planVersion BillingPlanVersion @relation(fields: [messId, planVersionId], references: [messId, id], onDelete: Restrict)
+  creator     User               @relation("SubscriptionCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  ender       User?              @relation("SubscriptionEnder", fields: [endedBy], references: [id], onDelete: Restrict)
+
+  replaces   Subscription?  @relation("SubscriptionReplacement", fields: [messId, replacesSubscriptionId], references: [messId, id], onDelete: Restrict)
+  replacedBy Subscription[] @relation("SubscriptionReplacement")
+
+  itemChanges SubscriptionItemChange[]
+
+  @@unique([messId, id])
+  @@index([messId, memberId, startsOn])
+  @@map("subscriptions")
+}
+
+/// A lasting change to a subscribed student's portion of one meal type, from a date: e.g. +2 roti at Lunch.
+/// Append-only and effective-dated per (subscription, item, meal type): the newest row with
+/// effective_from <= D applies; quantity 0 returns to the plan's normal portion. The item version is pinned.
+model SubscriptionItemChange {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  messId         String   @map("mess_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  itemVersionId  String   @map("item_version_id") @db.Uuid
+  mealTypeId     String   @map("meal_type_id") @db.Uuid
+  /// Units per meal, −20 … 20 (CHECK). Negative needs a reduction credit on the item version (trigger).
+  quantityDelta  Int      @map("quantity_delta") @db.SmallInt
+  effectiveFrom  DateTime @map("effective_from") @db.Date
+  createdBy      String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess         Mess               @relation(fields: [messId], references: [id], onDelete: Restrict)
+  subscription Subscription       @relation(fields: [messId, subscriptionId], references: [messId, id], onDelete: Restrict)
+  itemVersion  BillingItemVersion @relation(fields: [messId, itemVersionId], references: [messId, id], onDelete: Restrict)
+  mealType     MealType           @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  creator      User               @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([messId, subscriptionId, effectiveFrom])
+  @@map("subscription_item_changes")
+}
+
+// ───────────────────────────── Payments & ledger (M4b) ─────────────────────────────
+// The ledger is the ONLY source of balances: balance = Σ amount_paise of a student's entries (positive = owes,
+// negative = credit). Everything here is append-only; corrections are new entries (ADJUSTMENT, REVERSAL).
+// Hand-written in the migration: sign and link CHECKs, source-key rules, the refund limit, reversal rules,
+// the account lock (L3) backstop and the append-only triggers.
+
+/// Ledger entry types (approved v2 §1). M4b posts only PAYMENT, REFUND, ADJUSTMENT and REVERSAL; the derived
+/// types are posted by settlement in M4c.
+enum LedgerEntryType {
+  PLAN_FEE
+  FEE_PRORATION
+  SKIP_CREDIT
+  CLOSURE_CREDIT
+  ADDON_CHARGE
+  REDUCTION_CREDIT
+  PAYMENT
+  REFUND
+  ADJUSTMENT
+  REVERSAL
+
+  @@map("ledger_entry_type")
+}
+
+/// How money was received or paid back. Manual records only: no payment gateway in M4.
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  OTHER
+
+  @@map("payment_method")
+}
+
+/// A manual payment received from a student (append-only). Exactly one PAYMENT ledger entry posts it.
+/// `possible_duplicate_of` is a WARNING link set when recorded (same reference, or same amount and method within
+/// 10 minutes); it never blocks. A real duplicate is corrected by reversing its ledger entry.
+model Payment {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  messId              String        @map("mess_id") @db.Uuid
+  memberId            String        @map("member_id") @db.Uuid
+  amountPaise         BigInt        @map("amount_paise")
+  method              PaymentMethod
+  reference           String?       @db.VarChar(100)
+  receivedOn          DateTime      @map("received_on") @db.Date
+  possibleDuplicateOf String?       @map("possible_duplicate_of") @db.Uuid
+  /// Client retry key (Idempotency-Key header), unique per mess, and the hash of the request it was used for.
+  idempotencyKey      String        @map("idempotency_key") @db.VarChar(128)
+  requestHash         String        @map("request_hash") @db.Char(64)
+  createdBy           String        @map("created_by") @db.Uuid
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess              Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member            MessMember    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  creator           User          @relation("PaymentRecorder", fields: [createdBy], references: [id], onDelete: Restrict)
+  possibleDuplicate Payment?      @relation("PaymentPossibleDuplicate", fields: [messId, possibleDuplicateOf], references: [messId, id], onDelete: Restrict)
+  flaggedDuplicates Payment[]     @relation("PaymentPossibleDuplicate")
+  refunds           Refund[]
+  ledgerEntries     LedgerEntry[]
+
+  @@unique([messId, id])
+  @@unique([messId, idempotencyKey])
+  @@index([messId, memberId, createdAt])
+  @@map("payments")
+}
+
+/// Money paid back to a student (append-only), always against a received payment. Limited by the payment's
+/// remaining refundable amount AND the account's credit (insert trigger, under the account lock). Exactly one
+/// REFUND ledger entry posts it.
+model Refund {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  messId         String        @map("mess_id") @db.Uuid
+  memberId       String        @map("member_id") @db.Uuid
+  paymentId      String        @map("payment_id") @db.Uuid
+  amountPaise    BigInt        @map("amount_paise")
+  method         PaymentMethod
+  reference      String?       @db.VarChar(100)
+  paidOn         DateTime      @map("paid_on") @db.Date
+  reason         String        @db.VarChar(300)
+  idempotencyKey String        @map("idempotency_key") @db.VarChar(128)
+  requestHash    String        @map("request_hash") @db.Char(64)
+  createdBy      String        @map("created_by") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess          Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member        MessMember    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  payment       Payment       @relation(fields: [messId, paymentId], references: [messId, id], onDelete: Restrict)
+  creator       User          @relation("RefundRecorder", fields: [createdBy], references: [id], onDelete: Restrict)
+  ledgerEntries LedgerEntry[]
+
+  @@unique([messId, id])
+  @@unique([messId, idempotencyKey])
+  @@index([messId, paymentId])
+  @@map("refunds")
+}
+
+/// One signed amount on one student's account (append-only). `source_key` is deterministic and unique per mess
+/// (payment:{id}, refund:{id}, adjustment:{id}, reversal:{reversedEntryId}; derived keys from M4c). `posted_on`
+/// is the mess's business date when posted (database clock, mess time zone); M4c maps it to a billing cycle.
+model LedgerEntry {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  messId          String          @map("mess_id") @db.Uuid
+  memberId        String          @map("member_id") @db.Uuid
+  entryType       LedgerEntryType @map("entry_type")
+  /// Signed paise: positive = the student owes more, negative = credit. The sign is fixed per type (CHECK).
+  amountPaise     BigInt          @map("amount_paise")
+  postedOn        DateTime        @map("posted_on") @db.Date
+  /// The meal a derived entry relates to (M4c); null for manual entries.
+  serviceDate     DateTime?       @map("service_date") @db.Date
+  mealTypeId      String?         @map("meal_type_id") @db.Uuid
+  sourceKey       String          @map("source_key") @db.VarChar(200)
+  reversesEntryId String?         @map("reverses_entry_id") @db.Uuid
+  paymentId       String?         @map("payment_id") @db.Uuid
+  refundId        String?         @map("refund_id") @db.Uuid
+  /// Mandatory for ADJUSTMENT and REVERSAL (3–300 characters); kept here, never copied into the audit log.
+  reason          String?         @db.VarChar(300)
+  /// For ADJUSTMENT and REVERSAL (payments and refunds keep theirs on their own rows).
+  idempotencyKey  String?         @map("idempotency_key") @db.VarChar(128)
+  requestHash     String?         @map("request_hash") @db.Char(64)
+  /// The billing cycle the entry was posted in (M4c): always an OPEN cycle at insert; every entry has one. Manual
+  /// entries: the open cycle containing the business date, else the oldest open one after it, else refused.
+  postedCycleId   String          @map("posted_cycle_id") @db.Uuid
+  /// Null only for entries posted automatically by settlement (the outbox worker); manual entries always have one.
+  createdBy       String?         @map("created_by") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess        Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member      MessMember    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  mealType    MealType?     @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  reverses    LedgerEntry?  @relation("LedgerReversal", fields: [messId, reversesEntryId], references: [messId, id], onDelete: Restrict)
+  reversedBy  LedgerEntry[] @relation("LedgerReversal")
+  payment     Payment?      @relation(fields: [messId, paymentId], references: [messId, id], onDelete: Restrict)
+  refund      Refund?       @relation(fields: [messId, refundId], references: [messId, id], onDelete: Restrict)
+  creator     User?         @relation("LedgerEntryCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  postedCycle BillingCycle  @relation(fields: [messId, postedCycleId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@unique([messId, sourceKey])
+  @@unique([messId, reversesEntryId])
+  @@unique([messId, paymentId])
+  @@unique([messId, refundId])
+  @@unique([messId, idempotencyKey])
+  @@index([messId, memberId, createdAt])
+  @@index([messId, postedCycleId])
+  @@index([messId, memberId, serviceDate])
+  @@map("ledger_entries")
+}
+
+// ───────────────────── Billing engine (M4c) ─────────────────────
+// Cycles, meal adjustments, the late-event outbox and frozen statements. Hand-written in the migration: the L1
+// period-lock assertions (billing_holds_period_lock), cycle open/close rules, the outbox insertion triggers, the
+// adjustment rules and the append-only guards.
+
+enum BillingCycleState {
+  OPEN
+  CLOSED
+
+  @@map("billing_cycle_state")
+}
+
+/// One billing month of a mess (calendar month in the mess's time zone). Opened manually, consecutively; closed
+/// in order, only when the next one is open. The policy in effect for the month is pinned when it opens.
+model BillingCycle {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  messId      String            @map("mess_id") @db.Uuid
+  /// The 1st of the month (CHECK).
+  periodStart DateTime          @map("period_start") @db.Date
+  /// The last day of the same month (CHECK).
+  periodEnd   DateTime          @map("period_end") @db.Date
+  state       BillingCycleState
+  policyId    String            @map("policy_id") @db.Uuid
+  openedBy    String            @map("opened_by") @db.Uuid
+  /// Database clock (trigger).
+  openedAt    DateTime          @default(now()) @map("opened_at") @db.Timestamptz(3)
+  closedBy    String?           @map("closed_by") @db.Uuid
+  closedAt    DateTime?         @map("closed_at") @db.Timestamptz(3)
+
+  mess   Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  policy BillingPolicy @relation(fields: [messId, policyId], references: [messId, id], onDelete: Restrict)
+  opener User          @relation("BillingCycleOpener", fields: [openedBy], references: [id], onDelete: Restrict)
+  closer User?         @relation("BillingCycleCloser", fields: [closedBy], references: [id], onDelete: Restrict)
+
+  ledgerEntries       LedgerEntry[]
+  statements          BillingStatement[]
+  outboxProcessed     BillingOutbox[]
+  uncoveredDismissals UncoveredCollectionDismissal[]
+
+  @@unique([messId, id])
+  @@unique([messId, periodStart])
+  @@map("billing_cycles")
+}
+
+enum MealAdjustmentKind {
+  /// Advance notice that the student will not eat this meal (credit if not collected).
+  SKIP
+  /// Extra units of a PORTION item for this meal (charged; R3).
+  EXTRA_ITEM
+  /// Fewer units of a PORTION item (credited only if the meal is collected).
+  ITEM_REDUCTION
+  /// A whole meal outside the student's plan (charged; R3); also makes the student eligible for a pass.
+  EXTRA_MEAL
+  /// Meals for guests, recorded after service; always charged.
+  GUEST_MEAL
+
+  @@map("meal_adjustment_kind")
+}
+
+/// How the request reached the messwala (informational).
+enum AdjustmentRequestChannel {
+  IN_PERSON
+  PHONE
+  WHATSAPP_MESSAGE
+  MESSWALA_INITIATED
+
+  @@map("adjustment_request_channel")
+}
+
+enum AdjustmentTimeliness {
+  /// Recorded (or cancelled) by the stored cutoff.
+  ON_TIME
+  /// After the cutoff, with a mandatory override reason, while the month's cycle is open.
+  LATE_OVERRIDE
+  /// Guest meals: recorded after serving.
+  AFTER_SERVICE
+
+  @@map("adjustment_timeliness")
+}
+
+/// A one-off change to one student's meal on one date (append-only; cancelled only by a cancellation row).
+/// The unit price (item version) and the cutoff that applied are copied when recorded.
+model MealAdjustment {
+  id              String                   @id @default(uuid(7)) @db.Uuid
+  messId          String                   @map("mess_id") @db.Uuid
+  memberId        String                   @map("member_id") @db.Uuid
+  kind            MealAdjustmentKind
+  date            DateTime                 @db.Date
+  mealTypeId      String                   @map("meal_type_id") @db.Uuid
+  /// 1–20 units (SKIP and EXTRA_MEAL: 1; GUEST_MEAL: guests).
+  quantity        Int                      @db.SmallInt
+  itemVersionId   String?                  @map("item_version_id") @db.Uuid
+  /// Charge per unit, or (ITEM_REDUCTION) credit per unit, copied from the item version. Null for SKIP.
+  unitPricePaise  BigInt?                  @map("unit_price_paise")
+  requestedVia    AdjustmentRequestChannel @map("requested_via")
+  /// When the student says they asked: informational only (N4).
+  requestedAt     DateTime?                @map("requested_at") @db.Timestamptz(3)
+  recordedBy      String                   @map("recorded_by") @db.Uuid
+  /// Database clock (trigger).
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  serviceWindowId String                   @map("service_window_id") @db.Uuid
+  /// Service start − the policy's skip cutoff, stored when recorded.
+  cutoffAt        DateTime                 @map("cutoff_at") @db.Timestamptz(3)
+  timeliness      AdjustmentTimeliness
+  overrideReason  String?                  @map("override_reason") @db.VarChar(300)
+  /// Copied once from its cancellation row (trigger), for the "one active per slot" indexes.
+  cancelledAt     DateTime?                @map("cancelled_at") @db.Timestamptz(3)
+
+  mess          Mess                        @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member        MessMember                  @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  mealType      MealType                    @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  itemVersion   BillingItemVersion?         @relation(fields: [messId, itemVersionId], references: [messId, id], onDelete: Restrict)
+  serviceWindow MealServiceWindow           @relation(fields: [messId, serviceWindowId], references: [messId, id], onDelete: Restrict)
+  recorder      User                        @relation(fields: [recordedBy], references: [id], onDelete: Restrict)
+  cancellation  MealAdjustmentCancellation?
+
+  @@unique([messId, id])
+  @@index([messId, memberId, date])
+  @@index([messId, date, mealTypeId])
+  @@map("meal_adjustments")
+}
+
+/// The cancellation of one adjustment (at most one; append-only).
+model MealAdjustmentCancellation {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  messId         String               @map("mess_id") @db.Uuid
+  adjustmentId   String               @map("adjustment_id") @db.Uuid
+  cancelledBy    String               @map("cancelled_by") @db.Uuid
+  /// Database clock (trigger).
+  cancelledAt    DateTime             @default(now()) @map("cancelled_at") @db.Timestamptz(3)
+  reason         String?              @db.VarChar(300)
+  timeliness     AdjustmentTimeliness
+  overrideReason String?              @map("override_reason") @db.VarChar(300)
+
+  mess       Mess           @relation(fields: [messId], references: [id], onDelete: Restrict)
+  adjustment MealAdjustment @relation(fields: [messId, adjustmentId], references: [messId, id], onDelete: Restrict)
+  canceller  User           @relation(fields: [cancelledBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, adjustmentId])
+  @@map("meal_adjustment_cancellations")
+}
+
+/// A collection or void that committed after its month's cycle closed (inserted by trigger). The event columns
+/// never change; only the retry state and, once, the processing stamp.
+model BillingOutbox {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  messId           String    @map("mess_id") @db.Uuid
+  /// collection:{collectionId} or void:{voidId}.
+  eventKey         String    @map("event_key") @db.VarChar(100)
+  memberId         String    @map("member_id") @db.Uuid
+  serviceDate      DateTime  @map("service_date") @db.Date
+  mealTypeId       String    @map("meal_type_id") @db.Uuid
+  sourceMonth      DateTime  @map("source_month") @db.Date
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  attempts         Int       @default(0)
+  lastErrorCode    String?   @map("last_error_code") @db.VarChar(100)
+  lastAttemptAt    DateTime? @map("last_attempt_at") @db.Timestamptz(3)
+  nextAttemptAt    DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  processedAt      DateTime? @map("processed_at") @db.Timestamptz(3)
+  processedCycleId String?   @map("processed_cycle_id") @db.Uuid
+
+  mess           Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member         MessMember    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  mealType       MealType      @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  processedCycle BillingCycle? @relation(fields: [messId, processedCycleId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@unique([messId, eventKey])
+  @@index([messId, processedAt])
+  @@map("billing_outbox")
+}
+
+/// One student's frozen statement for one closed cycle: the opening balance, the entries POSTED in the cycle by
+/// category, and the closing balance (CHECK: closing = opening + categories). Lines = the cycle's ledger entries.
+model BillingStatement {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  messId              String   @map("mess_id") @db.Uuid
+  cycleId             String   @map("cycle_id") @db.Uuid
+  memberId            String   @map("member_id") @db.Uuid
+  openingBalancePaise BigInt   @map("opening_balance_paise")
+  /// PLAN_FEE + FEE_PRORATION.
+  feesPaise           BigInt   @map("fees_paise")
+  /// SKIP_CREDIT + CLOSURE_CREDIT + REDUCTION_CREDIT (≤ 0).
+  mealCreditsPaise    BigInt   @map("meal_credits_paise")
+  /// ADDON_CHARGE (≥ 0).
+  addonChargesPaise   BigInt   @map("addon_charges_paise")
+  paymentsPaise       BigInt   @map("payments_paise")
+  refundsPaise        BigInt   @map("refunds_paise")
+  /// ADJUSTMENT + REVERSAL.
+  correctionsPaise    BigInt   @map("corrections_paise")
+  closingBalancePaise BigInt   @map("closing_balance_paise")
+  entryCount          Int      @map("entry_count")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess   Mess         @relation(fields: [messId], references: [id], onDelete: Restrict)
+  cycle  BillingCycle @relation(fields: [messId, cycleId], references: [messId, id], onDelete: Restrict)
+  member MessMember   @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@unique([messId, cycleId, memberId])
+  @@map("billing_statements")
+}
+
+/// A messwala's decision that an uncovered collection (no subscription or extra-meal order covered it) needs no
+/// charge. Never creates a ledger entry; a charge, if wanted, is a separate ledger ADJUSTMENT. At most one per
+/// collection; immutable.
+model UncoveredCollectionDismissal {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  messId       String   @map("mess_id") @db.Uuid
+  collectionId String   @map("collection_id") @db.Uuid
+  /// The cycle of the collection's month, whose reconciliation it was dismissed from.
+  cycleId      String   @map("cycle_id") @db.Uuid
+  /// Mandatory, 3–300 characters (CHECK). Never copied into the audit log.
+  reason       String   @db.VarChar(300)
+  dismissedBy  String   @map("dismissed_by") @db.Uuid
+  /// Database clock (trigger).
+  dismissedAt  DateTime @default(now()) @map("dismissed_at") @db.Timestamptz(3)
+
+  mess       Mess           @relation(fields: [messId], references: [id], onDelete: Restrict)
+  collection MealCollection @relation(fields: [messId, collectionId], references: [messId, id], onDelete: Restrict)
+  cycle      BillingCycle   @relation(fields: [messId, cycleId], references: [messId, id], onDelete: Restrict)
+  dismisser  User           @relation(fields: [dismissedBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@unique([messId, collectionId])
+  @@index([messId, cycleId])
+  @@map("billing_uncovered_dismissals")
 }

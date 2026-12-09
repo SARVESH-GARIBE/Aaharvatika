@@ -983,7 +983,8 @@ describe("changing the mess time zone (only while nothing is written in it)", ()
       await tx.$executeRaw`INSERT INTO published_meal_items (id, mess_id, published_meal_id, position, name) VALUES (gen_random_uuid(), ${messId}::uuid, ${meal.id}::uuid, 0, 'Dal')`;
     });
     // Test database only (resetDatabase does the same): drop the windows so only the published meal remains.
-    await prisma.$executeRawUnsafe("TRUNCATE TABLE meal_service_windows");
+    // CASCADE: since M4c, meal adjustments reference service windows (none exist in this test).
+    await prisma.$executeRawUnsafe("TRUNCATE TABLE meal_service_windows CASCADE");
   }
 
   describe("allowed", () => {

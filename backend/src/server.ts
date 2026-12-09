@@ -5,6 +5,7 @@ import { EnvValidationError, loadEnv } from "./config/env.js";
 import { createLogger } from "./config/logger.js";
 import { DEFAULT_SCRYPT_PARAMS } from "./modules/auth/password.js";
 import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
+import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createShutdown } from "./shared/shutdown.js";
 
@@ -12,6 +13,8 @@ import { createShutdown } from "./shared/shutdown.js";
 const DRAIN_TIMEOUT_MS = 8_000;
 /** Longest the whole shutdown (draining + database) may take before forcing exit. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+/** The in-process billing outbox sweep (late meal events after a month closed; decision N5). */
+const OUTBOX_SWEEP_MS = 60_000;
 
 function startEnvironment() {
   try {
@@ -59,9 +62,31 @@ const server: Server = app.listen(env.PORT, (error?: Error) => {
   });
 });
 
+// Settles late meal events (collections and voids dated in a closed billing month). One sweep at a time; a failure
+// is recorded on the event's own row and retried with backoff, so the sweep itself never throws.
+const outboxWorker = createOutboxWorker(prisma);
+let sweeping = false;
+const outboxSweep = setInterval(() => {
+  if (sweeping) return;
+  sweeping = true;
+  outboxWorker
+    .run()
+    .then((r) => {
+      if (r.processed > 0 || r.failed > 0) logger.info({ outbox: r }, "Billing outbox sweep");
+    })
+    .catch((err: unknown) => logger.error({ err }, "Billing outbox sweep failed"))
+    .finally(() => {
+      sweeping = false;
+    });
+}, OUTBOX_SWEEP_MS);
+outboxSweep.unref();
+
 const shutdown = createShutdown({
   server,
-  disconnect: () => prisma.$disconnect(),
+  disconnect: () => {
+    clearInterval(outboxSweep);
+    return prisma.$disconnect();
+  },
   logger,
   drainTimeoutMs: DRAIN_TIMEOUT_MS,
   timeoutMs: SHUTDOWN_TIMEOUT_MS,
