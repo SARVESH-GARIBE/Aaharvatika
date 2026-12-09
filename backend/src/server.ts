@@ -52,6 +52,11 @@ const app = createApp({
 if (!env.COOKIE_SECURE && env.NODE_ENV === "production") {
   logger.warn("COOKIE_SECURE=false in production: session cookies will be sent over plain HTTP");
 }
+if (env.TRUST_PROXY_HOPS === 0 && env.NODE_ENV === "production") {
+  // Behind a hosting proxy every request would appear to come from the proxy: one shared sign-in rate limit and
+  // proxy addresses in the audit log. Set TRUST_PROXY_HOPS to the number of proxies in front of the API.
+  logger.warn("TRUST_PROXY_HOPS=0 in production: client IPs are the proxy's (shared rate limits, wrong audit IPs)");
+}
 
 const server: Server = app.listen(env.PORT, (error?: Error) => {
   if (error) {
