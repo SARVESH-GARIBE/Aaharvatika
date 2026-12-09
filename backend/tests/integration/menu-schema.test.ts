@@ -198,14 +198,14 @@ describe("schema structure", () => {
     // Menu Management (Steps 1–6) stays out of meal operations: none of ITS tables carries such data.
     const menuTables = await prisma.$queryRawUnsafe<{ table_name: string }[]>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-         AND table_name ~* 'correct|collect|qr|shortage|served' AND table_name !~ '^meal_(passes|collections|collection_voids)$'`,
+         AND table_name ~* 'correct|collect|qr|shortage|served' AND table_name !~ '^meal_(passes|collections|collection_voids|shortages)$'`,
     );
     expect(menuTables).toEqual([]);
-    // Step 7 · M2 adds exactly these operational tables, and no others of this kind.
+    // Step 7 · M2 adds exactly these operational tables (W4 adds meal_shortages), and no others of this kind.
     const operational = await prisma.$queryRawUnsafe<{ table_name: string }[]>(
-      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name ~ '^meal_(passes|collections|collection_voids)$' ORDER BY 1`,
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name ~ '^meal_(passes|collections|collection_voids|shortages)$' ORDER BY 1`,
     );
-    expect(operational.map((r) => r.table_name)).toEqual(["meal_collection_voids", "meal_collections", "meal_passes"]);
+    expect(operational.map((r) => r.table_name)).toEqual(["meal_collection_voids", "meal_collections", "meal_passes", "meal_shortages"]);
   });
 
   it("TRUNCATE (test reset) clears the menu tables too", async () => {

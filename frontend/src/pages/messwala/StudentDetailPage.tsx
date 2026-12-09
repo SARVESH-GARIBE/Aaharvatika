@@ -8,16 +8,21 @@ import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { EnrollStudentDialog } from "../../features/students/EnrollStudentDialog";
+import { WhatsAppPanel } from "../../features/whatsapp/WhatsAppPanel";
+import { ManualPassPanel } from "../../features/meals/ManualPassPanel";
 import { HistoryTimeline } from "../../features/students/HistoryTimeline";
 import { StudentStatusBadge, WhatsAppBadge } from "../../features/students/StatusBadge";
 import { useStudent, useStudentActions } from "../../features/students/students.queries";
+import { useStudentSetupActions } from "../../features/mess/mess.queries";
+import { FormDialog, TextInput } from "../../features/billing/ui";
+import { renameStudentRequestSchema } from "@aaharvatika/shared";
 import { ApiError } from "../../lib/api-client";
 import { describeError } from "../../lib/errors";
 import { formatDate, formatDateTime, formatPhone } from "../../lib/format";
 import { useMess } from "../../routes/mess-context";
 import { NotFound } from "../../routes/NotFound";
 
-type Dialog = "deactivate" | "reactivate" | "wrong-number" | "replace" | null;
+type Dialog = "deactivate" | "reactivate" | "wrong-number" | "replace" | "rename" | null;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -131,12 +136,17 @@ export function StudentDetailPage() {
                 Reactivate
               </Button>
             )}
+            <Button onClick={() => setDialog("rename")}>Correct name</Button>
             <Button variant="danger" onClick={() => setDialog("wrong-number")}>
               Report wrong number
             </Button>
           </div>
         </section>
       ) : null}
+
+      {canManage && s.status === "ACTIVE" ? <ManualPassPanel messId={messId} studentId={s.id} studentName={s.name} /> : null}
+
+      <WhatsAppPanel messId={messId} studentId={s.id} studentName={s.name} canManage={canManage && s.status !== "WRONG_NUMBER"} />
 
       <section aria-labelledby="history-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
         <h2 id="history-heading" className="mb-3 text-base font-semibold">
@@ -145,6 +155,17 @@ export function StudentDetailPage() {
         <HistoryTimeline history={s.history} />
       </section>
 
+      {dialog === "rename" ? (
+        <RenameStudentDialog
+          messId={messId}
+          student={s}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null);
+            toast.show("success", "Name corrected.");
+          }}
+        />
+      ) : null}
       {dialog === "deactivate" ? (
         <ConfirmDialog
           title={`Deactivate ${s.name}?`}
@@ -228,5 +249,29 @@ export function StudentDetailPage() {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Corrects the name this mess uses for the student (audited). The phone number, the student's identity, never changes here. */
+function RenameStudentDialog({ messId, student, onClose, onDone }: { messId: string; student: StudentDetailResponse; onClose: () => void; onDone: () => void }) {
+  const { rename } = useStudentSetupActions(messId);
+  const [name, setName] = useState(student.name);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <FormDialog
+      title={`Correct ${student.name}'s name`}
+      onClose={onClose}
+      pending={rename.isPending}
+      error={rename.error}
+      submitLabel="Save name"
+      onSubmit={() => {
+        const r = renameStudentRequestSchema.safeParse({ name });
+        if (!r.success) return setError(r.error.issues[0]?.message ?? "Enter a name");
+        setError(null);
+        rename.mutate({ id: student.id, name: r.data.name }, { onSuccess: onDone });
+      }}
+    >
+      <TextInput label="Name" value={name} onChange={setName} error={error} hint="How this mess knows the student; shown to the kitchen at scan. The old name stays in the history." />
+    </FormDialog>
   );
 }

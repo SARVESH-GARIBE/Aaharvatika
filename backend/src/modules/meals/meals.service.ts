@@ -9,7 +9,8 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
-import { noClosures, type ClosureLookup } from "../menus/closures.js";
+import { createClosureLookup } from "../closures/closure-lookup.js";
+import type { ClosureLookup } from "../menus/closures.js";
 import { dayMealKey } from "../menus/domain/days.js";
 import type { ServiceWindow } from "../menus/domain/types.js";
 import { fromDbDate, toDbDate, versionsOf, windowsOf } from "../menus/menu-read.js";
@@ -18,6 +19,7 @@ import { lockMealSlot } from "../billing/periods.js";
 import { assertTestHooksAllowed, type PauseHook } from "../billing/test-hooks.js";
 import { assertClockSeamAllowed, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import type { Actor } from "../mess/mess.service.js";
+import { canReceiveWhatsApp, isMealEligible } from "../students/eligibility.js";
 import { closureCovers, hashPassToken, isWellFormedToken, newPassToken, positionInWindow, scanWindow } from "./domain.js";
 
 export interface MealsServiceOptions extends MenuTxOptions {
@@ -46,6 +48,8 @@ const MEAL_NOT_AVAILABLE = (reason: "NOT_PUBLISHED" | "CLOSED" | "NO_SERVICE_TIM
 /** Why a pass cannot be issued (returned to the caller, e.g. the WhatsApp flow, never shown to the kitchen). */
 export type PassRefusal =
   | "NOT_ELIGIBLE"
+  /** WhatsApp delivery only: the student has not opted in to WhatsApp for this mess, or opted out. */
+  | "NO_WHATSAPP_CONSENT"
   /** Billing is enabled for that date and no subscription (or extra-meal order) covers the meal (M4a, R1). */
   | "NOT_SUBSCRIBED"
   | "MESS_NOT_ACTIVE"
@@ -55,7 +59,9 @@ export type PassRefusal =
   | "NO_SERVICE_TIME"
   | "NOT_YET_OPEN"
   | "WINDOW_OVER"
-  | "ALREADY_COLLECTED";
+  | "ALREADY_COLLECTED"
+  /** Only when replacing was not asked for: the student still holds a pass that works for this meal. */
+  | "PASS_ALREADY_ISSUED";
 
 export class PassRefusedError extends Error {
   constructor(readonly refusal: PassRefusal) {
@@ -78,9 +84,6 @@ export interface IssuedPass {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────────────────────────────
 
-/** A student who may receive passes and collect meals (decision D3). */
-const isEligibleStudent = (m: { role: string; deactivatedAt: Date | null; wrongNumberAt: Date | null; whatsappConfirmedAt: Date | null; whatsappOptedOutAt: Date | null }) =>
-  m.role === "STUDENT" && m.deactivatedAt === null && m.wrongNumberAt === null && m.whatsappConfirmedAt !== null && m.whatsappOptedOutAt === null;
 
 interface MealState {
   window: ServiceWindow | null;
@@ -99,7 +102,7 @@ async function readMealState(tx: Tx, messId: string, date: string, mealTypeId: s
   const meal = published
     ? await tx.publishedMeal.findFirst({ where: { messId, id: published.id }, select: { mealTypeName: true } })
     : null;
-  const closure = (await closures.forDates(messId, [date])).get(date);
+  const closure = (await closures.forDates(messId, [date], tx)).get(date);
   return {
     window,
     publishedMeal: published ? { id: published.id, version: published.version } : null,
@@ -154,6 +157,38 @@ function isActiveCollectionViolation(err: unknown): boolean {
   return text.includes("COLLECTION_ACTIVE") || text.includes("COLLECTION_PASS_SPENT") || text.includes("meal_collections_mess_id_member_id_date_meal_type_id_attemp_key") || text.includes("meal_collections_mess_id_pass_id_key");
 }
 
+/**
+ * In the collection's own transaction (under the meal lock, L2):
+ *  - every QUEUED shortage notice of this student for this meal is cancelled (spec 02 §13.3: a collection cancels
+ *    pending notices atomically; a notice already SENDING is not touched, and the record is still stored);
+ *  - for a pass the student received over WhatsApp, and only while they may receive messages, one confirmation is
+ *    queued (unique per collection), as a reply in the conversation the student started.
+ */
+async function afterCollection(
+  tx: Tx,
+  c: { messId: string; memberId: string; date: string; mealTypeId: string; collectionId: string; now: Date; confirm: boolean },
+): Promise<void> {
+  await tx.whatsAppMessage.updateMany({
+    where: { messId: c.messId, memberId: c.memberId, kind: "SHORTAGE_NOTICE", date: toDbDate(c.date), mealTypeId: c.mealTypeId, status: "QUEUED" },
+    data: { status: "CANCELLED", cancelledAt: c.now, detail: "COLLECTED" },
+  });
+  if (c.confirm) {
+    await tx.whatsAppMessage.create({
+      data: {
+        messId: c.messId,
+        memberId: c.memberId,
+        kind: "COLLECTION_CONFIRMED",
+        collectionId: c.collectionId,
+        date: toDbDate(c.date),
+        mealTypeId: c.mealTypeId,
+        dedupeKey: `collected:${c.collectionId}`,
+        nextAttemptAt: c.now,
+        createdAt: c.now,
+      },
+    });
+  }
+}
+
 // ── Service ───────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -167,7 +202,7 @@ function isActiveCollectionViolation(err: unknown): boolean {
 export function createMealsService(prisma: PrismaClient, options: MealsServiceOptions = {}) {
   assertClockSeamAllowed(options);
   assertTestHooksAllowed(options);
-  const closures = options.closures ?? noClosures;
+  const closures = options.closures ?? createClosureLookup(prisma);
 
   async function clockFor(tx: Tx, messId: string) {
     const mess = await tx.mess.findUniqueOrThrow({ where: { id: messId }, select: { status: true, timeZone: true } });
@@ -182,7 +217,20 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
      * date, subscribed to a plan that schedules this meal (M4a) — the meal is published, not closed,
      * has a service time, its collection window is OPEN now, and the student has not collected it.
      */
-    async issuePass(input: { messId: string; memberId: string; date: string; mealTypeId: string; channel: "WHATSAPP" | "DEV" }): Promise<IssuedPass> {
+    async issuePass(input: {
+      messId: string;
+      memberId: string;
+      date: string;
+      mealTypeId: string;
+      channel: "WHATSAPP" | "DEV" | "MESSWALA";
+      /** The messwala who issued it (MESSWALA channel), for the audit. */
+      actorUserId?: string;
+      /**
+       * False → refuse (PASS_ALREADY_ISSUED) while a pass for this meal still works, instead of replacing it. The
+       * student's own WhatsApp request always replaces (D7); a messwala must ask for a replacement explicitly.
+       */
+      replaceLive?: boolean;
+    }): Promise<IssuedPass> {
       return prisma.$transaction(
         async (tx) => {
           await lockMealSlot(tx, input.messId, input.date, input.mealTypeId, options.pause);
@@ -192,7 +240,9 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
             where: { messId: input.messId, id: input.memberId },
             select: { role: true, deactivatedAt: true, wrongNumberAt: true, whatsappConfirmedAt: true, whatsappOptedOutAt: true },
           });
-          if (!member || !isEligibleStudent(member)) throw new PassRefusedError("NOT_ELIGIBLE");
+          if (!member || !isMealEligible(member)) throw new PassRefusedError("NOT_ELIGIBLE");
+          // A pass sent over WhatsApp needs the student's WhatsApp consent; the meal itself never does.
+          if (input.channel === "WHATSAPP" && !canReceiveWhatsApp(member)) throw new PassRefusedError("NO_WHATSAPP_CONSENT");
           // Under the meal lock, so it is decided together with everything else about this meal. Never reads dues.
           if (!(await billingAllowsPass(tx, input))) throw new PassRefusedError("NOT_SUBSCRIBED");
           const type = await tx.mealType.findFirst({ where: { messId: input.messId, id: input.mealTypeId }, select: { id: true } });
@@ -212,6 +262,12 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
             throw new PassRefusedError("ALREADY_COLLECTED");
           }
 
+          if (input.replaceLive === false) {
+            const live = await tx.mealPass.count({
+              where: { messId: input.messId, memberId: input.memberId, date: toDbDate(input.date), mealTypeId: input.mealTypeId, revokedAt: null, usedAt: null, validUntil: { gt: clock.now } },
+            });
+            if (live > 0) throw new PassRefusedError("PASS_ALREADY_ISSUED");
+          }
           const revoked = await tx.mealPass.updateMany({
             where: { messId: input.messId, memberId: input.memberId, date: toDbDate(input.date), mealTypeId: input.mealTypeId, revokedAt: null },
             data: { revokedAt: clock.now },
@@ -233,7 +289,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
           });
           await recordAudit(tx, {
             action: "meal_pass.issued",
-            actorUserId: null,
+            actorUserId: input.actorUserId ?? null,
             messId: input.messId,
             targetType: "meal_pass",
             targetId: pass.id,
@@ -271,6 +327,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
                 usedAt: true,
                 validFrom: true,
                 validUntil: true,
+                channel: true,
                 member: { select: { role: true, displayName: true, deactivatedAt: true, wrongNumberAt: true, whatsappConfirmedAt: true, whatsappOptedOutAt: true } },
                 collection: { select: { createdAt: true, void: { select: { id: true } } } },
               },
@@ -281,7 +338,8 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
               throw ALREADY_COLLECTED(pass.collection.createdAt, pass.member.displayName ?? "");
             }
             if (pass.usedAt !== null) throw PASS_USED(); // defensive: a used pass always has its collection
-            if (pass.revokedAt !== null || !isEligibleStudent(pass.member)) throw PASS_INVALID();
+            // Meal eligibility only: opting out of WhatsApp later never invalidates a pass already received.
+            if (pass.revokedAt !== null || !isMealEligible(pass.member)) throw PASS_INVALID();
 
             // The window STORED on the pass is authoritative (it was final when the pass was issued).
             const clock = await clockFor(tx, tenant.messId);
@@ -323,6 +381,15 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
               },
               ipAddress: actor.ipAddress,
             });
+            await afterCollection(tx, {
+              messId: tenant.messId,
+              memberId: pass.memberId,
+              date,
+              mealTypeId: found.mealTypeId,
+              collectionId: collection.id,
+              now: clock.now,
+              confirm: pass.channel === "WHATSAPP" && canReceiveWhatsApp(pass.member),
+            });
             if (options.pause) await options.pause("beforeCommit");
             return {
               status: "COLLECTED",
@@ -363,12 +430,14 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
         _count: { _all: true },
       });
       const byType = new Map(counts.map((c) => [c.mealTypeId, c._count._all]));
+      const closure = (await closures.forDates(tenant.messId, [day])).get(day);
+      const closedIds = new Set(closure?.mealTypeIds ?? []);
       return {
         now: clock.now.toISOString(),
         businessDate: clock.businessDate,
         timeZone: mess.timeZone,
         date: day,
-        meals: meals.map((m) => ({ mealTypeId: m.mealTypeId, name: m.mealTypeName, collected: byType.get(m.mealTypeId) ?? 0 })),
+        meals: meals.map((m) => ({ mealTypeId: m.mealTypeId, name: m.mealTypeName, collected: byType.get(m.mealTypeId) ?? 0, closed: closedIds.has(m.mealTypeId) })),
       };
     },
 
@@ -410,6 +479,11 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
           if (row.void) throw AppError.conflict("ALREADY_VOIDED", "This collection has already been voided");
 
           await tx.mealCollectionVoid.create({ data: { messId: tenant.messId, collectionId, reason, voidedBy: actor.userId } });
+          // A confirmation not yet handed to the provider is no longer true: it is not sent. (One already sent stays.)
+          await tx.whatsAppMessage.updateMany({
+            where: { messId: tenant.messId, collectionId, kind: "COLLECTION_CONFIRMED", status: "QUEUED" },
+            data: { status: "CANCELLED", cancelledAt: new Date(), detail: "VOIDED" },
+          });
           await recordAudit(tx, {
             action: "meal_collection.voided",
             actorUserId: actor.userId,

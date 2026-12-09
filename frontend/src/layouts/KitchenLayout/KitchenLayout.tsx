@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
-import { CalendarIcon, LogoMark, LogoutIcon, ScanIcon } from "../../components/ui/icons";
+import { CalendarIcon, ClipboardCheckIcon, LogoMark, LogoutIcon, ScanIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 
@@ -51,8 +51,12 @@ export function KitchenLayout() {
             </button>
           </div>
         </div>
-        {/* Two kitchen screens only; nothing links to any /m/:messId/… management screen. */}
+        {/* Kitchen screens only; nothing links to any /m/:messId/… management screen. */}
         <nav aria-label="Kitchen" className="mx-auto flex max-w-6xl gap-1.5 px-4 pb-2.5 sm:px-6">
+          <NavLink to="today" className={({ isActive }) => kitchenTab(isActive)}>
+            <ClipboardCheckIcon className="size-5" />
+            Today
+          </NavLink>
           <NavLink to="collect" className={({ isActive }) => kitchenTab(isActive)}>
             <ScanIcon className="size-5" />
             Collect meals

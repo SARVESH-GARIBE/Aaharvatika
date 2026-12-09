@@ -1,11 +1,16 @@
-import type {
-  EnrollStudentRequest,
-  ListStudentsQuery,
-  StudentDetailResponse,
-  StudentHistoryAction,
-  StudentListResponse,
-  StudentResponse,
+import {
+  enrollStudentRequestSchema,
+  type EnrollStudentRequest,
+  type ImportRowResult,
+  type ImportStudentsRequest,
+  type ImportStudentsResponse,
+  type ListStudentsQuery,
+  type StudentDetailResponse,
+  type StudentHistoryAction,
+  type StudentListResponse,
+  type StudentResponse,
 } from "@aaharvatika/shared";
+import { recordAudit } from "../audit/audit.service.js";
 import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
@@ -47,6 +52,18 @@ const HISTORY_ACTIONS: Record<string, StudentHistoryAction> = {
   "member.deactivated": "deactivated",
   "member.reactivated": "reactivated",
   "member.marked_wrong_number": "marked_wrong_number",
+  "member.renamed": "renamed",
+};
+
+/** What an import row's refusal means for the messwala (the single-enrollment codes, per row). */
+const IMPORT_SKIPS: Record<string, { code: string; message: string }> = {
+  MEMBER_EXISTS: { code: "ALREADY_ENROLLED", message: "Already a student of this mess" },
+  MEMBER_INACTIVE: { code: "ALREADY_ENROLLED_INACTIVE", message: "Already a student of this mess (deactivated): reactivate them instead" },
+};
+const IMPORT_FAILURES: Record<string, string> = {
+  PHONE_PREVIOUSLY_WRONG: "This number was marked wrong in this mess before. Enroll it on its own, confirming it is now right",
+  MEMBER_WRONG_NUMBER: "This number belongs to a wrong-number record",
+  KITCHEN_MEMBERSHIP_EXISTS: "This person cannot be enrolled as a student here",
 };
 
 const MAX_HISTORY_ENTRIES = 200;
@@ -138,15 +155,20 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
         where: { messId: tenant.messId, targetType: "member", targetId: studentId, action: { in: Object.keys(HISTORY_ACTIONS) } },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: MAX_HISTORY_ENTRIES,
-        select: { action: true, createdAt: true, actor: { select: { name: true } } },
+        select: { action: true, createdAt: true, metadata: true, actor: { select: { name: true } } },
       });
       return {
         ...toStudent(row),
-        history: entries.map((e) => ({
-          action: HISTORY_ACTIONS[e.action] as StudentHistoryAction,
-          at: e.createdAt.toISOString(),
-          by: e.actor?.name ?? null,
-        })),
+        history: entries.map((e) => {
+          const meta = (e.action === "member.renamed" ? e.metadata : null) as { previousName?: unknown; name?: unknown } | null;
+          return {
+            action: HISTORY_ACTIONS[e.action] as StudentHistoryAction,
+            at: e.createdAt.toISOString(),
+            by: e.actor?.name ?? null,
+            previousName: typeof meta?.previousName === "string" ? meta.previousName : null,
+            newName: typeof meta?.name === "string" ? meta.name : null,
+          };
+        }),
       };
     },
 
@@ -181,6 +203,69 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
         throw err;
       }
       return service.get(tenant, studentId);
+    },
+
+    /** Corrects the name this mess uses for the student (audited, with the old and new name). */
+    async rename(tenant: TenantContext, studentId: string, name: string, actor: Actor): Promise<StudentDetailResponse> {
+      await requireStudentId(tenant, studentId);
+      await messService.renameStudent(tenant, studentId, name, actor);
+      return service.get(tenant, studentId);
+    },
+
+    /**
+     * CSV bulk enrollment: each row is validated and enrolled ON ITS OWN, through exactly the single-enrollment path
+     * (same locks, audit and identity rules), so one bad row never affects another. A number repeated in the file is
+     * enrolled once; a number already in this mess is skipped (never duplicated); a number once marked wrong here
+     * is refused (it needs an explicit single enrollment). Re-running the same file only skips. Rows are processed
+     * in file order; the whole import is audited once more as a summary.
+     */
+    async importStudents(tenant: TenantContext, input: ImportStudentsRequest, actor: Actor): Promise<ImportStudentsResponse> {
+      const results: ImportRowResult[] = [];
+      const seen = new Map<string, number>();
+      for (const row of input.rows) {
+        const parsed = enrollStudentRequestSchema.safeParse({ name: row.name, phone: row.phone });
+        if (!parsed.success) {
+          const issue = parsed.error.issues[0];
+          const field = issue?.path[0] === "phone" ? "INVALID_PHONE" : "INVALID_NAME";
+          results.push({ line: row.line, status: "FAILED", code: field, message: issue?.message ?? "Invalid row", studentId: null });
+          continue;
+        }
+        const firstLine = seen.get(parsed.data.phone);
+        if (firstLine !== undefined) {
+          results.push({ line: row.line, status: "SKIPPED", code: "DUPLICATE_IN_FILE", message: `Same number as line ${firstLine}`, studentId: null });
+          continue;
+        }
+        seen.set(parsed.data.phone, row.line);
+        try {
+          const enrolled = await service.enroll(tenant, { name: parsed.data.name, phone: parsed.data.phone }, actor);
+          results.push({ line: row.line, status: "ENROLLED", code: "ENROLLED", message: "Enrolled", studentId: enrolled.id });
+        } catch (err) {
+          if (err instanceof AppError && IMPORT_SKIPS[err.code]) {
+            const skip = IMPORT_SKIPS[err.code]!;
+            const studentId = (err.details as { studentId?: string } | undefined)?.studentId ?? null;
+            results.push({ line: row.line, status: "SKIPPED", code: skip.code, message: skip.message, studentId });
+          } else if (err instanceof AppError && err.statusCode < 500) {
+            results.push({ line: row.line, status: "FAILED", code: err.code, message: IMPORT_FAILURES[err.code] ?? "This row could not be enrolled", studentId: null });
+          } else {
+            throw err; // a server or database failure stops the import; rows before it stay enrolled
+          }
+        }
+      }
+      const totals = {
+        enrolled: results.filter((r) => r.status === "ENROLLED").length,
+        skipped: results.filter((r) => r.status === "SKIPPED").length,
+        failed: results.filter((r) => r.status === "FAILED").length,
+      };
+      await recordAudit(prisma, {
+        action: "students.imported",
+        actorUserId: actor.userId,
+        messId: tenant.messId,
+        targetType: "mess",
+        targetId: tenant.messId,
+        metadata: { rows: input.rows.length, ...totals },
+        ipAddress: actor.ipAddress,
+      });
+      return { results, totals };
     },
 
     async deactivate(tenant: TenantContext, studentId: string, actor: Actor): Promise<StudentDetailResponse> {

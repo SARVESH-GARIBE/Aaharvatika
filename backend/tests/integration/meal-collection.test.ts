@@ -158,16 +158,21 @@ describe("issuing a meal pass", () => {
     expect(await errorOf(at(IN()).collect(kitchenTenant(), second.token, actor(kitchen)))).toMatchObject({ ok: { status: "COLLECTED" } });
   });
 
-  it("is refused unless the student is eligible: active, WhatsApp-confirmed, not opted out, a student (D3)", async () => {
+  it("is refused unless the student is meal-eligible (active student, not a wrong number); WhatsApp consent matters only for WhatsApp delivery", async () => {
     const unconfirmed = await enroll(boss, messA, "Unconfirmed", "+919876500003", false);
-    expect(await refusalOf(issue(unconfirmed))).toBe("NOT_ELIGIBLE");
+    const viaWhatsApp = (memberId: string) => at(IN()).issuePass({ messId: messA, memberId, date: D, mealTypeId: A.Lunch, channel: "WHATSAPP" });
+    // Not opted in, or opted out: still eats (a pass by another channel), but nothing is sent over WhatsApp.
+    expect(await refusalOf(viaWhatsApp(unconfirmed))).toBe("NO_WHATSAPP_CONSENT");
+    expect(await refusalOf(issue(unconfirmed))).toBeNull();
     await prisma.messMember.update({ where: { id: priya }, data: { whatsappOptedOutAt: new Date() } });
-    expect(await refusalOf(issue(priya))).toBe("NOT_ELIGIBLE");
+    expect(await refusalOf(viaWhatsApp(priya))).toBe("NO_WHATSAPP_CONSENT");
+    expect(await refusalOf(issue(priya))).toBeNull();
     expect((await as(boss).post(`${base()}/students/${ravi}/deactivate`)).status).toBe(200);
     expect(await refusalOf(issue(ravi))).toBe("NOT_ELIGIBLE");
     expect(await refusalOf(issue(kitchenMemberId))).toBe("NOT_ELIGIBLE"); // staff cannot hold a pass
     expect(await refusalOf(issue(randomUUID()))).toBe("NOT_ELIGIBLE");
-    expect(await prisma.mealPass.count()).toBe(0);
+    // Only the two meal-eligible students' passes (DEV channel) exist.
+    expect(await prisma.mealPass.count()).toBe(2);
   });
 
   it("is refused for a pending or suspended mess", async () => {
@@ -253,15 +258,12 @@ describe("collecting a meal", () => {
     expect(await collections()).toHaveLength(0);
   });
 
-  it("re-checks the student and the meal at scan time: deactivated, opted out, withdrawn or closed since the pass was issued", async () => {
+  it("re-checks the student and the meal at scan time: deactivated, withdrawn or closed since the pass was issued (a WhatsApp opt-out does not void a pass)", async () => {
     const r = await issue(ravi);
     const p = await issue(priya);
     expect((await as(boss).post(`${base()}/students/${ravi}/deactivate`)).status).toBe(200);
     expect(await errorOf(at(IN()).collect(kitchenTenant(), r.token, actor(kitchen)))).toMatchObject({ code: "PASS_INVALID" });
     await prisma.messMember.update({ where: { id: priya }, data: { whatsappOptedOutAt: new Date() } });
-    expect(await errorOf(at(IN()).collect(kitchenTenant(), p.token, actor(kitchen)))).toMatchObject({ code: "PASS_INVALID" });
-
-    await prisma.messMember.update({ where: { id: priya }, data: { whatsappOptedOutAt: null } });
     const closed: ClosureLookup = { forDates: async (_m, dates) => new Map(dates.map((d) => [d, { kind: "EMERGENCY" as const, wholeDay: false, mealTypeIds: [A.Lunch] }])) };
     expect(await errorOf(at(IN(), closed).collect(kitchenTenant(), p.token, actor(kitchen)))).toMatchObject({ code: "MEAL_NOT_AVAILABLE", details: { reason: "CLOSED" } });
     expect((await as(boss).post(`${base()}/menu-publications/withdraw`, { from: D, to: D })).status).toBe(201);
@@ -569,7 +571,7 @@ describe("over HTTP", () => {
 
     const summary = await as(kitchen).get(`${SCAN}/summary?date=${meal.date}`);
     expect(summary.status).toBe(200);
-    expect(summary.body.meals).toContainEqual({ mealTypeId: A.Dinner, name: "Dinner", collected: 1 });
+    expect(summary.body.meals).toContainEqual({ mealTypeId: A.Dinner, name: "Dinner", collected: 1, closed: false });
     expect(JSON.stringify(summary.body)).not.toMatch(/Ravi|98765|memberId/);
 
     const list = await as(boss).get(`${base()}/meal-collections?date=${meal.date}`);
@@ -586,7 +588,7 @@ describe("over HTTP", () => {
     const voided = await as(boss).post(`${base()}/meal-collections/${scan.body.collection.id}/void`, { reason: "Scanned the wrong student" });
     expect(voided.status).toBe(201);
     expect(voided.body.void).toMatchObject({ reason: "Scanned the wrong student", voidedByName: "Boss" });
-    expect((await as(kitchen).get(`${SCAN}/summary?date=${meal.date}`)).body.meals).toContainEqual({ mealTypeId: A.Dinner, name: "Dinner", collected: 0 });
+    expect((await as(kitchen).get(`${SCAN}/summary?date=${meal.date}`)).body.meals).toContainEqual({ mealTypeId: A.Dinner, name: "Dinner", collected: 0, closed: false });
 
     expect((await as(kitchen).post(SCAN, { token: pass.token })).body.error.code).toBe("PASS_USED");
     const next = await createMealsService(prisma).issuePass({ messId: messA, memberId: ravi, date: meal.date, mealTypeId: meal.mealTypeId, channel: "DEV" });

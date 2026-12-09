@@ -1,4 +1,4 @@
-import { enrollStudentRequestSchema, listStudentsQuerySchema, PERMISSIONS, studentParamsSchema } from "@aaharvatika/shared";
+import { enrollStudentRequestSchema, importStudentsRequestSchema, listStudentsQuerySchema, PERMISSIONS, renameStudentRequestSchema, studentParamsSchema } from "@aaharvatika/shared";
 import { Router, type Request } from "express";
 import type { PrismaClient } from "../../config/database.js";
 import { requireAuth } from "../../middleware/authenticate.js";
@@ -30,6 +30,8 @@ function studentIdOf(req: Request): string {
  * POST /:messId/students/:studentId/deactivate        end access, keep record      [manage]   → 200
  * POST /:messId/students/:studentId/reactivate        restore the same record      [manage]   → 200
  * POST /:messId/students/:studentId/wrong-number      retire a wrong number        [manage]   → 200
+ * POST /:messId/students/:studentId/name              { name } correct the name    [manage]   → 200 (audited)
+ * POST /:messId/students/import                       { rows } CSV bulk enrollment [manage]   → 200 per-row results
  */
 export function studentRouter(prisma: PrismaClient, studentService: StudentService): Router {
   const router = Router();
@@ -45,6 +47,15 @@ export function studentRouter(prisma: PrismaClient, studentService: StudentServi
   router.post("/:messId/students", manage, async (req, res) => {
     const input = validate(enrollStudentRequestSchema, req.body);
     res.status(201).json(await studentService.enroll(tenantOf(req), input, actorOf(req)));
+  });
+
+  router.post("/:messId/students/import", manage, async (req, res) => {
+    res.json(await studentService.importStudents(tenantOf(req), validate(importStudentsRequestSchema, req.body), actorOf(req)));
+  });
+
+  router.post("/:messId/students/:studentId/name", manage, async (req, res) => {
+    const { name } = validate(renameStudentRequestSchema, req.body);
+    res.json(await studentService.rename(tenantOf(req), studentIdOf(req), name, actorOf(req)));
   });
 
   router.get("/:messId/students/:studentId", view, async (req, res) => {

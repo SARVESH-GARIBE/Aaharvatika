@@ -19,10 +19,17 @@ import { createCycleService } from "./modules/billing/cycle.service.js";
 import { createLedgerService } from "./modules/billing/ledger.service.js";
 import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createSubscriptionService } from "./modules/billing/subscription.service.js";
+import { closureRouter } from "./modules/closures/closure.routes.js";
+import { createClosureService } from "./modules/closures/closure.service.js";
+import { todayRouter } from "./modules/operations/today.routes.js";
+import { shortageRouter } from "./modules/shortages/shortage.routes.js";
+import { createShortageService } from "./modules/shortages/shortage.service.js";
+import { createTodayService } from "./modules/operations/today.service.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import type { DatabaseHealthCheck } from "./modules/health/health.service.js";
 import { kitchenRouter } from "./modules/kitchen/kitchen.routes.js";
 import { mealsRouter } from "./modules/meals/meals.routes.js";
+import { createManualPassService } from "./modules/meals/manual-pass.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
 import type { ScanRateLimits } from "./modules/meals/scan-rate-limits.js";
 import { messRouter } from "./modules/mess/mess.routes.js";
@@ -34,6 +41,8 @@ import { createPublicationService } from "./modules/menus/publication.service.js
 import { createPublishedMenuService } from "./modules/menus/published-menu.service.js";
 import { createTemplateService } from "./modules/menus/template.service.js";
 import { studentRouter } from "./modules/students/student.routes.js";
+import { whatsappRouter } from "./modules/whatsapp/whatsapp.routes.js";
+import { createWhatsAppService } from "./modules/whatsapp/whatsapp.service.js";
 import { createStudentService } from "./modules/students/student.service.js";
 
 export interface AppConfig {
@@ -47,6 +56,8 @@ export interface AppConfig {
   authRateLimits: AuthRateLimits;
   /** Kitchen meal-pass scans; defaults to DEFAULT_SCAN_RATE_LIMITS. */
   scanRateLimits?: ScanRateLimits;
+  /** Whether a WhatsApp provider is connected (shown to the messwala; default false). */
+  whatsappDeliveryEnabled?: boolean;
 }
 
 export interface AppDependencies {
@@ -91,6 +102,10 @@ export function createApp(deps: AppDependencies): Express {
   const cycleService = createCycleService(prisma);
   const adjustmentService = createAdjustmentService(prisma);
   const outboxWorker = createOutboxWorker(prisma);
+  const closureService = createClosureService(prisma);
+  const todayService = createTodayService(prisma);
+  const shortageService = createShortageService(prisma);
+  const whatsappService = createWhatsAppService(prisma, { deliveryEnabled: config.whatsappDeliveryEnabled ?? false });
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -107,9 +122,13 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
-  app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, config.scanRateLimits));
-  app.use("/api/v1/messes", mealsRouter(prisma, mealsService));
+  app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, todayService, shortageService, config.scanRateLimits));
+  app.use("/api/v1/messes", mealsRouter(prisma, mealsService, createManualPassService(prisma, mealsService)));
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
+  app.use("/api/v1/messes", closureRouter(prisma, closureService));
+  app.use("/api/v1/messes", todayRouter(prisma, todayService));
+  app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
+  app.use("/api/v1/messes", shortageRouter(prisma, shortageService));
   app.use(
     "/api/v1/messes",
     menuRouter(prisma, {

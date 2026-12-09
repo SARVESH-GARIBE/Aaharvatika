@@ -68,8 +68,9 @@ describe("viewing a day", () => {
   it("marks today, and explains when there is no default template", async () => {
     setup(dayView({ date: TODAY, template: null }));
     renderApp(dayPage(TODAY));
-    expect(await screen.findByText("Today")).toBeTruthy();
-    expect(screen.getByText(/No default template is set/)).toBeTruthy();
+    expect(await screen.findByText(/No default template is set/)).toBeTruthy();
+    // ("Today" is also a navigation link now: look for the day's marker in the page itself.)
+    expect(within(screen.getByRole("main")).getByText("Today")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Choose a default template" }).getAttribute("href")).toBe("/m/0190aaaa-0000-7000-8000-00000000000a/menus/templates");
   });
 

@@ -1,6 +1,7 @@
+import { buttonClass } from "../../components/ui/styles";
 import { PERMISSIONS } from "@aaharvatika/shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useSearchParams, Link } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -61,9 +62,14 @@ export function StudentsPage() {
         }
         actions={
           canManage && active ? (
-            <Button variant="primary" onClick={() => setAdding(true)}>
-              Add student
-            </Button>
+            <>
+              <Link to={`/m/${encodeURIComponent(messId)}/students/import`} className={buttonClass("secondary")}>
+                Import CSV
+              </Link>
+              <Button variant="primary" onClick={() => setAdding(true)}>
+                Add student
+              </Button>
+            </>
           ) : null
         }
       />

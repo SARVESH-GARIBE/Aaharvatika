@@ -682,32 +682,32 @@ describe("closures", () => {
     expect((await preview()).days[0]!.closure).toBeNull();
   });
 
-  it("a whole-day closure skips its meals (CLOSED) by default; the policy is part of the digest", async () => {
+  it("a whole-day closure skips its meals (CLOSED); since Batch B the policy no longer changes that", async () => {
     closures.set(D, { kind: "HOLIDAY", wholeDay: true, reason: "Festival" });
     const view = await pubs().preview(tenantFor(messA), range("skip"));
     expect(view.days[0]!.closure).toEqual({ kind: "HOLIDAY", wholeDay: true, reason: "Festival", mealTypeIds: [] });
     expect(mealOf(view.days[0]!.meals, A.Lunch).status).toBe("CLOSED");
-    expect((await pubs().preview(tenantFor(messA), range("include"))).digest).not.toBe(view.digest);
+    expect(mealOf((await pubs().preview(tenantFor(messA), range("include"))).days[0]!.meals, A.Lunch).status).toBe("CLOSED");
     const result = await publishWith("skip");
     expect(result.created).toEqual([]);
     expect(result.skipped).toContainEqual({ date: D, mealTypeId: A.Lunch, reason: "CLOSED" });
     expect(await prisma.publishedMeal.count()).toBe(0);
   });
 
-  it("include explicitly publishes a closed day, with a warning, and records the policy", async () => {
+  it("include no longer publishes a closed day (Batch B: closed meals are never published)", async () => {
     closures.set(D, { kind: "HOLIDAY", wholeDay: true });
     const view = await pubs().preview(tenantFor(messA), range("include"));
-    expect(mealOf(view.days[0]!.meals, A.Lunch)).toMatchObject({ status: "NEW", warnings: ["CLOSED_DAY_INCLUDED"] });
+    expect(mealOf(view.days[0]!.meals, A.Lunch)).toMatchObject({ status: "CLOSED" });
     const result = await publishWith("include");
-    expect(result.created).toEqual([{ date: D, mealTypeId: A.Lunch, version: 1 }]);
-    expect(await prisma.menuPublication.findFirstOrThrow()).toMatchObject({ closedDaysPolicy: "INCLUDE" });
+    expect(result.created).toEqual([]);
+    expect(await prisma.publishedMeal.count()).toBe(0);
   });
 
-  it("a meal-level closure only warns; it never skips", async () => {
+  it("a meal-level closure skips exactly the meals it names (CLOSED, with MEAL_CLOSED)", async () => {
     closures.set(D, { kind: "EMERGENCY", wholeDay: false, mealTypeIds: [A.Lunch] });
     const view = await pubs().preview(tenantFor(messA), range("skip"));
-    expect(mealOf(view.days[0]!.meals, A.Lunch)).toMatchObject({ status: "NEW", warnings: ["MEAL_CLOSED"] });
-    expect((await publishWith("skip")).created).toHaveLength(1);
+    expect(mealOf(view.days[0]!.meals, A.Lunch)).toMatchObject({ status: "CLOSED", warnings: ["MEAL_CLOSED"] });
+    expect((await publishWith("skip")).created).toHaveLength(0);
   });
 
   it("published reads attach the LIVE closure, never a copy taken at publish time", async () => {

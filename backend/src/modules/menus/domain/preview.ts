@@ -17,8 +17,9 @@ export interface ClassifyInput {
   current: CurrentVersion | null;
   /** The meal's phase at the in-lock time; null when the meal type has no service window. */
   phase: MealPhase | null;
-  /** The date has a whole-day closure. */
-  closedWholeDay: boolean;
+  /** The mess is closed for this meal (a whole-day or a meal closure). */
+  closed: boolean;
+  /** Kept for the request contract; since Batch B a closed meal is never published either way. */
   closedDays: "skip" | "include";
 }
 
@@ -50,7 +51,8 @@ export function classifyMeal(input: ClassifyInput): Classification {
       wouldDiffer: resolvedHash !== publishedHash,
     };
   }
-  if (input.closedWholeDay && input.closedDays === "skip") return { status: "CLOSED" };
+  // Batch B: a closed meal (whole day or this meal) is never published, whatever `closedDays` says.
+  if (input.closed) return { status: "CLOSED" };
   if (!resolved) return { status: "EMPTY" };
   if (publishedHash === null) return { status: "NEW" };
   return { status: contentHash(resolved) === publishedHash ? "UNCHANGED" : "CHANGED" };

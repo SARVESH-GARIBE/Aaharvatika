@@ -64,7 +64,8 @@ export interface KitchenCollectionSummary {
   businessDate: string;
   timeZone: string;
   date: string;
-  meals: Array<{ mealTypeId: string; name: string; collected: number }>;
+  /** `closed`: the mess closed this meal (Batch B) — nothing to prepare or collect; counts stay as recorded. */
+  meals: Array<{ mealTypeId: string; name: string; collected: number; closed: boolean }>;
 }
 
 // ── Messwala ────────────────────────────────────────────────────────────────
@@ -107,4 +108,49 @@ export interface MealCollectionListResponse {
   timeZone: string;
   items: MealCollectionView[];
   totals: { active: number; voided: number };
+}
+
+// ── Manual pass (the fallback for students without WhatsApp) ──────────────────────────────────────────
+
+/** Messwala: issue a pass for one open meal, shown on screen. `replace` must be true to replace a live pass. */
+export const issueManualPassSchema = z.object({
+  date: dateString,
+  mealTypeId: z.uuid({ message: "Invalid meal type id" }),
+  replace: z.boolean().default(false),
+});
+export type IssueManualPassRequest = z.input<typeof issueManualPassSchema>;
+
+/** One meal whose collection window is open right now, for one student. */
+export interface ManualPassMealOption {
+  date: string;
+  mealTypeId: string;
+  mealName: string;
+  startsAt: string;
+  endsAt: string;
+  /** A pass that still works (not used, not replaced, not expired): issuing again must replace it explicitly. */
+  livePass: { issuedAt: string; channel: "WHATSAPP" | "DEV" | "MESSWALA" } | null;
+  collected: boolean;
+}
+
+export interface ManualPassOptionsResponse {
+  timeZone: string;
+  /** False for a deactivated student or a wrong number: no pass can be issued. */
+  eligible: boolean;
+  meals: ManualPassMealOption[];
+}
+
+export interface ManualPassResponse {
+  passId: string;
+  /** The pass itself (what the QR code holds). Shown once; never stored, logged or put in a URL. */
+  token: string;
+  /** The QR code of `token`: `size` × `size` modules, one string of "0"/"1" per row. */
+  qr: { size: number; rows: string[] };
+  studentName: string;
+  date: string;
+  mealTypeId: string;
+  mealName: string;
+  validFrom: string;
+  validUntil: string;
+  /** How many earlier live passes this one replaced (0 unless `replace` was true). */
+  replaced: number;
 }

@@ -46,7 +46,7 @@ describe("kitchen meal collection: scanning", () => {
     const api = setup();
     const { user } = renderApp("/kitchen/collect");
     expect(await screen.findByRole("listitem", { name: "Lunch: 12 collected" })).toBeTruthy();
-    api.on("GET", SUMMARY_API, ok(kitchenSummary({ meals: [{ mealTypeId: "b", name: "Breakfast", collected: 41 }, { mealTypeId: "l", name: "Lunch", collected: 13 }] })));
+    api.on("GET", SUMMARY_API, ok(kitchenSummary({ meals: [{ mealTypeId: "b", name: "Breakfast", collected: 41, closed: false }, { mealTypeId: "l", name: "Lunch", collected: 13, closed: false }] })));
     await scan(user, TOKEN_A);
     expect(await screen.findByRole("listitem", { name: "Lunch: 13 collected" })).toBeTruthy();
     expect(screen.getByText("54")).toBeTruthy(); // total
@@ -161,13 +161,13 @@ describe("kitchen meal collection: today's counts and access", () => {
     expect(await screen.findByText("This mess is suspended")).toBeTruthy();
   });
 
-  it("the kitchen tabs switch between collecting and menus, and link to nothing in the Messwala Panel", async () => {
+  it("the kitchen tabs switch between today, collecting and menus, and link to nothing in the Messwala Panel", async () => {
     const api = setup();
     api.on("GET", "/kitchen/published-menus", fail(500, "INTERNAL_ERROR"));
     const { user } = renderApp("/kitchen/collect");
     const nav = await screen.findByRole("navigation", { name: "Kitchen" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/kitchen/collect", "/kitchen/menu"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/kitchen/today", "/kitchen/collect", "/kitchen/menu"]);
     expect(within(nav).getByRole("link", { name: "Collect meals" }).getAttribute("aria-current")).toBe("page");
     await user.click(within(nav).getByRole("link", { name: "Published menus" }));
     await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));

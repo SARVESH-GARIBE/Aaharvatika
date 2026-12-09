@@ -5,7 +5,7 @@ import { glassDark, glassWhite } from "../../components/ui/styles";
 import { mealImage } from "../../lib/images";
 import { formatMenuDate } from "../menu-days/day-state";
 import { closureText } from "../publishing/PreviewView";
-import { serviceStatus, type ServiceTone } from "./menu-status";
+import { mealClosed, serviceStatus, type ServiceTone } from "./menu-status";
 
 const TONE: Record<ServiceTone, BadgeTone> = { changeable: "warning", final: "info", serving: "success", ended: "neutral" };
 
@@ -30,7 +30,7 @@ export function PublishedMenuDay({ day, businessDate, timeZone }: { day: Publish
       ) : (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {day.meals.map((meal) => (
-            <MealCard key={meal.mealTypeId} meal={meal} date={day.date} timeZone={timeZone} />
+            <MealCard key={meal.mealTypeId} meal={meal} date={day.date} timeZone={timeZone} closed={mealClosed(day, meal.mealTypeId)} />
           ))}
         </ul>
       )}
@@ -38,8 +38,9 @@ export function PublishedMenuDay({ day, businessDate, timeZone }: { day: Publish
   );
 }
 
-function MealCard({ meal, date, timeZone }: { meal: PublishedMealView; date: string; timeZone: string }) {
-  const status = serviceStatus(meal, date, timeZone);
+function MealCard({ meal, date, timeZone, closed }: { meal: PublishedMealView; date: string; timeZone: string; closed: boolean }) {
+  // A meal the mess closed after publishing is not prepared or collected: say so instead of its service status.
+  const status = closed ? { text: "Closed — no service", tone: "ended" as const } : serviceStatus(meal, date, timeZone);
   return (
     <ImageSurface
       as="li"
@@ -51,7 +52,7 @@ function MealCard({ meal, date, timeZone }: { meal: PublishedMealView; date: str
     >
       <div className={`${glassDark} flex flex-wrap items-center justify-between gap-2 px-4 py-3`}>
         <h3 className="text-lg font-semibold text-white">{meal.name}</h3>
-        <Badge tone={TONE[status.tone]}>{status.text}</Badge>
+        <Badge tone={closed ? "warning" : TONE[status.tone]}>{status.text}</Badge>
       </div>
       {/* Compact white glass, the same as the day editor's meal cards. */}
       <div className={`${glassWhite} mt-auto space-y-1 px-3.5 py-3`}>

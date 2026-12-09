@@ -1,4 +1,4 @@
-import { collectRequestSchema, kitchenCollectionSummaryQuerySchema, PERMISSIONS, publishedMenusQuerySchema } from "@aaharvatika/shared";
+import { collectRequestSchema, kitchenCollectionSummaryQuerySchema, PERMISSIONS, publishedMenusQuerySchema, reportShortageSchema, todayQuerySchema } from "@aaharvatika/shared";
 import { Router } from "express";
 import type { PrismaClient } from "../../config/database.js";
 import { requireAuth } from "../../middleware/authenticate.js";
@@ -8,6 +8,8 @@ import type { MealsService } from "../meals/meals.service.js";
 import { createScanRateLimiters, DEFAULT_SCAN_RATE_LIMITS, type ScanRateLimits } from "../meals/scan-rate-limits.js";
 import { dateOf, withRange } from "../menus/menu.routes.js";
 import type { PublishedMenuService } from "../menus/published-menu.service.js";
+import type { TodayService } from "../operations/today.service.js";
+import type { ShortageService } from "../shortages/shortage.service.js";
 
 /** With no dates, the kitchen sees today (the mess's business date) and the next six days. */
 export const KITCHEN_DEFAULT_DAYS = 7;
@@ -24,11 +26,17 @@ export const KITCHEN_DEFAULT_DAYS = 7;
  *
  * POST /collections { token }        scan a student's meal pass (rate-limited per account)       [meals:collect] → 201
  * GET  /collections/summary?date     ACTIVE collection COUNTS per published meal (default today)  [meals:collect] → 200
+ * GET  /today?date                   the Today read (counts, preparation, menus, closures) — the SAME calculation as
+ *                                    the messwala's, without billing "needs attention" items            [meals:collect] → 200
+ * POST /shortages { mealTypeId, itemNames } report a shortage of one of today's meals (sends nothing)   [shortages:report] → 201
+ * GET  /shortages                    today's reports and whether a messwala decided them             [shortages:report] → 200
  */
 export function kitchenRouter(
   prisma: PrismaClient,
   published: PublishedMenuService,
   meals: MealsService,
+  today: TodayService,
+  shortages: ShortageService,
   scanLimits: ScanRateLimits = DEFAULT_SCAN_RATE_LIMITS,
 ): Router {
   const router = Router();
@@ -58,6 +66,22 @@ export function kitchenRouter(
   router.get("/collections/summary", collect, async (req, res) => {
     const { date } = validate(kitchenCollectionSummaryQuerySchema, req.query);
     res.json(await meals.kitchenSummary(tenantOf(req), date));
+  });
+
+  router.get("/today", collect, async (req, res) => {
+    const { date } = validate(todayQuerySchema, req.query);
+    res.json(await today.today(tenantOf(req), "KITCHEN", date));
+  });
+
+  const report = requireKitchenMess(prisma, PERMISSIONS.SHORTAGES_REPORT);
+
+  router.post("/shortages", report, async (req, res) => {
+    const input = validate(reportShortageSchema, req.body);
+    res.status(201).json(await shortages.report(tenantOf(req), input, { userId: authOf(req).userId, ipAddress: req.ip }));
+  });
+
+  router.get("/shortages", report, async (req, res) => {
+    res.json(await shortages.kitchenList(tenantOf(req)));
   });
 
   return router;

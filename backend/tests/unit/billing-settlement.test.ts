@@ -268,3 +268,86 @@ describe("posting cycle for manual entries", () => {
     expect(postingCycle([], "2026-12-05")).toBeNull();
   });
 });
+
+describe("closures (Batch B, approved decisions A and B)", () => {
+  const D = "2026-12-15";
+  const order = (kind: "EXTRA_ITEM" | "EXTRA_MEAL" | "GUEST_MEAL", date: string, mealTypeId: string, extra: Partial<MonthFacts["adjustments"][number]> = {}) => ({
+    id: id(), kind, date, mealTypeId, quantity: 2, unitPricePaise: 1000n, cancelled: false, cancellation: null, ...extra,
+  });
+  const closed = (kind: "HOLIDAY" | "WEEKLY_OFF" | "EMERGENCY", ...slots: Array<[string, string]>) => new Map(slots.map(([d, m]) => [slotKey(d, m), kind] as const));
+  const only = (d: string, m: string) => new Set([slotKey(d, m)]);
+
+  it("a planned HOLIDAY on a covered meal gives the existing closure credit, even if its menu was published", () => {
+    const entries = expectedEntries(facts({ closures: closed("HOLIDAY", [D, LUNCH]) }), POLICY);
+    expect(entries).toEqual([{ baseKey: `closure:${SUB}:${D}:${LUNCH}`, type: "CLOSURE_CREDIT", amountPaise: -5000n, serviceDate: D, mealTypeId: LUNCH }]);
+  });
+
+  it("a WEEKLY_OFF on a covered meal gives the existing closure credit; the open meal of that day is untouched", () => {
+    const entries = expectedEntries(facts({ closures: closed("WEEKLY_OFF", [D, DINNER]) }), POLICY);
+    expect(entries.map((e) => [e.type, e.mealTypeId, e.amountPaise])).toEqual([["CLOSURE_CREDIT", DINNER, -4550n]]);
+  });
+
+  it("an EMERGENCY gives NO closure credit — collected or not, served (published) or not", () => {
+    const notCollected = expectedEntries(facts({ closures: closed("EMERGENCY", [D, LUNCH]) }), POLICY, only(D, LUNCH));
+    expect(notCollected).toEqual([]);
+    const collectedFirst = expectedEntries(facts({ closures: closed("EMERGENCY", [D, LUNCH]), collections: [collection(D, LUNCH)] }), POLICY, only(D, LUNCH));
+    expect(collectedFirst).toEqual([]);
+    const neverPublished = expectedEntries(facts({ served: new Set(), closures: closed("EMERGENCY", [D, LUNCH]) }), POLICY, only(D, LUNCH));
+    expect(neverPublished).toEqual([]);
+    // Without the closure the same unpublished meal WOULD get closure credit (the existing rule).
+    expect(expectedEntries(facts({ served: new Set() }), POLICY, only(D, LUNCH)).map((e) => e.type)).toEqual(["CLOSURE_CREDIT"]);
+  });
+
+  it("EMERGENCY keeps the ordinary skip credit of a student who skipped on time (no new rule)", () => {
+    const s = skip(D, LUNCH);
+    const entries = expectedEntries(facts({ closures: closed("EMERGENCY", [D, LUNCH]), adjustments: [s] }), POLICY, only(D, LUNCH));
+    expect(entries.map((e) => [e.type, e.amountPaise])).toEqual([["SKIP_CREDIT", -2500n]]);
+  });
+
+  for (const kind of ["HOLIDAY", "WEEKLY_OFF", "EMERGENCY"] as const) {
+    it(`${kind}: undelivered extra items and extra meals are waived — even after the cancellation deadline`, () => {
+      const item = order("EXTRA_ITEM", D, LUNCH);
+      const meal = order("EXTRA_MEAL", D, LUNCH);
+      const lateCancelled = order("EXTRA_ITEM", D, LUNCH, { cancelled: true, cancellation: "LATE_OVERRIDE" });
+      const entries = expectedEntries(facts({ closures: closed(kind, [D, LUNCH]), adjustments: [item, meal, lateCancelled] }), POLICY, only(D, LUNCH));
+      expect(entries.filter((e) => e.type === "ADDON_CHARGE")).toEqual([]);
+    });
+  }
+
+  it("EMERGENCY: extras DELIVERED before the closure (meal collected) stay charged", () => {
+    const item = order("EXTRA_ITEM", D, LUNCH);
+    const entries = expectedEntries(facts({ closures: closed("EMERGENCY", [D, LUNCH]), adjustments: [item], collections: [collection(D, LUNCH)] }), POLICY, only(D, LUNCH));
+    expect(entries).toEqual([{ baseKey: `order:${item.id}`, type: "ADDON_CHARGE", amountPaise: 2000n, serviceDate: D, mealTypeId: LUNCH }]);
+  });
+
+  it("an extra meal outside the plan, delivered before an emergency closure, stays charged; undelivered is waived", () => {
+    const f = (collections: MonthFacts["collections"]) =>
+      facts({ subscriptions: [], closures: closed("EMERGENCY", [D, LUNCH]), adjustments: [order("EXTRA_MEAL", D, LUNCH)], collections });
+    expect(expectedEntries(f([collection(D, LUNCH)]), POLICY).map((e) => e.amountPaise)).toEqual([2000n]);
+    expect(expectedEntries(f([]), POLICY)).toEqual([]);
+  });
+
+  it("a guest meal (recorded after serving) keeps its charge on a closed meal", () => {
+    const guest = order("GUEST_MEAL", D, DINNER);
+    const entries = expectedEntries(facts({ closures: closed("EMERGENCY", [D, DINNER]), adjustments: [guest] }), POLICY, only(D, DINNER));
+    expect(entries.map((e) => e.baseKey)).toEqual([`order:${guest.id}`]);
+  });
+
+  it("ordinary days keep R3 unchanged: an uncollected, late-cancelled order is still charged; an on-time one is not", () => {
+    const late = order("EXTRA_ITEM", D, LUNCH, { cancelled: true, cancellation: "LATE_OVERRIDE" });
+    const onTime = order("EXTRA_ITEM", D, LUNCH, { cancelled: true, cancellation: "ON_TIME" });
+    const live = order("EXTRA_MEAL", D, LUNCH);
+    // A closure of ANOTHER meal of the same day changes nothing for this one.
+    const entries = expectedEntries(facts({ closures: closed("EMERGENCY", [D, DINNER]), adjustments: [late, onTime, live] }), POLICY, only(D, LUNCH));
+    expect(entries.map((e) => e.baseKey).sort()).toEqual([`order:${late.id}`, `order:${live.id}`].sort());
+  });
+
+  it("is pure and repeatable: the same facts always give the same entries, and a re-run plans nothing new", () => {
+    const f = facts({ closures: closed("HOLIDAY", [D, LUNCH], [D, DINNER]), adjustments: [order("EXTRA_ITEM", D, LUNCH)] });
+    const first = expectedEntries(f, POLICY);
+    expect(expectedEntries(f, POLICY)).toEqual(first);
+    const existing: ExistingMealEntry[] = first.map((e, i) => ({ id: `e${i}`, sourceKey: e.baseKey, type: e.type, amountPaise: e.amountPaise, serviceDate: e.serviceDate, mealTypeId: e.mealTypeId, reversed: false }));
+    expect(planSettlement(first, existing)).toEqual({ inserts: [], reversals: [] });
+    expect(total(first)).toBe(-9550n);
+  });
+});

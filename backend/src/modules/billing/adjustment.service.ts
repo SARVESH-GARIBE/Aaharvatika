@@ -164,6 +164,11 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
 
         await lockMealSlot(tx, messId, input.date, input.mealTypeId, options.pause); // L0 → L1 → L2
         await lockAccount(tx, messId, input.memberId); // L3
+        // Closures are written holding L1 of the month exclusive, so under our L1 (shared) this answer is final.
+        const [closed] = await tx.$queryRaw<{ kind: string }[]>`
+          SELECT kind::text AS kind FROM mess_closed_meals(${messId}::uuid, ${input.date}::date, ${input.date}::date)
+           WHERE meal_type_id = ${input.mealTypeId}::uuid`;
+        if (closed) throw new AppError(409, "MEAL_CLOSED", "The mess is closed for this meal, so nothing can be recorded for it", { closureKind: closed.kind });
         const { cycle, policy } = await monthRules(tx, messId, input.date);
         const window = await windowAndCutoff(tx, messId, input.mealTypeId, input.date, policy.skipCutoffMinutes);
         if (!window) throw AppError.conflict("NO_SERVICE_TIME", "This meal has no service time on that date");

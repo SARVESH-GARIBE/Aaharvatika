@@ -145,7 +145,7 @@ export function buildDays(input: {
         resolved: resolved?.content ?? null,
         current,
         phase,
-        closedWholeDay: false,
+        closed: false,
         closedDays: "skip",
       }).status;
       const cell = cellByType.get(type.id);

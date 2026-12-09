@@ -1,0 +1,85 @@
+import { randomUUID } from "node:crypto";
+
+/**
+ * The WhatsApp provider boundary (W2). The application never talks to Meta directly: a provider takes one outbound
+ * message and either accepts it (returns the provider's message id) or throws WhatsAppSendError.
+ *
+ * "Accepted" is NOT "delivered": delivery and read receipts arrive later through provider status callbacks
+ * (WhatsAppDispatcher.recordStatus). Only two providers exist today:
+ *   - "disabled" (default): nothing is sent; messages stay QUEUED and the dashboard says WhatsApp is not connected;
+ *   - "mock" (development and tests only, refused in production): records messages in memory, never claims delivery.
+ * A Meta Cloud API provider is deliberately NOT implemented until credentials and approval exist.
+ */
+
+export type OutboundMessage =
+  | { kind: "OPT_IN_CONFIRMED"; to: string; messName: string }
+  | {
+      kind: "MEAL_PASS";
+      to: string;
+      messName: string;
+      mealName: string;
+      date: string;
+      /** The pass token (rendered as a QR code by a real provider). Never stored or logged. */
+      token: string;
+      validFrom: Date;
+      validUntil: Date;
+      timeZone: string;
+    }
+  | { kind: "PASS_UNAVAILABLE"; to: string; messName: string; reason: string }
+  | { kind: "COLLECTION_CONFIRMED"; to: string; messName: string; mealName: string; date: string; collectedAt: Date; timeZone: string }
+  /** D14 fixed wording: the meal and the affected item names only, phrased "if you have not collected yet". */
+  | { kind: "SHORTAGE_NOTICE"; to: string; messName: string; mealName: string; date: string; itemNames: string[] };
+
+export interface WhatsAppProvider {
+  readonly name: "disabled" | "mock";
+  /** Whether anything can actually be sent. */
+  readonly enabled: boolean;
+  /** `idempotencyKey` is stable per message attempt. */
+  send(message: OutboundMessage, idempotencyKey: string): Promise<{ providerMessageId: string }>;
+}
+
+/** A refused or failed send. `retryable` false = do not try again (e.g. not a WhatsApp number). */
+export class WhatsAppSendError extends Error {
+  constructor(
+    readonly code: string,
+    readonly retryable: boolean,
+  ) {
+    super(`WhatsApp send failed: ${code}`);
+    this.name = "WhatsAppSendError";
+  }
+}
+
+export function createDisabledProvider(): WhatsAppProvider {
+  return {
+    name: "disabled",
+    enabled: false,
+    send: () => Promise.reject(new WhatsAppSendError("PROVIDER_NOT_CONFIGURED", true)),
+  };
+}
+
+export interface MockWhatsAppProvider extends WhatsAppProvider {
+  readonly name: "mock";
+  /** Everything accepted, in order (in memory only). */
+  readonly sent: Array<OutboundMessage & { providerMessageId: string; idempotencyKey: string }>;
+  /** Make the next sends fail with these errors, one per send. */
+  failNext(...errors: WhatsAppSendError[]): void;
+}
+
+export function createMockProvider(): MockWhatsAppProvider {
+  if (process.env["NODE_ENV"] === "production") throw new Error("The mock WhatsApp provider cannot be used in production");
+  const failures: WhatsAppSendError[] = [];
+  const sent: MockWhatsAppProvider["sent"] = [];
+  return {
+    name: "mock",
+    enabled: true,
+    sent,
+    failNext: (...errors) => void failures.push(...errors),
+    send: (message, idempotencyKey) => {
+      const failure = failures.shift();
+      if (failure) return Promise.reject(failure);
+      const providerMessageId = `mock-${randomUUID()}`;
+      sent.push({ ...message, providerMessageId, idempotencyKey });
+      return Promise.resolve({ providerMessageId });
+    },
+  };
+}

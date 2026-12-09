@@ -1,6 +1,6 @@
 import type { PublishedMealView } from "@aaharvatika/shared";
 import { describe, expect, it } from "vitest";
-import { kitchenSummary, serviceStatus } from "./menu-status";
+import { kitchenSummary, mealClosed, serviceStatus } from "./menu-status";
 
 const TZ = "Asia/Kolkata";
 const meal = (name: string, date: string, phase: PublishedMealView["service"]["phase"], lockHHMM = "06:00"): PublishedMealView => ({
@@ -41,5 +41,29 @@ describe("kitchenSummary (hero figures, only from the published read)", () => {
       kitchenSummary({ businessDate: "2026-12-07", timeZone: TZ, days: [{ date: "2026-12-08", closure: null, meals: [meal("Lunch", "2026-12-08", "OPEN")] }] }),
     ).toEqual({ todayCount: 0, todayFinal: 0, nextFinal: { meal: "Lunch, Tue, 8 Dec", at: "11:30" } });
     expect(kitchenSummary({ businessDate: "2026-12-07", timeZone: TZ, days: [] })).toEqual({ todayCount: 0, todayFinal: 0, nextFinal: null });
+  });
+});
+
+describe("closed meals (Batch B)", () => {
+  it("a meal is closed by a whole-day closure or one naming it", () => {
+    expect(mealClosed({ closure: null }, "Lunch")).toBe(false);
+    expect(mealClosed({ closure: { kind: "EMERGENCY", wholeDay: false, reason: "Gas", mealTypeIds: ["Lunch"] } }, "Lunch")).toBe(true);
+    expect(mealClosed({ closure: { kind: "EMERGENCY", wholeDay: false, reason: "Gas", mealTypeIds: ["Lunch"] } }, "Dinner")).toBe(false);
+    expect(mealClosed({ closure: { kind: "HOLIDAY", wholeDay: true, reason: null, mealTypeIds: [] } }, "Dinner")).toBe(true);
+  });
+
+  it("closed meals are left out of the kitchen's figures (nothing to prepare)", () => {
+    const summary = kitchenSummary({
+      businessDate: "2026-12-07",
+      timeZone: TZ,
+      days: [
+        {
+          date: "2026-12-07",
+          closure: { kind: "EMERGENCY", wholeDay: false, reason: "Gas", mealTypeIds: ["Lunch"] },
+          meals: [meal("Lunch", "2026-12-07", "OPEN", "06:00"), meal("Dinner", "2026-12-07", "LOCKED")],
+        },
+      ],
+    });
+    expect(summary).toEqual({ todayCount: 1, todayFinal: 1, nextFinal: null });
   });
 });

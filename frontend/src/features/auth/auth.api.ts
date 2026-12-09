@@ -1,4 +1,4 @@
-import type { CurrentUserResponse, LoginRequest } from "@aaharvatika/shared";
+import type { CurrentUserResponse, LoginRequest, RegisterRequest } from "@aaharvatika/shared";
 import { api, ApiError } from "../../lib/api-client";
 
 /** The signed-in user, or null if there is no valid session (that is not an error here). */
@@ -13,3 +13,5 @@ export async function fetchMe(): Promise<CurrentUserResponse | null> {
 
 export const login = (body: LoginRequest) => api<CurrentUserResponse>("/auth/login", { method: "POST", body });
 export const logout = () => api<void>("/auth/logout", { method: "POST", body: {} });
+
+export const register = (body: RegisterRequest) => api<CurrentUserResponse>("/auth/register", { method: "POST", body });

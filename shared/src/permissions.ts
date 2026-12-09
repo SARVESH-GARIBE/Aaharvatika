@@ -42,6 +42,10 @@ export const PERMISSIONS = {
   BILLING_MANAGE: "billing:manage",
   /** MESSWALA: record payments and refunds, and reverse payment, refund and adjustment entries (audited). */
   PAYMENTS_RECORD: "payments:record",
+  /** KITCHEN (decision D13): report a shortage of one of today's meals. A report alone never sends anything. */
+  SHORTAGES_REPORT: "shortages:report",
+  /** MESSWALA (decision D13): authorize (or dismiss) a shortage notice to students who have not collected. */
+  SHORTAGES_AUTHORIZE: "shortages:authorize",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -63,7 +67,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.BILLING_VIEW,
     PERMISSIONS.BILLING_MANAGE,
     PERMISSIONS.PAYMENTS_RECORD,
+    PERMISSIONS.SHORTAGES_AUTHORIZE,
   ],
-  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT],
+  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT],
   STUDENT: [],
 };

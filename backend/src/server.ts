@@ -7,6 +7,9 @@ import { DEFAULT_SCRYPT_PARAMS } from "./modules/auth/password.js";
 import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
 import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
+import { createMealsService } from "./modules/meals/meals.service.js";
+import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
+import { createDisabledProvider, createMockProvider } from "./modules/whatsapp/provider.js";
 import { createShutdown } from "./shared/shutdown.js";
 
 /** On shutdown: how long in-flight requests may take before they are cut off. */
@@ -15,6 +18,8 @@ const DRAIN_TIMEOUT_MS = 8_000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 /** The in-process billing outbox sweep (late meal events after a month closed; decision N5). */
 const OUTBOX_SWEEP_MS = 60_000;
+/** The WhatsApp send queue sweep (W2); passes are time-sensitive. */
+const WHATSAPP_SWEEP_MS = 10_000;
 
 function startEnvironment() {
   try {
@@ -40,6 +45,7 @@ const app = createApp({
     trustProxyHops: env.TRUST_PROXY_HOPS,
     passwordHashing: DEFAULT_SCRYPT_PARAMS,
     authRateLimits: DEFAULT_AUTH_RATE_LIMITS,
+    whatsappDeliveryEnabled: env.WHATSAPP_PROVIDER !== "disabled",
   },
 });
 
@@ -81,10 +87,33 @@ const outboxSweep = setInterval(() => {
 }, OUTBOX_SWEEP_MS);
 outboxSweep.unref();
 
+// WhatsApp delivery (W2). With the provider disabled nothing is sent and the sweep does not run.
+const whatsappProvider = env.WHATSAPP_PROVIDER === "mock" ? createMockProvider() : createDisabledProvider();
+const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappProvider, createMealsService(prisma));
+let dispatching = false;
+const whatsappSweep = whatsappProvider.enabled
+  ? setInterval(() => {
+      if (dispatching) return;
+      dispatching = true;
+      whatsappDispatcher
+        .run()
+        .then((r) => {
+          if (r.sent + r.failed + r.retried + r.cancelled > 0) logger.info({ whatsapp: r, provider: whatsappProvider.name }, "WhatsApp sweep");
+        })
+        .catch((err: unknown) => logger.error({ err }, "WhatsApp sweep failed"))
+        .finally(() => {
+          dispatching = false;
+        });
+    }, WHATSAPP_SWEEP_MS)
+  : null;
+whatsappSweep?.unref();
+if (whatsappProvider.name === "mock") logger.warn("WHATSAPP_PROVIDER=mock: messages are recorded in memory only and never reach anyone");
+
 const shutdown = createShutdown({
   server,
   disconnect: () => {
     clearInterval(outboxSweep);
+    if (whatsappSweep) clearInterval(whatsappSweep);
     return prisma.$disconnect();
   },
   logger,

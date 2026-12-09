@@ -229,8 +229,15 @@ function SummaryPanel({ summary }: { summary: ReturnType<typeof useKitchenCollec
         <>
           <ul aria-label="Collections per meal" className="divide-y divide-line rounded-lg border border-line">
             {summary.data.meals.map((m) => (
-              <li key={m.mealTypeId} aria-label={`${m.name}: ${m.collected} collected`} className="flex items-center justify-between gap-3 px-4 py-3">
-                <span className="font-medium text-charcoal">{m.name}</span>
+              <li
+                key={m.mealTypeId}
+                aria-label={`${m.name}: ${m.collected} collected${m.closed ? ", closed" : ""}`}
+                className="flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <span className="flex items-center gap-2 font-medium text-charcoal">
+                  {m.name}
+                  {m.closed ? <span className="rounded-full border border-warning-200 bg-warning-50 px-2 py-0.5 text-xs font-medium text-warning-900">Closed — no service</span> : null}
+                </span>
                 <span className="text-2xl font-semibold tabular-nums text-charcoal">{m.collected}</span>
               </li>
             ))}

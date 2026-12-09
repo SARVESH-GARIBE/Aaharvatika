@@ -37,8 +37,12 @@ describe("role model", () => {
       PERMISSIONS.BILLING_VIEW,
       PERMISSIONS.BILLING_MANAGE,
       PERMISSIONS.PAYMENTS_RECORD,
+      PERMISSIONS.SHORTAGES_AUTHORIZE,
     ]);
-    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT]);
+    // D13: the kitchen reports shortages; only a messwala authorizes a notice.
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT]);
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.SHORTAGES_AUTHORIZE);
+    expect(ROLE_PERMISSIONS.MESSWALA).not.toContain(PERMISSIONS.SHORTAGES_REPORT);
     // The kitchen records collections and sees counts, never who collected, and can never void.
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VIEW);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VOID);
@@ -68,7 +72,7 @@ describe("role model", () => {
     const menuKeys = Object.values(PERMISSIONS).filter((p) => p.startsWith("menus:")).join(" ");
     expect(menuKeys).not.toMatch(/correct|collect|qr|shortage/i);
     // The complete set: nothing beyond the approved keys (Step 7 · M2 adds the three meals:* keys; Payments M4a
-    // adds billing:view and billing:manage; M4b adds payments:record).
+    // adds billing:view and billing:manage; M4b adds payments:record; W4 adds the two shortages:* keys from D13).
     expect(Object.values(PERMISSIONS).sort()).toEqual(
       [
         "mess:view",
@@ -81,6 +85,8 @@ describe("role model", () => {
         "meals:collect",
         "meals:view",
         "meals:void",
+        "shortages:report",
+        "shortages:authorize",
         "billing:view",
         "billing:manage",
         "payments:record",

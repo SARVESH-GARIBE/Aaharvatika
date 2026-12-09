@@ -14,6 +14,8 @@ export type AuditAction =
   | "member.deactivated"
   | "member.reactivated"
   | "member.marked_wrong_number"
+  | "member.renamed"
+  | "students.imported"
   | "meal_type.created"
   | "meal_type.renamed"
   | "meal_type.reordered"
@@ -59,7 +61,18 @@ export type AuditAction =
   | "meal_adjustment.cancelled_late"
   | "billing.late_correction_posted"
   | "billing.uncovered_collection_dismissed"
-  | "billing.outbox_retry_requested";
+  | "billing.outbox_retry_requested"
+  | "closure.created"
+  | "closure.lifted"
+  | "weekly_off.created"
+  | "weekly_off.ended"
+  | "whatsapp.invite_created"
+  | "whatsapp.invite_revoked"
+  | "whatsapp.opted_in"
+  | "whatsapp.opted_out"
+  | "shortage.reported"
+  | "shortage.authorized"
+  | "shortage.dismissed";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -76,7 +89,11 @@ export interface AuditEntry {
     | "ledger_entry"
     | "billing_cycle"
     | "meal_adjustment"
-    | "billing_outbox";
+    | "billing_outbox"
+    | "meal_closure"
+    | "weekly_off"
+    | "whatsapp_invite"
+    | "meal_shortage";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

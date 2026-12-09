@@ -293,7 +293,9 @@ detected by format.
 
 **Confirmation gate.** Enrolment by a messwala is only a claim. `MessMember.whatsappConfirmedAt`
 is null until the number's holder confirms that membership; until then it grants no WhatsApp
-access. Nothing sets it yet, so **no student has WhatsApp access today**.
+access. Since W1 it is set only when the student sends a one-time code (handed over in person by the mess) from
+the enrolled number; see [API_DOCUMENTATION.md](API_DOCUMENTATION.md#whatsapp--opt-in-opt-out-and-pass-delivery-w1w2).
+**WhatsApp is optional:** meal eligibility never depends on it (`modules/students/eligibility.ts`).
 
 Requirements before any WhatsApp feature is built (not implemented):
 
@@ -371,6 +373,12 @@ collection counts), and never `meals:view` or `meals:void`. **Each operational f
 inventory, wastage, …) must define and get agreement on its kitchen-staff permissions before it
 is implemented.** Nothing is granted by default.
 
+**Decision (2026-12-09): full operational visibility for kitchen staff.** Kitchen staff will see expected meal counts,
+preparation information, published menus and collection progress for their mess (Daily Operations, Batch C), through
+the kitchen route family only (`/api/v1/kitchen/…`, mess derived from the kitchen membership). This never includes
+student phone numbers or the student/member directory: the member, student, billing and collection-list routes stay
+messwala-only (tested in `backend/tests/integration/onboarding.test.ts`).
+
 ### Billing permissions (M4a–M4c)
 
 `billing:view`, `billing:manage` and `payments:record` (M4b: payments, refunds, reversals) belong to `MESSWALA` only. Kitchen staff and students have no billing
@@ -421,7 +429,10 @@ requests are not audited.
 | Payments · M4b | Ledger, payments, refunds, reversals, manual adjustments | Implemented, awaiting review |
 | Payments · M4c | Meal adjustments, settlement, cycles, the billing outbox, statements | Implemented, awaiting review |
 | Payments · M4d | Messwala billing screens | Implemented, awaiting review |
-| WhatsApp · W1–W5 | The former Step 7 M4–M8, with the same scope and order. W1 is the opt-out flow and W2 is WhatsApp delivery and pass requests | Not started |
+| WhatsApp · W1–W2 | Opt-in with an in-person code, opt-out, consent history; pass requests and the send queue (mock/disabled provider; no live Meta provider or webhook yet) | Implemented, awaiting review |
+| Manual meal pass | Messwala shows a pass (QR + print) on the student page; same issuing rules, no WhatsApp needed | Implemented, awaiting review |
+| WhatsApp · W3–W4 | Collection confirmations; kitchen shortage reports, messwala-authorized notices to students who have not collected | Implemented, awaiting review |
+| WhatsApp · W5 | Live Meta provider, signed webhook, delivery receipts, approved templates | Not started (needs credentials and approval) |
 
 ### Future platform operations (roadmap)
 
@@ -557,8 +568,15 @@ tablet at the counter:
 
 **Not implemented yet:** camera scanning. There is no QR decoder in the frontend and no camera-permission flow;
 decision D8 (iOS support with a small decoder library) is still to be chosen. Hand-held scanners and typed codes
-work now. **Passes are not yet delivered to students:** WhatsApp delivery is a later milestone; in development a
-pass is issued with `npm run meal:pass -w @aaharvatika/backend`.
+work now. Passes reach students over WhatsApp (W2, through the send queue) or, without WhatsApp, as a **manual pass**
+a messwala shows on the student page (`ManualPassPanel`: the server's QR matrix drawn as one SVG path, a Print
+button that prints only the pass). Both are issued by `MealsService.issuePass`; a working pass is never replaced
+without the explicit "Replace pass" confirmation. The token is held only in component memory, never in a URL or the
+query cache. In development a pass can also be issued with `npm run meal:pass -w @aaharvatika/backend`.
+
+**Shortages (W4).** Kitchen Today has "Report shortage" (open meals only; ticked published items or the whole meal).
+`/m/:messId/shortages` (messwala, `shortages:authorize`) authorizes or dismisses each report, then shows the notices
+by delivery status; "Sent" is labelled as not yet confirmed delivered.
 
 ### Billing screens (Payments · M4d)
 

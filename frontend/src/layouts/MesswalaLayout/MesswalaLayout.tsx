@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { BellIcon, CalendarIcon, ClipboardCheckIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, ReceiptIcon, UsersIcon, WalletIcon } from "../../components/ui/icons";
+import { BellIcon, CalendarIcon, ClipboardCheckIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, ReceiptIcon, UsersIcon, WalletIcon, WarningIcon } from "../../components/ui/icons";
+import { Link } from "react-router";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 import { can } from "../../features/auth/permissions";
@@ -106,11 +107,45 @@ export function MesswalaLayout() {
           </div>
 
           <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
+            {can(membership.role, PERMISSIONS.MEALS_VIEW) ? (
+              <NavGroup label="Daily">
+                <GuardedNavLink to={`${base}/today`} className={({ isActive }) => navItem(isActive)}>
+                  <ClipboardCheckIcon className="size-5 shrink-0" />
+                  Today
+                </GuardedNavLink>
+              </NavGroup>
+            ) : null}
+            {can(membership.role, PERMISSIONS.MENUS_MANAGE) || can(membership.role, PERMISSIONS.MEMBERS_MANAGE) ? (
+              <NavGroup label="Mess">
+                {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
+                  <GuardedNavLink to={`${base}/setup`} className={({ isActive }) => navItem(isActive)}>
+                    <GridIcon className="size-5 shrink-0" />
+                    Mess setup
+                  </GuardedNavLink>
+                ) : null}
+                {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
+                  <GuardedNavLink to={`${base}/closures`} className={({ isActive }) => navItem(isActive)}>
+                    <CalendarIcon className="size-5 shrink-0" />
+                    Closures and holidays
+                  </GuardedNavLink>
+                ) : null}
+                {can(membership.role, PERMISSIONS.MEMBERS_MANAGE) ? (
+                  <GuardedNavLink to={`${base}/staff`} className={({ isActive }) => navItem(isActive)}>
+                    <UsersIcon className="size-5 shrink-0" />
+                    Staff
+                  </GuardedNavLink>
+                ) : null}
+              </NavGroup>
+            ) : null}
             {can(membership.role, PERMISSIONS.STUDENTS_VIEW) ? (
               <NavGroup label="People">
                 <GuardedNavLink to={`${base}/students`} className={({ isActive }) => navItem(isActive)}>
                   <UsersIcon className="size-5 shrink-0" />
                   Students
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/whatsapp`} className={({ isActive }) => navItem(isActive)}>
+                  <BellIcon className="size-5 shrink-0" />
+                  WhatsApp
                 </GuardedNavLink>
               </NavGroup>
             ) : null}
@@ -132,6 +167,12 @@ export function MesswalaLayout() {
                   <ClipboardCheckIcon className="size-5 shrink-0" />
                   Meal collections
                 </GuardedNavLink>
+                {can(membership.role, PERMISSIONS.SHORTAGES_AUTHORIZE) ? (
+                  <GuardedNavLink to={`${base}/shortages`} className={({ isActive }) => navItem(isActive)}>
+                    <WarningIcon className="size-5 shrink-0" />
+                    Shortages
+                  </GuardedNavLink>
+                ) : null}
               </NavGroup>
             ) : null}
             {can(membership.role, PERMISSIONS.BILLING_VIEW) ? (
@@ -220,6 +261,15 @@ export function MesswalaLayout() {
         </header>
 
         <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none sm:px-6 sm:py-8">
+          {membership.messStatus === "PENDING" && !pathname.startsWith(`${base}/setup`) ? (
+            <Alert tone="warning" title="This mess is waiting for approval" className="mb-5">
+              Setup is open: meal times, menus, staff and billing plans.{" "}
+              <Link to={`${base}/setup`} className="font-medium underline">
+                Finish the mess setup
+              </Link>
+              . Students can be added once the Aaharvatika operator approves the mess.
+            </Alert>
+          ) : null}
           <div ref={content}>
             {/* Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
                 local state from one mess can carry over to the next. */}

@@ -27,6 +27,14 @@ const envSchema = z.object({
    * (needed for correct client IPs in rate limiting and audit logs). 0 = none.
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+  /**
+   * WhatsApp provider (W2). "disabled" (default): nothing is sent, messages wait. "mock": development only, records
+   * messages in memory and never claims delivery; refused in production. A live Meta provider does not exist yet.
+   */
+  WHATSAPP_PROVIDER: z.enum(["disabled", "mock"]).default("disabled"),
+}).refine((env) => !(env.NODE_ENV === "production" && env.WHATSAPP_PROVIDER === "mock"), {
+  message: "the mock provider cannot be used in production",
+  path: ["WHATSAPP_PROVIDER"],
 });
 
 type RawEnv = z.infer<typeof envSchema>;

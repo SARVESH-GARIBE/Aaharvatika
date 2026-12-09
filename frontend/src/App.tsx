@@ -1,9 +1,16 @@
 import { Navigate, Route, Routes } from "react-router";
+import { ClosuresPage } from "./pages/messwala/ClosuresPage";
+import { TodayPage } from "./pages/messwala/TodayPage";
+import { WhatsAppPage } from "./pages/messwala/WhatsAppPage";
+import { ShortagesPage } from "./pages/messwala/ShortagesPage";
+import { KitchenTodayPage } from "./pages/kitchen/KitchenTodayPage";
 import { KitchenLayout } from "./layouts/KitchenLayout/KitchenLayout";
 import { MesswalaLayout } from "./layouts/MesswalaLayout/MesswalaLayout";
 import { KitchenCollectPage } from "./pages/kitchen/KitchenCollectPage";
 import { KitchenMenuPage } from "./pages/kitchen/KitchenMenuPage";
 import { LoginPage } from "./pages/LoginPage";
+import { NewMessPage, SignupPage } from "./pages/OnboardingPages";
+import { MessSetupPage, StaffPage, StudentImportPage } from "./pages/messwala/SetupPages";
 import { MealCollectionDetailPage, MealCollectionsPage } from "./pages/messwala/MealCollectionsPage";
 import { MenuCalendarPage } from "./pages/messwala/MenuCalendarPage";
 import { MealHistoryPage } from "./pages/messwala/MealHistoryPage";
@@ -30,20 +37,29 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/signup" element={<SignupPage />} />
       <Route element={<RequireAuth />}>
         <Route index element={<HomeRedirect />} />
+        <Route path="new-mess" element={<NewMessPage />} />
         {/* Kitchen Staff Interface: no mess in the URL (the server derives it from the kitchen membership). */}
         <Route path="kitchen" element={<KitchenLayout />}>
           <Route index element={<Navigate to="menu" replace />} />
           <Route path="menu" element={<KitchenMenuPage />} />
           <Route path="collect" element={<KitchenCollectPage />} />
+          <Route path="today" element={<KitchenTodayPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route path="m/:messId" element={<RequireMess />}>
           <Route element={<MesswalaLayout />}>
             <Route index element={<Navigate to="students" replace />} />
+            <Route path="today" element={<TodayPage />} />
             <Route path="students" element={<StudentsPage />} />
+            <Route path="students/import" element={<StudentImportPage />} />
             <Route path="students/:studentId" element={<StudentDetailPage />} />
+            <Route path="setup" element={<MessSetupPage />} />
+            <Route path="staff" element={<StaffPage />} />
+            <Route path="closures" element={<ClosuresPage />} />
+            <Route path="whatsapp" element={<WhatsAppPage />} />
             <Route path="menus" element={<MenuCalendarPage />} />
             <Route path="menus/days/:date" element={<MenuDayPage />} />
             <Route path="menus/publish" element={<PublishPage />} />
@@ -55,6 +71,7 @@ export function AppRoutes() {
             <Route path="menus/templates" element={<TemplatesPage />} />
             <Route path="menus/templates/:templateId" element={<TemplateEditorPage />} />
             <Route path="collections" element={<MealCollectionsPage />} />
+            <Route path="shortages" element={<ShortagesPage />} />
             <Route path="collections/:collectionId" element={<MealCollectionDetailPage />} />
             <Route path="billing" element={<BillingOverviewPage />} />
             <Route path="billing/accounts" element={<AccountsPage />} />

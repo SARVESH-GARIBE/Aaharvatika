@@ -23,7 +23,14 @@ describe("parseEnv", () => {
       SESSION_TTL_HOURS: 168,
       COOKIE_SECURE: false,
       TRUST_PROXY_HOPS: 0,
+      WHATSAPP_PROVIDER: "disabled",
     });
+  });
+
+  it("refuses the mock WhatsApp provider in production", () => {
+    expect(parseEnv({ DATABASE_URL: SECRET_URL, WHATSAPP_PROVIDER: "mock" }).WHATSAPP_PROVIDER).toBe("mock");
+    expect(() => parseEnv({ DATABASE_URL: SECRET_URL, NODE_ENV: "production", WHATSAPP_PROVIDER: "mock" })).toThrow(/WHATSAPP_PROVIDER/);
+    expect(() => parseEnv({ DATABASE_URL: SECRET_URL, WHATSAPP_PROVIDER: "meta" })).toThrow(/WHATSAPP_PROVIDER/);
   });
 
   it("makes session cookies Secure by default in production only", () => {

@@ -106,7 +106,7 @@ export function planRange(input: PlanInput): Plan {
         resolved: meal?.content ?? null,
         current,
         phase,
-        closedWholeDay: closure?.wholeDay === true,
+        closed: closure !== null && (closure.wholeDay || closesMeal(closure, type.id)),
         closedDays: input.closedDays,
       });
       const hash = meal ? contentHash(meal.content) : null;

@@ -90,13 +90,59 @@ export interface StudentResponse {
   replacedByStudentId: string | null;
 }
 
-export type StudentHistoryAction = "enrolled" | "deactivated" | "reactivated" | "marked_wrong_number";
+export type StudentHistoryAction = "enrolled" | "deactivated" | "reactivated" | "marked_wrong_number" | "renamed";
 
 export interface StudentHistoryEntry {
   action: StudentHistoryAction;
   at: string;
   /** Name of the messwala who did it. */
   by: string | null;
+  /** "renamed" only: the name before and after (the server sends null for other actions). */
+  previousName?: string | null;
+  newName?: string | null;
+}
+
+/** Corrects the name THIS mess uses for a student. The phone number (the identity) never changes here. */
+export const renameStudentRequestSchema = z.object({ name: studentNameSchema });
+export type RenameStudentRequest = z.infer<typeof renameStudentRequestSchema>;
+
+/** Most rows one import request may carry (a larger file is sent in several requests). */
+export const MAX_IMPORT_ROWS = 500;
+
+/**
+ * CSV bulk enrollment. The browser parses the file; every row is validated and enrolled ON ITS OWN by the server,
+ * with exactly the single-enrollment rules, so one bad row never fails the others. `line` is the CSV line number,
+ * echoed back so the messwala can find the row.
+ */
+export const importStudentsRequestSchema = z.object({
+  rows: z
+    .array(
+      z.object({
+        line: z.number().int().min(1).max(1_000_000),
+        name: z.string().max(500),
+        phone: z.string().max(64),
+      }),
+    )
+    .min(1, "The file has no student rows")
+    .max(MAX_IMPORT_ROWS, `At most ${MAX_IMPORT_ROWS} students per import`),
+});
+export type ImportStudentsRequest = z.infer<typeof importStudentsRequestSchema>;
+
+export type ImportRowStatus = "ENROLLED" | "SKIPPED" | "FAILED";
+
+export interface ImportRowResult {
+  line: number;
+  status: ImportRowStatus;
+  /** ENROLLED · ALREADY_ENROLLED · ALREADY_ENROLLED_INACTIVE · DUPLICATE_IN_FILE · INVALID_NAME · INVALID_PHONE · PHONE_PREVIOUSLY_WRONG · … */
+  code: string;
+  message: string;
+  /** The student record in this mess (enrolled now, or already there). */
+  studentId: string | null;
+}
+
+export interface ImportStudentsResponse {
+  results: ImportRowResult[];
+  totals: { enrolled: number; skipped: number; failed: number };
 }
 
 export interface StudentDetailResponse extends StudentResponse {

@@ -1,11 +1,11 @@
 import { loginRequestSchema } from "@aaharvatika/shared";
 import { useState, type FormEvent } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { LogoMark } from "../components/ui/icons";
 import { Photo } from "../components/ui/Photo";
-import { glassDark, glassLight, inputClass, labelClass } from "../components/ui/styles";
+import { glassDark, glassLight, inputClass, labelClass, linkClass } from "../components/ui/styles";
 import { useLogin, useMe } from "../features/auth/auth.hooks";
 import { describeError } from "../lib/errors";
 import { IMAGES } from "../lib/images";
@@ -90,6 +90,12 @@ export function LoginPage() {
           <Button type="submit" variant="primary" loading={login.isPending} className="w-full">
             Sign in
           </Button>
+          <p className="text-sm text-slate-700">
+            New to Aaharvatika?{" "}
+            <Link to="/signup" className={linkClass}>
+              Create an account
+            </Link>
+          </p>
         </form>
       </div>
 

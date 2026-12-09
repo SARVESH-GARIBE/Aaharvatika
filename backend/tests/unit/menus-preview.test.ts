@@ -5,7 +5,7 @@ import type { MealContent } from "../../src/modules/menus/domain/types.js";
 
 const c = (...names: string[]): MealContent => ({ note: null, items: names.map((name) => ({ name, description: null, note: null })) });
 const cur = (content: MealContent, version = 1, state: "PUBLISHED" | "WITHDRAWN" = "PUBLISHED") => ({ version, state, contentHash: contentHash(content) });
-const base = { closedWholeDay: false, closedDays: "skip" as const };
+const base = { closed: false, closedDays: "skip" as const };
 
 describe("classifyMeal", () => {
   it("NEW when nothing is published", () => {
@@ -25,10 +25,10 @@ describe("classifyMeal", () => {
   it("NO_WINDOW when the meal type has no service window", () => {
     expect(classifyMeal({ ...base, resolved: c("Dal"), current: null, phase: null }).status).toBe("NO_WINDOW");
   });
-  it("CLOSED on a whole-day closure when the policy is skip; include publishes anyway", () => {
-    expect(classifyMeal({ ...base, closedWholeDay: true, resolved: c("Dal"), current: null, phase: "OPEN" }).status).toBe("CLOSED");
-    expect(classifyMeal({ ...base, closedWholeDay: true, closedDays: "include", resolved: c("Dal"), current: null, phase: "OPEN" }).status).toBe("NEW");
-    expect(classifyMeal({ ...base, closedWholeDay: false, resolved: c("Dal"), current: null, phase: "OPEN" }).status).toBe("NEW");
+  it("CLOSED whenever the meal is closed — since Batch B even with closedDays: include (closed meals are never published)", () => {
+    expect(classifyMeal({ ...base, closed: true, resolved: c("Dal"), current: null, phase: "OPEN" }).status).toBe("CLOSED");
+    expect(classifyMeal({ ...base, closed: true, closedDays: "include", resolved: c("Dal"), current: null, phase: "OPEN" }).status).toBe("CLOSED");
+    expect(classifyMeal({ ...base, closed: false, resolved: c("Dal"), current: null, phase: "OPEN" }).status).toBe("NEW");
   });
 
   for (const phase of ["LOCKED", "IN_SERVICE", "ENDED"] as const) {
@@ -41,11 +41,11 @@ describe("classifyMeal", () => {
     });
   }
   it("LOCKED outranks CLOSED, and a locked meal is never NEW even if never published (no late first publication)", () => {
-    expect(classifyMeal({ ...base, closedWholeDay: true, resolved: c("Dal"), current: null, phase: "IN_SERVICE" }).status).toBe("LOCKED");
+    expect(classifyMeal({ ...base, closed: true, resolved: c("Dal"), current: null, phase: "IN_SERVICE" }).status).toBe("LOCKED");
     expect(classifyMeal({ ...base, resolved: c("Dal"), current: null, phase: "LOCKED" }).status).toBe("LOCKED");
   });
   it("NO_WINDOW outranks everything (the phase is unknown)", () => {
-    expect(classifyMeal({ ...base, closedWholeDay: true, resolved: null, current: null, phase: null }).status).toBe("NO_WINDOW");
+    expect(classifyMeal({ ...base, closed: true, resolved: null, current: null, phase: null }).status).toBe("NO_WINDOW");
   });
 });
 

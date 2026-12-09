@@ -174,13 +174,13 @@ describe("planRange: closures", () => {
     expect(meal(p, D2, LUNCH.id).status).toBe("NEW");
     expect(p.totals).toMatchObject({ closed: 2, new: 1, empty: 1 });
   });
-  it("include publishes them, each with a CLOSED_DAY_INCLUDED warning", () => {
+  it("since Batch B, include no longer publishes closed meals: a closed meal is never published", () => {
     const p = planRange(input({ closures: new Map([[D1, wholeDay]]), closedDays: "include" }));
-    expect(meal(p, D1, LUNCH.id)).toMatchObject({ status: "NEW", warnings: ["CLOSED_DAY_INCLUDED"] });
+    expect(meal(p, D1, LUNCH.id)).toMatchObject({ status: "CLOSED", nextVersion: null });
   });
-  it("a meal-level closure only warns (MEAL_CLOSED) on the meals it names; it never skips", () => {
+  it("a meal-level closure skips (CLOSED, with MEAL_CLOSED) exactly the meals it names; the others publish", () => {
     const p = planRange(input({ closures: new Map([[D1, { kind: "EMERGENCY", wholeDay: false, mealTypeIds: [LUNCH.id] }]]) }));
-    expect(meal(p, D1, LUNCH.id)).toMatchObject({ status: "NEW", warnings: ["MEAL_CLOSED"] });
+    expect(meal(p, D1, LUNCH.id)).toMatchObject({ status: "CLOSED", warnings: ["MEAL_CLOSED"] });
     expect(meal(p, D1, BREAKFAST.id)).toMatchObject({ status: "NEW", warnings: [] });
   });
   it("a meal-level closure naming no meal types covers every meal of the day", () => {
@@ -220,7 +220,7 @@ describe("planRange: the digest", () => {
   it("changes when a meal reaches its lock instant", () => {
     expect(digest({ now: LOCK_D1 })).not.toBe(digest({ now: ms(LOCK_D1, -1) }));
   });
-  it("changes with content, with an override, with the current version, with the window and with the closure policy", () => {
+  it("changes with content, with an override, with the current version, with the window and with a closure", () => {
     const base = digest();
     expect(digest({ template: [{ weekday: 4, mealTypeId: LUNCH.id, content: c("Dal", "Jeera Rice") }, ...TEMPLATE.slice(1)] })).not.toBe(base);
     expect(digest({ overrides: [override(D1, LUNCH.id, { kind: "NOT_SERVED" })] })).not.toBe(base);
@@ -229,7 +229,8 @@ describe("planRange: the digest", () => {
     moved.set(dayMealKey(D1, LUNCH.id), window(D1, "12:30", "14:30"));
     expect(digest({ windows: moved })).not.toBe(base);
     const closures = new Map([[D1, { kind: "HOLIDAY" as const, wholeDay: true }]]);
-    expect(digest({ closures, closedDays: "include" })).not.toBe(digest({ closures, closedDays: "skip" }));
+    expect(digest({ closures })).not.toBe(base); // a closure changes what is published
+    expect(digest({ closures, closedDays: "include" })).toBe(digest({ closures, closedDays: "skip" })); // the policy no longer does
   });
   it("ignores text differences that canonicalize away (whitespace)", () => {
     const spaced: TemplateMealRow[] = [{ weekday: 4, mealTypeId: LUNCH.id, content: c("  Dal ", "Rice") }, ...TEMPLATE.slice(1)];

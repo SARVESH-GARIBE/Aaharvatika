@@ -347,6 +347,10 @@ interface Closure { kind: "HOLIDAY" | "WEEKLY_OFF" | "EMERGENCY"; wholeDay: bool
 - **Reads** attach the **live** closure for each date, because an emergency closure can be declared
   after publishing. The closure is **never** copied into a snapshot and never changes a published menu.
 - Consumers (future meal counts, WhatsApp) must treat a closure as **overriding** a published menu.
+- **Changed in Batch B (Closures and holidays):** the real lookup (`modules/closures`, SQL `mess_closed_meals`)
+  replaces `NoClosures`. A closed meal — whole day **or** meal-level — is now always `CLOSED` and never
+  published; `closedDays: "include"` no longer publishes closed days, and meal-level closures skip the meal
+  instead of only warning.
 
 ---
 

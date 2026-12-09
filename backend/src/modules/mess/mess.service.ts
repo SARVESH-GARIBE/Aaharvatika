@@ -322,6 +322,32 @@ export function createMessService(prisma: PrismaClient) {
     },
 
     /** Ends access immediately. The record, its id and its history are kept. */
+    /**
+     * Corrects the name this mess uses for one of its students (membership `display_name` only: the phone number —
+     * the identity — and other messes' names never change). Under the mess lock, audited with the old and new name.
+     * A wrong-number record is frozen. The same name again changes nothing and writes no audit entry.
+     */
+    async renameStudent(tenant: TenantContext, memberId: string, name: string, actor: Actor): Promise<MemberResponse> {
+      return prisma.$transaction(async (tx) => {
+        await lockMess(tx, tenant.messId, actor.userId);
+        const member = await tx.messMember.findFirst({ where: { id: memberId, messId: tenant.messId, role: "STUDENT" }, select: memberSelect });
+        if (!member) throw MEMBER_NOT_FOUND();
+        if (member.wrongNumberAt !== null) throw MEMBER_WRONG_NUMBER();
+        if (member.displayName === name) return toMemberResponse(member);
+        const updated = await tx.messMember.update({ where: { id: member.id }, data: { displayName: name }, select: memberSelect });
+        await recordAudit(tx, {
+          action: "member.renamed",
+          actorUserId: actor.userId,
+          messId: tenant.messId,
+          targetType: "member",
+          targetId: member.id,
+          metadata: { previousName: member.displayName ?? "", name },
+          ipAddress: actor.ipAddress,
+        });
+        return toMemberResponse(updated);
+      });
+    },
+
     async deactivateMember(tenant: TenantContext, memberId: string, actor: Actor): Promise<MemberResponse> {
       return prisma.$transaction(async (tx) => {
         const { actorRole } = await lockMess(tx, tenant.messId, actor.userId);

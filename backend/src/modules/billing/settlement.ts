@@ -23,6 +23,16 @@ import { maskIncludes, type WeekdayMask } from "./plan-pricing.js";
  * A counted collection on a slot no subscription covers (and no live EXTRA_MEAL order) is never charged: it is
  * listed for review (policy FLAG) or ignored.
  *
+ * Closures (Batch B, approved decisions A and B) — the slot's closure kind comes from `mess_closed_meals`:
+ *   HOLIDAY / WEEKLY_OFF (planned) → the meal counts as NOT SERVED, so rule 2 (CLOSURE_CREDIT) applies — the
+ *                                    existing policy for closed, unserved meals, unchanged.
+ *   EMERGENCY                      → NO closure credit for anyone, collected or not: rule 2 never applies; rules 3–5
+ *                                    apply as on any other day (a live SKIP keeps its skip credit).
+ *   Orders on ANY closed slot: an EXTRA_ITEM / EXTRA_MEAL is charged only if it was DELIVERED (the student has a
+ *   counted collection of that meal) — the mess, not the student, stopped the service, so an undelivered order is
+ *   waived even after its cancellation deadline. A delivered one keeps R3 as usual. GUEST_MEAL (recorded after
+ *   serving) keeps its charge. On days without a closure R3 is unchanged.
+ *
  * Source keys: skip:{adj} · closure:{sub}:{date}:{meal} · standing:{change}:{date}:{meal} · order:{adj}; after a
  * settlement reversal the base key is re-posted as {base}#g{n}, n = 1 + the number of reversed entries with it.
  * Rounding: per unit, half up, then × quantity — every total is a plain integer sum.
@@ -74,7 +84,11 @@ export interface MonthFacts {
   collections: Array<{ id: string; date: string; mealTypeId: string; createdAt: string }>;
   /** Slots whose latest published version is PUBLISHED (not withdrawn). */
   served: Set<string>;
+  /** Closed slots and the closure that applies (EMERGENCY > HOLIDAY > WEEKLY_OFF). Absent: no closures. */
+  closures?: Map<string, ClosureKindFact>;
 }
+
+export type ClosureKindFact = "HOLIDAY" | "WEEKLY_OFF" | "EMERGENCY";
 
 export interface ExistingMealEntry {
   id: string;
@@ -156,10 +170,18 @@ export function expectedEntries(facts: MonthFacts, policy: SettlementPolicy, onl
   const collected = new Set(facts.collections.map((c) => slotKey(c.date, c.mealTypeId)));
   const inMonth = facts.adjustments.filter((a) => a.date >= facts.monthStart && a.date <= facts.monthEnd);
   const live = inMonth.filter((a) => !a.cancelled);
+  const closureOf = (key: string): ClosureKindFact | undefined => facts.closures?.get(key);
+  /** Planned closures make the meal unserved; an emergency one never does (it must not create closure credit). */
+  const servedEffective = (key: string): boolean => {
+    const closure = closureOf(key);
+    if (closure === "EMERGENCY") return true;
+    if (closure === "HOLIDAY" || closure === "WEEKLY_OFF") return false;
+    return facts.served.has(key);
+  };
 
   for (const [key, slot] of covered) {
     if (!inScope(key)) continue;
-    if (!facts.served.has(key)) {
+    if (!servedEffective(key)) {
       push(`closure:${slot.subscriptionId}:${slot.date}:${slot.mealTypeId}`, "CLOSURE_CREDIT", -applyBps(slot.ratePaise, policy.closureCreditBps), slot.date, slot.mealTypeId);
       continue;
     }
@@ -181,9 +203,11 @@ export function expectedEntries(facts: MonthFacts, policy: SettlementPolicy, onl
     const amount = a.unitPricePaise * BigInt(a.quantity);
     if (a.kind === "GUEST_MEAL" || a.kind === "EXTRA_ITEM" || a.kind === "EXTRA_MEAL") {
       // R3: served or not, collected or not; only an on-time cancellation removes the charge.
-      if (orderCharged(a)) push(`order:${a.id}`, "ADDON_CHARGE", amount, a.date, a.mealTypeId);
+      // Closure exception (decision B): on a closed meal an undelivered extra is waived.
+      const waived = a.kind !== "GUEST_MEAL" && closureOf(key) !== undefined && !collected.has(key);
+      if (orderCharged(a) && !waived) push(`order:${a.id}`, "ADDON_CHARGE", amount, a.date, a.mealTypeId);
     } else if (a.kind === "ITEM_REDUCTION") {
-      if (!a.cancelled && covered.has(key) && facts.served.has(key) && collected.has(key)) push(`order:${a.id}`, "REDUCTION_CREDIT", -amount, a.date, a.mealTypeId);
+      if (!a.cancelled && covered.has(key) && servedEffective(key) && collected.has(key)) push(`order:${a.id}`, "REDUCTION_CREDIT", -amount, a.date, a.mealTypeId);
     }
   }
   return out;
@@ -249,6 +273,7 @@ interface RawFacts {
   adjustments: Array<{ id: string; kind: MonthFacts["adjustments"][number]["kind"]; date: string; mealTypeId: string; quantity: number; unitPrice: string | null; cancelled: boolean; cancellation: "ON_TIME" | "LATE_OVERRIDE" | null }> | null;
   collections: Array<{ id: string; date: string; mealTypeId: string; createdAt: string }> | null;
   served: Array<{ date: string; mealTypeId: string }> | null;
+  closures: Array<{ date: string; mealTypeId: string; kind: ClosureKindFact }> | null;
   entries: Array<{ id: string; sourceKey: string; type: MealEntryType; amount: string; serviceDate: string; mealTypeId: string; reversed: boolean }> | null;
 }
 
@@ -301,6 +326,8 @@ export async function loadMonthFacts(
                           WHERE mess_id = ${messId}::uuid AND date BETWEEN ${monthStart}::date AND ${monthEnd}::date
                           ORDER BY date, meal_type_id, version DESC) p
                   WHERE p.state = 'PUBLISHED'),
+      'closures', (SELECT json_agg(json_build_object('date', to_char(c.date, 'YYYY-MM-DD'), 'mealTypeId', c.meal_type_id, 'kind', c.kind))
+                     FROM mess_closed_meals(${messId}::uuid, ${monthStart}::date, ${monthEnd}::date) c),
       'entries', (SELECT json_agg(json_build_object(
                     'id', e.id, 'sourceKey', e.source_key, 'type', e.entry_type, 'amount', e.amount_paise::text,
                     'serviceDate', to_char(e.service_date, 'YYYY-MM-DD'), 'mealTypeId', e.meal_type_id,
@@ -343,6 +370,7 @@ export async function loadMonthFacts(
     })),
     collections: f.collections ?? [],
     served: new Set((f.served ?? []).map((s) => slotKey(s.date, s.mealTypeId))),
+    closures: new Map((f.closures ?? []).map((c) => [slotKey(c.date, c.mealTypeId), c.kind])),
   };
   const existing = (f.entries ?? []).map((e) => ({
     id: e.id,

@@ -135,3 +135,24 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Printing a manual meal pass prints the pass alone (QR, name, meal, validity), not the page around it. */
+@media print {
+  body:has(.print-pass) * {
+    visibility: hidden;
+  }
+  .print-pass,
+  .print-pass * {
+    visibility: visible;
+  }
+  .print-pass {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: none;
+    background: #fff;
+  }
+  .print-pass .no-print {
+    display: none;
+  }
+}

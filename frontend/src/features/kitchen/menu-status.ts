@@ -1,4 +1,4 @@
-import type { PublishedMealView, PublishedMenusResponse } from "@aaharvatika/shared";
+import type { PublishedDayView, PublishedMealView, PublishedMenusResponse } from "@aaharvatika/shared";
 import { formatMenuDate, formatTimeIn, timeOn } from "../menu-days/day-state";
 
 export type ServiceTone = "changeable" | "final" | "serving" | "ended";
@@ -22,6 +22,12 @@ export function serviceStatus(meal: Pick<PublishedMealView, "service">, date: st
   }
 }
 
+/** Whether the mess closed this meal on that day (a closure can come after publishing, e.g. an emergency). */
+export function mealClosed(day: Pick<PublishedDayView, "closure">, mealTypeId: string): boolean {
+  const c = day.closure;
+  return c !== null && (c.wholeDay || c.mealTypeIds.includes(mealTypeId));
+}
+
 export interface KitchenSummary {
   /** Published meals on the business date. */
   todayCount: number;
@@ -34,9 +40,10 @@ export interface KitchenSummary {
 /** Figures for the kitchen hero, derived only from the server's published-menu read (no extra request). */
 export function kitchenSummary(data: Pick<PublishedMenusResponse, "days" | "businessDate" | "timeZone">): KitchenSummary {
   const today = data.days.find((d) => d.date === data.businessDate);
-  const todayMeals = today?.meals ?? [];
+  // Closed meals are not prepared: they are left out of every figure.
+  const todayMeals = today ? today.meals.filter((m) => !mealClosed(today, m.mealTypeId)) : [];
   const open = data.days
-    .flatMap((d) => d.meals.filter((m) => m.service.phase === "OPEN").map((m) => ({ date: d.date, meal: m })))
+    .flatMap((d) => d.meals.filter((m) => m.service.phase === "OPEN" && !mealClosed(d, m.mealTypeId)).map((m) => ({ date: d.date, meal: m })))
     .sort((a, b) => a.meal.service.locksAt.localeCompare(b.meal.service.locksAt));
   const first = open[0];
   return {

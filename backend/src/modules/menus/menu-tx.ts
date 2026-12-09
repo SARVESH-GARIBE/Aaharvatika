@@ -73,9 +73,10 @@ export function isLockTimeout(err: unknown): boolean {
 
 /** The text a database error carries, wherever the driver put it (for mapping trigger and index errors). */
 export function errorText(err: unknown): string {
-  const e = err as { message?: unknown; meta?: { message?: unknown }; cause?: unknown } | null;
+  const e = err as { message?: unknown; meta?: { message?: unknown; driverAdapterError?: { cause?: { originalMessage?: unknown } } }; cause?: unknown } | null;
   if (!e || typeof e !== "object") return "";
-  const own = [e.message, e.meta?.message].filter((v): v is string => typeof v === "string").join(" ");
+  // A trigger's message raised with a mapped SQLSTATE (e.g. unique_violation → P2002) survives only in the adapter cause.
+  const own = [e.message, e.meta?.message, e.meta?.driverAdapterError?.cause?.originalMessage].filter((v): v is string => typeof v === "string").join(" ");
   return e.cause !== undefined && e.cause !== err ? `${own} ${errorText(e.cause)}` : own;
 }
 

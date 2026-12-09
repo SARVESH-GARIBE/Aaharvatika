@@ -165,6 +165,8 @@ closed to a `PENDING` mess (`403 MESS_NOT_ACTIVE`).
 | `POST …/students/:studentId/deactivate` | `students:manage` | `{}` | `200` `StudentDetailResponse` |
 | `POST …/students/:studentId/reactivate` | `students:manage` | `{}` | `200` `StudentDetailResponse` |
 | `POST …/students/:studentId/wrong-number` | `students:manage` | `{}` | `200` `StudentDetailResponse` |
+| `POST …/students/:studentId/name` | `students:manage` | `{ name }` | `200` `StudentDetailResponse`: corrects the name this mess uses (phone unchanged); audited `member.renamed` with the old and new name; history action `renamed`. `409 MEMBER_WRONG_NUMBER` for a retired record |
+| `POST …/students/import` | `students:manage` | `{ rows: [{ line, name, phone }] }` (1–500) | `200` `ImportStudentsResponse`: per row `ENROLLED`, `SKIPPED` (`ALREADY_ENROLLED`, `ALREADY_ENROLLED_INACTIVE`, `DUPLICATE_IN_FILE`) or `FAILED` (`INVALID_NAME`, `INVALID_PHONE`, `PHONE_PREVIOUSLY_WRONG`, …); each row goes through single enrollment; one summary audit `students.imported` |
 
 **Enrolling.** `name` is trimmed (1–100 characters, no control or text-direction characters) and is
 kept only on this mess's membership. `phone` must be an Indian mobile number and is stored as
@@ -234,11 +236,13 @@ Kitchen staff are refused (`403`) on every `/api/v1/messes/:messId/…` menu, st
 ### Meal collection (Step 7 · M2)
 
 A meal pass is a one-meal QR code. The QR holds only an opaque token (`AHV1.` + 22 base64url characters,
-128 random bits); the server stores its SHA-256 hash. Passes are issued by the backend (the WhatsApp flow,
-milestone W2; `npm run meal:pass -w @aaharvatika/backend` in development only), never through a public route.
+128 random bits); the server stores its SHA-256 hash. Passes are issued by the backend (the WhatsApp send queue,
+W2; `npm run meal:pass -w @aaharvatika/backend` in development only), never through a public route.
 
-A pass is issued only to an eligible student (D3: active, WhatsApp-confirmed, not opted out, ACTIVE mess, a
-published meal that is not closed). **From M4a, where billing is enabled** (a billing policy is in effect on the
+A pass is issued only to a **meal-eligible** student (active `STUDENT` membership, not a wrong number; ACTIVE mess; a
+published meal that is not closed). WhatsApp consent is NOT part of meal eligibility (W1 correction): it is required
+only to deliver a pass over WhatsApp (`NO_WHATSAPP_CONSENT`), and opting out never voids a pass already received. Both
+rules live in `backend/src/modules/students/eligibility.ts`. **From M4a, where billing is enabled** (a billing policy is in effect on the
 meal's date) the student also needs a subscription covering that date whose plan includes that meal on that
 weekday; otherwise the pass is refused (`NOT_SUBSCRIBED`). Unpaid dues are never checked. The scan route does
 not re-check billing: a pass already issued stays valid.
@@ -488,3 +492,149 @@ Dates in a closed cycle are refused with `409 CYCLE_CLOSED`.
 `meal_adjustment.cancelled`, `meal_adjustment.cancelled_late` (with `chargeRetained`), `billing.late_correction_posted`,
 `billing.uncovered_collection_dismissed`, `billing.outbox_retry_requested`. Ids, kinds,
 quantities, timeliness, cutoffs and amounts only.
+
+## Closures and holidays (Batch B)
+
+Mounted at `/api/v1/messes/:messId`. **Messwala only** (`menus:manage`); allowed while the mess is PENDING; a
+SUSPENDED mess refuses everything. Kitchen staff and students get `403` (kitchen staff see closures through their
+published menus and the collection summary's `closed` flag); another mess's closures are `404`. Nothing is
+deleted: a closure is lifted once, a weekly off ended once. Every write is audited (`closure.created`,
+`closure.lifted`, `weekly_off.created`, `weekly_off.ended`) with who, when, the date or weekday, the meals, the
+reason and the billing treatment.
+
+| Route | Response |
+| --- | --- |
+| `GET …/closures?from&to` | `200` `ClosureListResponse`: dated closures in range (default today−31 … today+120) and every weekly off, with `businessDate` and `timeZone` |
+| `POST …/closures` `{ date, kind: HOLIDAY\|EMERGENCY, wholeDay, mealTypeIds, reason }` | `201` `{ closures }` (one row for the whole day, or one per meal) |
+| `POST …/closures/:closureId/lift` `{ reason }` | `200` `MealClosureView` |
+| `POST …/weekly-offs` `{ weekday: 1–7, wholeDay, mealTypeIds, effectiveFrom, reason }` | `201` `{ weeklyOffs }` |
+| `POST …/weekly-offs/:weeklyOffId/end` `{ effectiveUntil }` | `200` `WeeklyOffView` |
+
+**Rules.**
+- `HOLIDAY` (planned): every affected meal must still be before its menu lock (`409 CLOSURE_TOO_LATE`).
+- `EMERGENCY`: today or an earlier date (`409 EMERGENCY_IN_FUTURE`); works after publish and lock.
+- A past date can only be an `EMERGENCY` (`409 BACKDATED_NOT_EMERGENCY`), and only while that month's billing cycle
+  is not closed (`409 CYCLE_CLOSED`). A closed cycle is never reopened and its statements never change.
+- A reason (3–300 characters) is always required.
+- No duplicates or overlaps: `409 CLOSURE_CONFLICT` / `409 WEEKLY_OFF_CONFLICT`.
+- Weekly offs start tomorrow at the earliest (`409 WEEKLY_OFF_START_TOO_EARLY`); an end date cannot be before
+  today (`409 DATE_TOO_EARLY`).
+
+**Effects.**
+- Publishing never publishes a closed meal or date (status `CLOSED`, even with `closedDays: "include"`).
+- Pass issuance refuses (`CLOSED`), scans return `409 MEAL_NOT_AVAILABLE` (`reason: CLOSED`), and the database
+  refuses a collection of a closed meal (`MEAL_CLOSED`). New meal adjustments on a closed meal are
+  `409 MEAL_CLOSED`.
+- Kitchen: `GET /kitchen/collections/summary` marks each meal `closed`; published menus carry the live closure.
+- Billing at cycle close:
+  - `HOLIDAY` / `WEEKLY_OFF`: the meal counts as not served, so the existing `CLOSURE_CREDIT` applies.
+  - `EMERGENCY`: **no** closure credit, whether the student collected or not. Other rules (e.g. a live skip's
+    `SKIP_CREDIT`) apply as on any day.
+  - On any closed meal, an `EXTRA_ITEM` / `EXTRA_MEAL` is charged only if delivered (the student collected that
+    meal). Undelivered ones are waived, even past their cutoff. `GUEST_MEAL` keeps its charge. Days without a
+    closure follow R3 unchanged.
+
+
+## Daily operations — Today (Batch C)
+
+One read-only calculation (`modules/operations/today.service.ts`), served on two routes so the messwala and the
+kitchen can never see different counts:
+
+| Route | Access | Response |
+| --- | --- | --- |
+| `GET /api/v1/messes/:messId/today?date` | messwala (`meals:view`), ACTIVE mess | `200` `TodayResponse` with `attention` |
+| `GET /api/v1/kitchen/today?date` | kitchen staff (`meals:collect`); the mess comes from the kitchen membership | `200` `TodayResponse`, `attention` always `[]` |
+
+Per meal type of the date (default: the mess's today in its time zone), counting **meal-eligible** students only
+(active, not a wrong number; WhatsApp opt-in plays no part):
+- `scheduled`: distinct students whose subscription covers the date and whose plan schedules the meal that weekday.
+- `skipped`: scheduled students with a live (not cancelled) skip.
+- `extraMeals`: students with a live extra-meal order who are not scheduled (never counted twice).
+- `guests`: total guest-meal quantity.
+- `expectedStudents = scheduled − skipped + extraMeals`; `expectedTotal = expectedStudents + guests`.
+- `collected`: active (not voided) collections. `remaining`: expected students who have not collected.
+- `items`: portion changes for expected students only. These are live extra-item and reduction units, plus the
+  standing portion change in force (the settlement's own rule).
+- A **closed** meal expects and prepares nothing (`0`).
+- Figures are `PROVISIONAL` until `cutoffAt`, then `CUTOFF_PASSED`. `cutoffAt` is service start minus the billing
+  policy's skip cutoff, or the menu lock when no policy applies. Figures are never frozen: late overrides, guest
+  meals, closures and lifts can still change them after the cutoff.
+- Nothing is written.
+
+`attention` (messwala only) lists live database conditions, never stored, each with a `path` relative to the mess:
+- `MENU_NOT_PUBLISHED_TODAY` / `_TOMORROW`: a meal with a service time, not closed, and no published menu.
+- `CYCLE_READY_TO_CLOSE`: an open cycle whose month is over.
+- `CYCLE_NOT_OPEN`: billing is in effect this month, but the month has no cycle.
+- `LATE_EVENTS_FAILED`: late events with 5 counted attempts.
+- `UNCOVERED_COLLECTIONS`: uncovered, undismissed collections in cycles whose policy is `FLAG`. This is the same
+  rule as reconciliation.
+- `STUDENTS_WITHOUT_PLAN`: eligible students with no subscription today, while billing is on.
+
+## WhatsApp — opt-in, opt-out and pass delivery (W1–W2)
+
+Messwala only (`students:view` / `students:manage`; kitchen staff have no WhatsApp route), ACTIVE messes only.
+Contracts: `shared/src/contracts/whatsapp/whatsapp.contract.ts`. No response contains a phone number, an opt-in code
+hash, message text or a pass token.
+
+| Route | Permission | Result |
+|---|---|---|
+| `GET …/students/:studentId/whatsapp` | `students:view` | `StudentWhatsAppResponse`: state (`NOT_INVITED`, `INVITED`, `CONFIRMED`, `OPTED_OUT`, `INACTIVE`), live code dates, consent history, last 20 messages, `deliveryEnabled` |
+| `POST …/students/:studentId/whatsapp/invite` | `students:manage` | `201` `{ code, expiresAt, instruction }`, shown once (`Cache-Control: no-store`); replaces a live code; `409 STUDENT_INACTIVE` / `WHATSAPP_ALREADY_CONFIRMED` |
+| `POST …/students/:studentId/whatsapp/invite/revoke` | `students:manage` | `{ revoked }` |
+| `POST …/students/:studentId/whatsapp/opt-out` | `students:manage` | body `{ "confirm": true }`; records the student's request; `409 WHATSAPP_ALREADY_OPTED_OUT` |
+| `GET …/whatsapp/messages?status=&limit=` | `students:view` | `{ deliveryEnabled, summary (7 days by status), messages }`; `status` is a message status or `problems` (failed or not sent) |
+
+**Opt-in (W1).** The messwala creates a one-time code (8 characters, 48 hours, only its hash stored) and hands it to
+the student in person. The student sends `JOIN <code>` from the enrolled number. The membership is confirmed only if
+the code is live and was made for the membership of the sending number (identity match); otherwise nothing is
+revealed and nothing is sent. Five failed JOINs per number per hour stop further attempts for that hour. Nothing is
+ever sent to a student before they opt in, and an opt-in can only be the student's own act (database CHECK).
+**Opt-out:** `STOP` (every membership of that number) or recorded by the messwala; queued messages are cancelled and
+live codes revoked. Opting in again needs a new code. Consent history (`whatsapp_consents`) is append-only.
+
+**Pass delivery (W2).** `PASS` (or `QR`) queues one pass message per meal whose collection window is open now, in each
+mess where the number is opted in. The send queue issues a **fresh** pass through the meal-pass service at send time
+(every eligibility, menu, closure, billing and window rule applies) and hands it to the provider. Statuses: `QUEUED`,
+`SENDING`, `SENT` (accepted by the provider, **not** proof of delivery), `DELIVERED`, `READ`, `FAILED`, `CANCELLED`.
+Retryable failures back off (30 s doubling to 10 min, 5 attempts); permanent ones (e.g. `INVALID_RECIPIENT`) fail at
+once; a send interrupted by a crash is retried after 5 minutes (its delivery is unknown, so a duplicate is possible;
+only the newest pass works). Each inbound provider message id is processed once.
+
+**Provider.** `WHATSAPP_PROVIDER=disabled` (default: nothing is sent, messages wait) or `mock` (development and tests
+only; refused in production). There is no live Meta provider and no inbound webhook route yet; in development,
+`npm run whatsapp:inbound -w @aaharvatika/backend -- <phone> "<text>"` simulates one verified inbound message.
+
+## Manual meal pass
+
+`GET /messes/:messId/students/:studentId/meal-passes/open` · `POST /messes/:messId/students/:studentId/meal-passes`
+— messwala (`students:manage`), own mess only (another mess's student is 404).
+
+- `GET …/open` → `{ timeZone, eligible, meals: [{ date, mealTypeId, mealName, startsAt, endsAt, livePass, collected }] }`:
+  meals whose collection window (30 min before service to 30 min after) is open now, yesterday's and today's.
+- `POST` `{ date, mealTypeId, replace = false }` → **201** `{ passId, token, qr: { size, rows }, studentName, date,
+  mealTypeId, mealName, validFrom, validUntil, replaced }`, `Cache-Control: no-store`. Issued by the same code as a
+  WhatsApp pass (channel `MESSWALA`) with every rule; WhatsApp consent is **not** required. The token appears only in
+  this body: audit and message records hold the pass id. Refusals (409 unless noted): `NOT_ELIGIBLE`,
+  `NOT_SUBSCRIBED`, `NOT_PUBLISHED`, `CLOSED`, `NO_SERVICE_TIME`, `NOT_YET_OPEN`, `WINDOW_OVER`, `ALREADY_COLLECTED`,
+  `PASS_ALREADY_ISSUED` (a pass that still works exists; resend with `replace: true` to revoke it), `MEAL_TYPE_NOT_FOUND` (404).
+
+## WhatsApp — collection confirmations and shortages (W3–W4)
+
+**Collection confirmation.** Scanning a pass that was delivered over WhatsApp queues one `COLLECTION_CONFIRMED`
+message in the scan's transaction (unique per collection), if the student may still receive WhatsApp. Manual passes
+get none (no WhatsApp conversation). A void before sending cancels it (`VOIDED`); after sending nothing more is sent.
+
+**Shortages** (D13, D14; nothing changes the published menu).
+
+| Route | Who | |
+|---|---|---|
+| `POST /kitchen/shortages` `{ mealTypeId, itemNames[] ≤ 10 }` | kitchen (`shortages:report`) | 201. Today's meal, published, not closed, not over. Item names must be on the published menu (canonical names are stored). One undecided report per meal (`SHORTAGE_ALREADY_REPORTED`). Sends nothing. |
+| `GET /kitchen/shortages` | kitchen | Today's reports; `notices` is always null (no student data). |
+| `GET /messes/:messId/shortages?date` | messwala (`shortages:authorize`) | Reports with notice counts per delivery status. |
+| `POST /messes/:messId/shortages/:id/authorize` | messwala | Under the meal lock, queues one `SHORTAGE_NOTICE` per student who may receive WhatsApp, is expected for the meal (plan not skipped, or an extra-meal order; everyone when billing is off) and has not collected. `targetCount` recorded. |
+| `POST /messes/:messId/shortages/:id/dismiss` | messwala | Nothing is sent. |
+
+A decision is final (`SHORTAGE_ALREADY_DECIDED`; a database trigger also forbids changes and deletes). A collection
+cancels the student's queued notice in the same transaction (`COLLECTED`); the sender re-checks collection, consent
+and the meal (`NOT_PUBLISHED`, `CLOSED`, `WINDOW_OVER`) just before sending. Statuses are honest: `SENT` means
+accepted by the provider, never delivered.

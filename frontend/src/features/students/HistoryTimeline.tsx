@@ -6,6 +6,7 @@ const LABELS: Record<StudentHistoryAction, string> = {
   deactivated: "Deactivated",
   reactivated: "Reactivated",
   marked_wrong_number: "Marked as a wrong number",
+  renamed: "Name corrected",
 };
 
 export function HistoryTimeline({ history }: { history: StudentHistoryEntry[] }) {
@@ -15,6 +16,11 @@ export function HistoryTimeline({ history }: { history: StudentHistoryEntry[] })
       {history.map((entry, index) => (
         <li key={`${entry.at}-${index}`} className="text-sm">
           <p className="font-medium text-charcoal">{LABELS[entry.action]}</p>
+          {entry.action === "renamed" && entry.newName ? (
+            <p className="text-slate-700">
+              “{entry.previousName ?? ""}” → “{entry.newName}”
+            </p>
+          ) : null}
           <p className="text-slate-600">
             {formatDateTime(entry.at)}
             {entry.by ? ` · by ${entry.by}` : ""}

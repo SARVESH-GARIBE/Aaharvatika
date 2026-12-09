@@ -26,8 +26,8 @@ export const kitchenSummary = (o: Partial<KitchenCollectionSummary> = {}): Kitch
   timeZone: TZ,
   date: TODAY,
   meals: [
-    { mealTypeId: BREAKFAST, name: "Breakfast", collected: 41 },
-    { mealTypeId: LUNCH, name: "Lunch", collected: 12 },
+    { mealTypeId: BREAKFAST, name: "Breakfast", collected: 41, closed: false },
+    { mealTypeId: LUNCH, name: "Lunch", collected: 12, closed: false },
   ],
   ...o,
 });

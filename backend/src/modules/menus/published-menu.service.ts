@@ -9,7 +9,8 @@ import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
-import { noClosures, type ClosureLookup } from "./closures.js";
+import { createClosureLookup } from "../closures/closure-lookup.js";
+import type { ClosureLookup } from "./closures.js";
 import { addDays, eachDate } from "./domain/calendar.js";
 import { dayMealKey } from "./domain/days.js";
 import type { ServiceWindow } from "./domain/types.js";
@@ -55,7 +56,7 @@ export async function getPublishedMenus(
         });
   const windows = await windowsOf(db, messId, range.from, range.to, false);
   const dates = eachDate(range.from, range.to);
-  const closures = await options.closures.forDates(messId, dates);
+  const closures = await options.closures.forDates(messId, dates, db);
 
   const days: DayInput[] = dates.map((date) => {
     const dayMeals = meals.filter((m) => fromDbDate(m.date) === date);
@@ -135,7 +136,7 @@ function versionSummary(row: {
 /** Messwala reads: current published menus and the immutable version history of one meal. */
 export function createPublishedMenuService(prisma: PrismaClient, options: PublishedMenuServiceOptions = {}) {
   assertClockSeamAllowed(options);
-  const closures = options.closures ?? noClosures;
+  const closures = options.closures ?? createClosureLookup(prisma);
   const read = (tenant: TenantContext, range: { from: string; to: string }) =>
     // One snapshot, so versions, items and windows agree with each other.
     prisma.$transaction((tx) => getPublishedMenus(tx, tenant.messId, range, { closures, clock: options }), {

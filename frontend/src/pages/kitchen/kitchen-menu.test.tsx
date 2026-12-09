@@ -85,7 +85,9 @@ describe("the Kitchen Staff Interface: published menus", () => {
     expect(lunchToday.textContent).toContain("Serving now · until 14:30");
     expect(within(lunchToday).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Dal — Yellow lentils", "Rice (Contains nothing)"]);
     expect(lunchToday.textContent).toContain("Note: Extra rice on request");
-    expect(card(/^Lunch, Tue, 8 Dec/).textContent).toContain("Final · serves 12:00–14:30");
+    // Lunch on the 8th is closed (a holiday after it was published): the kitchen sees it closed, not its service status.
+    expect(card(/^Lunch, Tue, 8 Dec/).textContent).toContain("Closed — no service");
+    expect(card(/^Lunch, Tue, 8 Dec/).textContent).not.toContain("Final · serves");
     expect(card(/^Dinner, Tue, 8 Dec/).textContent).toContain("May still change until 11:30");
   });
 

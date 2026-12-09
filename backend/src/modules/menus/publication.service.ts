@@ -19,7 +19,8 @@ import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
 import type { Actor } from "../mess/mess.service.js";
-import { noClosures, type ClosureLookup } from "./closures.js";
+import { createClosureLookup } from "../closures/closure-lookup.js";
+import type { ClosureLookup } from "./closures.js";
 import { addDays, eachDate } from "./domain/calendar.js";
 import { contentHash } from "./domain/canonical.js";
 import { dayMealKey, type StoredOverride } from "./domain/days.js";
@@ -159,7 +160,7 @@ const SUMMARY_SELECT = {
  */
 export function createPublicationService(prisma: PrismaClient, options: PublicationServiceOptions = {}) {
   assertClockSeamAllowed(options);
-  const closures = options.closures ?? noClosures;
+  const closures = options.closures ?? createClosureLookup(prisma);
 
   async function templateFor(db: Db, messId: string, templateId: string | null): Promise<{ ref: MenuDayTemplateRef; rows: TemplateMealRow[] } | null> {
     if (templateId === null) return null;
@@ -211,7 +212,7 @@ export function createPublicationService(prisma: PrismaClient, options: Publicat
       windows,
       versions,
       currentContent,
-      closures: await closures.forDates(messId, dates),
+      closures: await closures.forDates(messId, dates, db),
       closedDays: input.closedDays,
     });
     return { template: template?.ref ?? null, mealTypes, plan };

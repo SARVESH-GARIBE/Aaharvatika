@@ -250,6 +250,18 @@ on `aaharvatika_test`, which the test setup migrates with `prisma migrate deploy
 
 ---
 
+## Closures (Batch B)
+
+- `meal_closures`: one dated closure (`HOLIDAY` or `EMERGENCY`) of a whole day (`meal_type_id` null) or one meal,
+  with its reason, creator and an optional single lift (`lifted_at/by`, `lift_reason`). A partial unique index
+  allows one active closure per date and meal; triggers refuse whole-day/meal conflicts, writes without the
+  month's period lock (L1) held exclusive, writes into a closed billing cycle, any change but lifting, and deletes.
+- `weekly_offs`: a weekday closure (whole day or one meal) from `effective_from`, ended once by `effective_until`.
+  Triggers refuse overlaps, starts in a closed billing month, any change but ending, and deletes.
+- `mess_closed_meals(mess, from, to)`: the single source of truth used by menus, passes, scans, the kitchen and
+  billing settlement. One row per closed (date, meal type), kind by priority EMERGENCY > HOLIDAY > WEEKLY_OFF.
+- `meal_collections_z_closure`: a closed meal is never collected, whoever writes the row.
+
 ## Database roles
 
 | Environment | Role | Used by | Privileges |
