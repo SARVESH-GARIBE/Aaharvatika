@@ -36,7 +36,12 @@ function startEnvironment() {
 const env = startEnvironment();
 const logger = createLogger({ level: env.LOG_LEVEL });
 const prisma = createPrismaClient({ connectionString: env.DATABASE_URL, logger });
-const checkDatabase = createDatabaseHealthCheck(prisma, logger);
+/**
+ * Readiness waits up to 10 s for `SELECT 1`: a hosted database's first connection (TLS, pooler, a compute waking
+ * from idle) can take longer than the library default of 2 s, which reported "down" while the database was fine.
+ */
+const PRODUCTION_HEALTH_CHECK_TIMEOUT_MS = 10_000;
+const checkDatabase = createDatabaseHealthCheck(prisma, logger, { timeoutMs: PRODUCTION_HEALTH_CHECK_TIMEOUT_MS });
 // Live in-app notifications: one LISTEN connection (needs a session-mode / direct database URL to receive).
 const notificationHub = createPgNotificationHub(env.DATABASE_URL, logger);
 const app = createApp({
