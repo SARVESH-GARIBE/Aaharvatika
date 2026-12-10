@@ -8,8 +8,10 @@ import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
 import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
+import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
-import { createDisabledProvider, createMockProvider } from "./modules/whatsapp/provider.js";
+import { createMetaProvider } from "./modules/whatsapp/meta-provider.js";
+import { createDisabledProvider, createMockProvider, type WhatsAppProvider } from "./modules/whatsapp/provider.js";
 import { createShutdown } from "./shared/shutdown.js";
 
 /** On shutdown: how long in-flight requests may take before they are cut off. */
@@ -35,10 +37,13 @@ const env = startEnvironment();
 const logger = createLogger({ level: env.LOG_LEVEL });
 const prisma = createPrismaClient({ connectionString: env.DATABASE_URL, logger });
 const checkDatabase = createDatabaseHealthCheck(prisma, logger);
+// Live in-app notifications: one LISTEN connection (needs a session-mode / direct database URL to receive).
+const notificationHub = createPgNotificationHub(env.DATABASE_URL, logger);
 const app = createApp({
   logger,
   prisma,
   checkDatabase,
+  notificationHub,
   config: {
     sessionTtlMs: env.SESSION_TTL_HOURS * 60 * 60 * 1000,
     cookieSecure: env.COOKIE_SECURE,
@@ -46,6 +51,9 @@ const app = createApp({
     passwordHashing: DEFAULT_SCRYPT_PARAMS,
     authRateLimits: DEFAULT_AUTH_RATE_LIMITS,
     whatsappDeliveryEnabled: env.WHATSAPP_PROVIDER !== "disabled",
+    ...(env.WHATSAPP_PROVIDER === "meta"
+      ? { whatsappWebhook: { appSecret: env.WHATSAPP_APP_SECRET ?? "", verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "", phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "" } }
+      : {}),
   },
 });
 
@@ -93,7 +101,23 @@ const outboxSweep = setInterval(() => {
 outboxSweep.unref();
 
 // WhatsApp delivery (W2). With the provider disabled nothing is sent and the sweep does not run.
-const whatsappProvider = env.WHATSAPP_PROVIDER === "mock" ? createMockProvider() : createDisabledProvider();
+function createWhatsAppProvider(): WhatsAppProvider {
+  if (env.WHATSAPP_PROVIDER === "mock") return createMockProvider();
+  if (env.WHATSAPP_PROVIDER !== "meta") return createDisabledProvider();
+  const templates = {
+    ...(env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED ? { COLLECTION_CONFIRMED: env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED } : {}),
+    ...(env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE ? { SHORTAGE_NOTICE: env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE } : {}),
+  };
+  if (!templates.SHORTAGE_NOTICE) logger.warn("WhatsApp: no approved shortage template; notices reach only students who wrote in the last 24 hours");
+  return createMetaProvider({
+    accessToken: env.WHATSAPP_ACCESS_TOKEN ?? "",
+    phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "",
+    apiVersion: env.WHATSAPP_GRAPH_API_VERSION,
+    templateLanguage: env.WHATSAPP_TEMPLATE_LANGUAGE,
+    templates,
+  });
+}
+const whatsappProvider = createWhatsAppProvider();
 const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappProvider, createMealsService(prisma));
 let dispatching = false;
 const whatsappSweep = whatsappProvider.enabled
@@ -119,8 +143,10 @@ const shutdown = createShutdown({
   disconnect: () => {
     clearInterval(outboxSweep);
     if (whatsappSweep) clearInterval(whatsappSweep);
-    return prisma.$disconnect();
+    return notificationHub.close().then(() => prisma.$disconnect());
   },
+  // Open notification streams never finish by themselves: end them as soon as no new connections are accepted.
+  endStreams: () => notificationHub.close(),
   logger,
   drainTimeoutMs: DRAIN_TIMEOUT_MS,
   timeoutMs: SHUTDOWN_TIMEOUT_MS,

@@ -69,6 +69,9 @@ function Calendar({ messId }: { messId: string }) {
         description="Each day follows the default template unless you change it for that day. Open a date to change its meals."
         actions={
           <nav aria-label="Publishing" className="flex flex-wrap gap-2">
+            <Link to={`/m/${messId}/menus/share`} className={buttonClass("ghost")}>
+              Student link
+            </Link>
             <Link to={publicationsPath(messId)} className={buttonClass("ghost")}>
               History
             </Link>

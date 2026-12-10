@@ -10,7 +10,7 @@ describe("list state in the address bar", () => {
   });
 
   it("round-trips every field", () => {
-    const state: ListState = { q: "ravi 98", status: "wrong_number", whatsapp: "unconfirmed", sort: "enrolled", order: "desc", page: 3 };
+    const state: ListState = { q: "ravi 98", status: "wrong_number", whatsapp: "unconfirmed", subscription: "none", sort: "enrolled", order: "desc", page: 3 };
     expect(parseListState(toSearchParams(state))).toEqual(state);
   });
 
@@ -22,6 +22,7 @@ describe("list state in the address bar", () => {
   it.each([
     ["status=deleted", { status: "active" }],
     ["whatsapp=yes", { whatsapp: null }],
+    ["subscription=some", { subscription: null }],
     ["sort=phone", { sort: "name" }],
     ["order=sideways", { order: "asc" }],
     ["page=0", { page: 1 }],
@@ -50,6 +51,8 @@ describe("list state in the address bar", () => {
     });
     expect(Object.keys(toApiQuery(DEFAULT_LIST_STATE))).not.toContain("q");
     expect(Object.keys(toApiQuery(DEFAULT_LIST_STATE))).not.toContain("whatsapp");
+    expect(Object.keys(toApiQuery(DEFAULT_LIST_STATE))).not.toContain("subscription");
+    expect(toApiQuery(parse("subscription=none&page=2"))).toMatchObject({ subscription: "none", status: "active", offset: PAGE_SIZE });
   });
 
   it("never puts a mess id in the server query", () => {
@@ -61,6 +64,7 @@ describe("list state in the address bar", () => {
     expect(hasActiveFilters({ ...DEFAULT_LIST_STATE, q: "a" })).toBe(true);
     expect(hasActiveFilters({ ...DEFAULT_LIST_STATE, status: "all" })).toBe(true);
     expect(hasActiveFilters({ ...DEFAULT_LIST_STATE, whatsapp: "confirmed" })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_LIST_STATE, subscription: "none" })).toBe(true);
     expect(hasActiveFilters({ ...DEFAULT_LIST_STATE, page: 4, sort: "enrolled" })).toBe(false);
   });
 });

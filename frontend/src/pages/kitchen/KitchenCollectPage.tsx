@@ -9,6 +9,7 @@ import { useMe } from "../../features/auth/auth.hooks";
 import { kitchenRefusal } from "../../features/kitchen/kitchen-refusals";
 import { formatMenuDate } from "../../features/menu-days/day-state";
 import { useCollectMeal, useKitchenCollectionSummary } from "../../features/meals/meals.queries";
+import { CameraScanner } from "../../features/meals/CameraScanner";
 import {
   checkToken,
   collectedOutcome,
@@ -69,12 +70,22 @@ function ScanPanel({ timeZone }: { timeZone: string | undefined }) {
   const hintId = useId();
   const errorId = useId();
 
-  const ready = () => input.current?.focus();
+  // After a camera read the field is not refocused: on a phone that would open the keyboard over the camera.
+  const fromCamera = useRef(false);
+  const ready = () => {
+    if (!fromCamera.current) input.current?.focus();
+  };
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    fromCamera.current = false;
+    send(value);
+  }
+
+  /** One path for the scanner, the typed field and the camera. */
+  function send(raw: string) {
     if (inFlight.current) return; // keep the typed code: it can be sent once this scan is answered
-    const check = checkToken(value);
+    const check = checkToken(raw);
     if (!check.ok) {
       if (check.reason === "EMPTY") {
         setFieldError("Scan the student's meal pass, or type its code.");
@@ -156,7 +167,7 @@ function ScanPanel({ timeZone }: { timeZone: string | undefined }) {
           </Button>
         </div>
         <p id={hintId} className={hintClass}>
-          A scanner that types the code and presses Enter records it straight away. The field is ready again after each scan.
+          A scanner that types the code and presses Enter records it straight away. The field is ready again after each scan. Without a scanner, use the camera below.
         </p>
         {fieldError ? (
           <p id={errorId} className={fieldErrorClass}>
@@ -164,6 +175,14 @@ function ScanPanel({ timeZone }: { timeZone: string | undefined }) {
           </p>
         ) : null}
       </form>
+
+      <CameraScanner
+        paused={collect.isPending}
+        onCode={(code) => {
+          fromCamera.current = true;
+          send(code);
+        }}
+      />
 
       <div role="status" aria-live="polite" aria-label="Scan result">
         {collect.isPending ? (

@@ -15,6 +15,8 @@ import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
+import { readMessToday, type BillingOptions } from "../billing/billing-tx.js";
+import { withoutSubscriptionWhere } from "../billing/eligibility.js";
 import type { Actor, MessService } from "../mess/mess.service.js";
 
 const studentSelect = {
@@ -85,7 +87,7 @@ function escapeLike(text: string): string {
  * the member operations in `mess.service` — the same locked, audited transactions — so rules
  * such as "never reactivate a wrong number" exist in one place.
  */
-export function createStudentService(prisma: PrismaClient, messService: MessService) {
+export function createStudentService(prisma: PrismaClient, messService: MessService, options: Pick<BillingOptions, "clock"> = {}) {
   /** A student of THIS mess, or 404 — another mess's student and staff are indistinguishable from "missing". */
   async function requireStudentId(tenant: TenantContext, studentId: string): Promise<void> {
     const row = await prisma.messMember.findFirst({
@@ -95,7 +97,7 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
     if (!row) throw AppError.notFound("Student not found");
   }
 
-  function whereFor(tenant: TenantContext, query: ListStudentsQuery): Prisma.MessMemberWhereInput {
+  function whereFor(tenant: TenantContext, query: ListStudentsQuery, subscriptionDate: string | null): Prisma.MessMemberWhereInput {
     const status: Prisma.MessMemberWhereInput =
       query.status === "active"
         ? { deactivatedAt: null }
@@ -124,12 +126,16 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
       ...status,
       ...whatsapp,
       ...(search.length > 0 ? { OR: search } : {}),
+      // AND-ed, so it narrows the other filters rather than replacing them (its own OR stays nested).
+      ...(subscriptionDate !== null ? { AND: [withoutSubscriptionWhere(subscriptionDate)] } : {}),
     };
   }
 
   const service = {
     async list(tenant: TenantContext, query: ListStudentsQuery): Promise<StudentListResponse> {
-      const where = whereFor(tenant, query);
+      // The mess's own today (its time zone), as on the Today dashboard.
+      const subscriptionDate = query.subscription === "none" ? (await readMessToday(prisma, tenant.messId, options)).businessDate : null;
+      const where = whereFor(tenant, query, subscriptionDate);
       const direction = query.order;
       const [rows, total] = await Promise.all([
         prisma.messMember.findMany({
@@ -141,7 +147,7 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
         }),
         prisma.messMember.count({ where }),
       ]);
-      return { items: rows.map(toStudent), total, limit: query.limit, offset: query.offset };
+      return { items: rows.map(toStudent), total, limit: query.limit, offset: query.offset, ...(subscriptionDate !== null ? { subscriptionDate } : {}) };
     },
 
     async get(tenant: TenantContext, studentId: string): Promise<StudentDetailResponse> {

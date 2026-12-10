@@ -373,6 +373,10 @@ collection counts), and never `meals:view` or `meals:void`. **Each operational f
 inventory, wastage, …) must define and get agreement on its kitchen-staff permissions before it
 is implemented.** Nothing is granted by default.
 
+**Decision (2026-12-10): inventory is messwala-only.** `inventory:manage` (ingredients, purchases with costs, usage,
+wastage, counts, stock history) is held by MESSWALA alone; kitchen staff have no inventory route. Letting the kitchen
+record usage or wastage (without costs) would need its own kitchen route and a new decision.
+
 **Decision (2026-12-09): full operational visibility for kitchen staff.** Kitchen staff will see expected meal counts,
 preparation information, published menus and collection progress for their mess (Daily Operations, Batch C), through
 the kitchen route family only (`/api/v1/kitchen/…`, mess derived from the kitchen membership). This never includes
@@ -566,9 +570,10 @@ tablet at the counter:
   collection record is shown unchanged with the void (reason, who, when) beneath it. If someone voided it
   meanwhile (`ALREADY_VOIDED`) the screen says nothing was changed and shows the recorded void.
 
-**Not implemented yet:** camera scanning. There is no QR decoder in the frontend and no camera-permission flow;
-decision D8 (iOS support with a small decoder library) is still to be chosen. Hand-held scanners and typed codes
-work now. Passes reach students over WhatsApp (W2, through the send queue) or, without WhatsApp, as a **manual pass**
+**Camera scanning (D8).** "Scan with camera" on `/kitchen/collect` reads QR passes with the device camera: the
+browser's own `BarcodeDetector` where available, otherwise `jsqr` (loaded only when the camera opens; works on iOS
+Safari). Camera reads go through the same checks as typed codes; a code that stays in view is sent once. Camera
+access needs HTTPS (or localhost). Hand-held scanners and typed codes still work. Passes reach students over WhatsApp (W2, through the send queue) or, without WhatsApp, as a **manual pass**
 a messwala shows on the student page (`ManualPassPanel`: the server's QR matrix drawn as one SVG path, a Print
 button that prints only the pass). Both are issued by `MealsService.issuePass`; a working pass is never replaced
 without the explicit "Replace pass" confirmation. The token is held only in component memory, never in a URL or the

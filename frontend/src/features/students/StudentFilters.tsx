@@ -66,7 +66,8 @@ export function StudentFilters({ state, onChange }: Props) {
               key={option.value}
               type="button"
               aria-pressed={state.status === option.value}
-              onClick={() => onChange({ status: option.value })}
+              // Only active students can be "without a subscription": another status drops that filter.
+              onClick={() => onChange(option.value === "active" ? { status: option.value } : { status: option.value, subscription: null })}
               className={`min-h-9 whitespace-nowrap rounded-md px-3.5 text-sm sm:flex-none sm:rounded-full font-medium transition-colors duration-150 sm:flex-none ${
                 state.status === option.value ? "bg-white text-brand-700 shadow-card ring-1 ring-brand-100" : "text-slate-600 hover:text-charcoal"
               }`}
@@ -86,6 +87,18 @@ export function StudentFilters({ state, onChange }: Props) {
             <option value="">Any</option>
             <option value="confirmed">Confirmed</option>
             <option value="unconfirmed">Not confirmed</option>
+          </select>
+        </label>
+
+        <label className="flex flex-col text-xs font-medium text-slate-600 sm:w-56">
+          Subscription
+          <select
+            value={state.subscription ?? ""}
+            onChange={(event) => onChange(event.target.value === "none" ? { subscription: "none", status: "active" } : { subscription: null })}
+            className={`${control} mt-1.5`}
+          >
+            <option value="">Any</option>
+            <option value="none">Without a subscription today</option>
           </select>
         </label>
 

@@ -1,4 +1,4 @@
-import type { TodayResponse } from "@aaharvatika/shared";
+import type { CookingView, SetCookingStatusRequest, TodayResponse } from "@aaharvatika/shared";
 import { api } from "../../lib/api-client";
 
 const sig = (signal?: AbortSignal) => (signal ? { signal } : {});
@@ -8,3 +8,7 @@ export const getMessToday = (messId: string, signal?: AbortSignal) => api<TodayR
 
 /** Kitchen: the same read, for the caller's own kitchen (no mess id is ever sent), without billing items. */
 export const getKitchenToday = (signal?: AbortSignal) => api<TodayResponse>("/kitchen/today", sig(signal));
+
+/** Kitchen: set one of today's meals to Not started / Cooking / Ready (one step at a time). */
+export const setCookingStatus = (body: SetCookingStatusRequest) =>
+  api<CookingView & { mealTypeId: string; date: string; changed: boolean }>("/kitchen/cooking", { method: "POST", body });

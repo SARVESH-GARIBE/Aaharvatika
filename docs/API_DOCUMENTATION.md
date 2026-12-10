@@ -183,11 +183,12 @@ mess is `409 MEMBER_EXISTS` (or `MEMBER_INACTIVE` if deactivated), with `details
 | `q` | Part of a name (any case), or part of a phone number (3+ digits, e.g. `98765`, `+91 98765`). `%` and `_` are plain text | — |
 | `status` | `active` · `inactive` (deactivated) · `wrong_number` · `all` | `active` |
 | `whatsapp` | `confirmed` · `unconfirmed` | — |
+| `subscription` | `none`: active students (not deactivated, not a wrong number) with no subscription covering the mess's today (its time zone; first and last day inclusive, cancelled subscriptions never cover). The response then adds `subscriptionDate`. Combined with the other filters, so with `status` ≠ `active` it matches nobody. Uses the same filter as the Today dashboard's S3 "Without a subscription" count (`withoutSubscriptionWhere` in `modules/billing/eligibility.ts`) | — |
 | `sort`, `order` | `name` or `enrolled`; `asc` or `desc` | `name`, `asc` |
 | `limit`, `offset` | 1–100; 0 or more | `25`, `0` |
 
 ```json
-// StudentResponse (the list returns { items, total, limit, offset })
+// StudentResponse (the list returns { items, total, limit, offset }, plus subscriptionDate with subscription=none)
 { "id": "0193…", "name": "Ravi Kumar", "phone": "+919876543210", "status": "ACTIVE",
   "whatsappConfirmed": false, "whatsappConfirmedAt": null, "enrolledAt": "2026-12-02T…",
   "deactivatedAt": null, "wrongNumberAt": null, "replacesStudentId": null, "replacedByStudentId": null }
@@ -364,6 +365,8 @@ Nothing is edited or deleted; mistakes are corrected with new entries.
 | --- | --- | --- |
 | `GET …/billing/accounts?status=all\|due\|credit\|settled` | `billing:view` | `200` `AccountListResponse`: every student account (inactive students included) with its balance, plus totals |
 | `GET …/billing/accounts/:memberId` | `billing:view` | `200` `AccountDetailResponse`: balance, due, credit, entries (oldest first), payments with `refundablePaise`, refunds |
+| `GET …/billing/payments/today` | `billing:view` | `200` `TodayPaymentsResponse` `{ businessDate, timeZone, payments: { count, amountPaise }, refunds: { count, amountPaise } }`: ledger `PAYMENT`/`REFUND` entries posted on the mess's business date, reversed entries excluded, amounts positive. `no-store`. Used by the messwala Today page together with `accounts?status=due` and `closures`; kitchen gets `403` |
+| `GET …/billing/renewals` | `billing:view` | `200` `RenewalsResponse` `{ businessDate, windowDays: 7, summary, endingSoon, endedRecently }`; `summary` (dashboard S3) = `{ activeStudents, activeSubscriptions, withoutSubscription, withoutSubscriptionSample }` on the business date: active = role STUDENT, not deactivated or wrong number; active subscription = one of theirs covering the date; the sample names the first 10 without one, by name. Renewal rows: each row `{ subscriptionId, memberId, studentName, planName, startsOn, endsOn, days }`. `endingSoon`: last day in [business date, +7], `days` = days left (0 = last day today), soonest first. `endedRecently`: last day in [−7, business date), `days` = days since, most recent first. Excludes cancelled subscriptions, deactivated / wrong-number students, and subscriptions the student has renewed (a later non-cancelled subscription). Read only: no automatic renewal or message. `no-store`. Messwala Today page; kitchen gets `403` |
 | `GET …/billing/ledger/recent?limit=1…50` (default 20) | `billing:view` | `200` `RecentLedgerResponse`: the mess's latest entries, newest first, each with `studentName` (read-only; M4d dashboard) |
 | `POST …/billing/accounts/:memberId/payments/check` `{ amountPaise, method, reference? }` | `payments:record` | `200` `{ matches }`: possible duplicates. **Warning only** |
 | `POST …/billing/accounts/:memberId/payments` `{ amountPaise, method, reference?, receivedOn }` | `payments:record` | `201` `{ payment, entry }`; `entry` is the `PAYMENT` posting, −amount |
@@ -544,6 +547,7 @@ kitchen can never see different counts:
 | --- | --- | --- |
 | `GET /api/v1/messes/:messId/today?date` | messwala (`meals:view`), ACTIVE mess | `200` `TodayResponse` with `attention` |
 | `GET /api/v1/kitchen/today?date` | kitchen staff (`meals:collect`); the mess comes from the kitchen membership | `200` `TodayResponse`, `attention` always `[]` |
+| `POST /api/v1/kitchen/cooking` `{ date, mealTypeId, status }` | kitchen staff (`cooking:update`); the mess comes from the kitchen membership | `200` `{ mealTypeId, date, changed, status, updatedAt, updatedByName }`. Sets a meal's cooking status (`NOT_STARTED` · `COOKING` · `READY`). `409 NOT_TODAY` if `date` is not the mess's today (its time zone). `404` for an unknown, archived or other mess's meal. `409 MEAL_NOT_AVAILABLE` if the meal has no service time today, `409 MEAL_CLOSED` if it is closed. `409 INVALID_COOKING_TRANSITION` if the change skips a step: one step forward, or one step back to correct a mistake. The same status again answers `changed: false` and writes nothing. Each change is audited (`meal.cooking_status_changed`, with from/to). Live: the messwala's and kitchen's notification streams get `event: cooking`. Separate from collections and billing. The messwala sees the status but has no route to set it |
 
 Per meal type of the date (default: the mess's today in its time zone), counting **meal-eligible** students only
 (active, not a wrong number; WhatsApp opt-in plays no part):
@@ -559,6 +563,8 @@ Per meal type of the date (default: the mess's today in its time zone), counting
 - Figures are `PROVISIONAL` until `cutoffAt`, then `CUTOFF_PASSED`. `cutoffAt` is service start minus the billing
   policy's skip cutoff, or the menu lock when no policy applies. Figures are never frozen: late overrides, guest
   meals, closures and lifts can still change them after the cutoff.
+- `cooking` (dashboard S1): the kitchen's status for the date, `{ status, updatedAt, updatedByName }`. A meal never
+  set is `NOT_STARTED` with nulls. Each date starts again at `NOT_STARTED`.
 - Nothing is written.
 
 `attention` (messwala only) lists live database conditions, never stored, each with a `path` relative to the mess:
@@ -568,7 +574,8 @@ Per meal type of the date (default: the mess's today in its time zone), counting
 - `LATE_EVENTS_FAILED`: late events with 5 counted attempts.
 - `UNCOVERED_COLLECTIONS`: uncovered, undismissed collections in cycles whose policy is `FLAG`. This is the same
   rule as reconciliation.
-- `STUDENTS_WITHOUT_PLAN`: eligible students with no subscription today, while billing is on.
+- `STUDENTS_WITHOUT_PLAN`: eligible students with no subscription today, while billing is on. `path` is
+  `students?subscription=none`, the Students page filtered to them.
 
 ## WhatsApp — opt-in, opt-out and pass delivery (W1–W2)
 
@@ -638,3 +645,122 @@ A decision is final (`SHORTAGE_ALREADY_DECIDED`; a database trigger also forbids
 cancels the student's queued notice in the same transaction (`COLLECTED`); the sender re-checks collection, consent
 and the meal (`NOT_PUBLISHED`, `CLOSED`, `WINDOW_OVER`) just before sending. Statuses are honest: `SENT` means
 accepted by the provider, never delivered.
+
+## Activity log
+
+`GET /messes/:messId/activity?category&before&limit` — messwala only (`audit:view`; kitchen 403, another mess 404;
+also while the mess awaits approval). This mess's audited actions, newest first, `limit` 1–100 (default 50).
+`category`: `students`, `whatsapp`, `menus`, `meals`, `billing`, `closures`, `mess`. `before`: the previous page's
+`nextCursor` (opaque; malformed → 400 `INVALID_CURSOR`). Each item: `id, at, action, actorName (null = system),
+targetType, targetId, studentId, studentName, details`. The student's name is looked up in this mess only; `details`
+holds simple values only, never phone numbers, emails, tokens, hashes, codes, raw ids or IP addresses.
+
+## Monthly report
+
+`GET /messes/:messId/reports/monthly[?month=YYYY-MM]` and `GET /messes/:messId/reports/monthly.csv[?month=YYYY-MM]` —
+messwala only (`billing:view`; kitchen 403, another mess 404), `Cache-Control: no-store`. Default month: the mess's
+current month in its time zone.
+
+- `period.state`: `PAST`, `IN_PROGRESS` (days counted through the mess's today) or `FUTURE` (no days).
+- `meals`: active collections (voided excluded, counted separately) per day and meal type, by the meal's own date.
+- `billing`: null when the month has no billing cycle. Otherwise the cycle summary unchanged — `basis` `FROZEN`
+  (closed: the statements) or `LIVE` (open: the ledger so far, provisional) — plus `duePaise`, `creditPaise` and
+  `studentsOwing` from the accounts' closing balances.
+- CSV: UTF-8 with BOM, CRLF, RFC 4180 quoting; amounts in rupees as numbers; text cells starting with `=`, `+`, `-`,
+  `@`, tab or CR are prefixed with `'` (no spreadsheet formulas from student or meal names).
+
+## Student menu link
+
+Students see their mess's **published** menus from a link the messwala shares — no account, no sign-in. The link carries a random 128-bit token (base64url, 22 characters), never the mess id (mess ids are time-ordered UUIDv7). It is stored on `messes.menu_share_token` (migration `20261210150000_menu_share_link`); `NULL` means the link is off.
+
+| Route | Access | Result |
+|---|---|---|
+| `GET /api/v1/messes/:messId/menu-share` | `menus:manage` | `200` `MenuShareResponse` `{ enabled, token }` |
+| `POST /api/v1/messes/:messId/menu-share` `{}` | `menus:manage` | `200` turns the link on, or replaces it: the old link stops working at once. Audited (`menu.share_link_enabled` / `menu.share_link_rotated`) |
+| `DELETE /api/v1/messes/:messId/menu-share` | `menus:manage` | `200` turns the link off. Audited (`menu.share_link_disabled`) |
+| `GET /api/v1/public/menus/:token?from=YYYY-MM-DD` | **public** (no session; 300 requests/min per IP) | `200` `PublicMenuResponse`: 7 days from `from` (default: the mess's today), clamped to [today − 7, today + 27]. `404 MENU_LINK_NOT_FOUND` for a malformed, unknown, replaced or turned-off link, or a mess not approved |
+
+The public read is the same allow-listed published-menu read as the kitchen's (current **published** versions only; drafts, withdrawn meals, templates, authors and history never appear), with the mess id removed. Responses are `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`. Kitchen staff get `403` on the management routes. The frontend page is `/menu/:token`; the messwala manages the link at `/m/:messId/menus/share`.
+
+## Business analytics
+
+`GET /messes/:messId/analytics?from&to&granularity` and `GET /messes/:messId/analytics.csv?…` — messwala only
+(`billing:view`; kitchen 403, another mess 404), `Cache-Control: no-store`. Range: inclusive dates in the mess's time
+zone, at most 366 days; default the last 30 days to the mess's today. `granularity` `day` (ranges up to 92 days),
+`week` (ISO, Monday) or `month` (the billing cycle's month); default by length (≤ 31 days day, ≤ 183 week, else month).
+
+- **Billed** = charges + credits + adjustments posted in the bucket (each reversal counted with what it reverses).
+  **Received** = payments minus reversed payments; **refunded** = refunds paid out; **net cash** = received − refunded.
+  Never mixed: billed is what students were charged, received is cash in.
+- Money buckets use the ledger's `posted_on` (the mess business date stamped by the database); month buckets follow
+  the billing cycle each entry was posted to. An open cycle's figures are provisional.
+- Meals: active collections by meal date and meal type (voids counted apart). Students: active members, new
+  enrollments (replacements for a wrong number excluded) and students on a plan at each bucket's end.
+- `previous`: the same-length period just before; `growth` is `null` when there is no comparable figure (no history or
+  a previous value of 0). Buckets before `historySince` (the mess's creation) have `hasData: false` and are never filled.
+- `accounts`: dues, credit and counts from the accounts read; `topOwing` names the largest balances.
+- CSV: same conventions as the monthly report (BOM, CRLF, formula-safe text).
+
+## Notifications
+
+In-app notifications for staff, stored in `notifications` / `notification_reads` (migration
+`20261210180000_notifications`). Each person sees their own role's notifications for their own mess.
+
+- **Sources** — written by the event's own transaction (`recordAudit`), so a rolled-back event never notifies, and
+  `(mess, audience, source_key)` is unique, so an event notifies each audience once. The person who acted gets their
+  copy already read. Events: payment recorded / possible duplicate, refund, billing month closed, student enrolled,
+  student import, menus published / withdrawn, shortage reported / sent / not sent, closure created / lifted, weekly
+  off created / ended; plus a billing update that ran out of automatic attempts (critical), a failed WhatsApp send
+  (warning, at most once per mess per day) and an ingredient crossing into low stock (warning, messwala only).
+- **Audiences** — `MESSWALA` and `KITCHEN_STAFF`. Kitchen copies cover menus, closures and shortages only, with no
+  money, balances, student names or counts. Students have none.
+
+| Route | Access | Result |
+|---|---|---|
+| `GET /messes/:messId/notifications?before&limit` | `mess:view` (also while pending) | `200` `{ items, unread, nextCursor }`, newest first, `limit` 1–50 (default 20); bad cursor → `400 INVALID_CURSOR` |
+| `POST /messes/:messId/notifications/read` `{ ids }` or `{ all: true }` | same | `200 { unread }`; ids of another mess or audience are ignored |
+| `GET /messes/:messId/notifications/stream` | same | Server-Sent Events: `event: notification`, `data: { id }` (content is read through the list); `event: cooking`, `data: { mealTypeId }` when a meal's cooking status changed (re-read Today; sent to both the messwala and kitchen streams of the mess by a trigger on commit); `event: resync` after the server's database listener reconnected (re-read the list). `204` when live delivery is off |
+| `GET /kitchen/notifications`, `POST /kitchen/notifications/read`, `GET /kitchen/notifications/stream` | kitchen staff | The same three for the Kitchen Staff Interface, with the mess taken from the kitchen membership (no mess id) |
+
+**Live delivery.** An `AFTER INSERT` trigger calls `pg_notify('aaharvatika_notifications', {messId, audience, id})`,
+which Postgres delivers only when the transaction commits. The server keeps one dedicated connection that `LISTEN`s
+(using `DATABASE_URL`), reconnects with backoff (then sends `resync`, since announcements made while it was down are
+lost), and fans ids out to open streams; a comment heartbeat goes out every 25 s. Browsers re-read after their own
+stream reconnects. On shutdown open streams are ended first, so they do not hold up the drain. `LISTEN` needs a
+session-mode (direct) connection: behind a transaction-mode pooler it receives nothing, and clients fall back to
+re-reading when the tab is shown again (data older than 15 s). There is no polling.
+
+## Inventory
+
+Messwala only (`inventory:manage`, also while the mess awaits approval; kitchen 403, another mess 404). Kitchen staff
+have no inventory route at all, so purchase costs never reach them. Tables `inventory_items` and `stock_movements`
+(migration `20261210200000_inventory`).
+
+- **Ingredients** have a name (unique per mess, case-insensitive), a fixed unit (`KG`, `GRAM`, `LITRE`, `MILLILITRE`,
+  `PIECE`, `PACKET`; pieces and packets take whole numbers) and an optional low-stock level. Never deleted; archived
+  ingredients keep their history but take no stock until restored.
+- **Quantities** travel as decimal strings with at most 3 decimals (`"2.5"`) and are stored as thousandths of the unit.
+- **Movements** are append-only (no update or delete; a mistake is corrected with a count): `PURCHASE` (optional
+  `costPaise`, `supplier`), `STOCK_IN`, `USAGE`, `WASTAGE` (reason required) and `ADJUSTMENT` (`countedQuantity` — the
+  stock becomes that amount; reason required). Dated in the mess's time zone, today or up to 31 days back. The database
+  keeps the balance in the same transaction (row-locked), never lets it go negative, and stamps `balanceAfter` on each
+  movement. Nothing is deducted automatically. Every change is audited (activity category `inventory`).
+
+| Route | Result |
+|---|---|
+| `GET /messes/:messId/inventory/items?archived=exclude\|include` | `200 { businessDate, timeZone, items, lowCount }`; each item `{ id, name, unit, balance, lowStockLevel, low, archived, lastMovementAt }` |
+| `POST /messes/:messId/inventory/items` `{ name, unit, lowStockLevel? }` | `201` item; `409 INGREDIENT_NAME_TAKEN` |
+| `GET /messes/:messId/inventory/items/:itemId` | `200` item |
+| `PATCH /messes/:messId/inventory/items/:itemId` `{ name?, lowStockLevel?, archived? }` | `200` item (the unit cannot change) |
+| `POST /messes/:messId/inventory/items/:itemId/movements` | `201 { item, movement }`; `409 INSUFFICIENT_STOCK` (`details.available`), `INGREDIENT_ARCHIVED`, `STOCK_COUNT_UNCHANGED`; `400 STOCK_DATE_IN_FUTURE`, `STOCK_DATE_TOO_OLD` |
+| `GET /messes/:messId/inventory/movements?itemId&kind&before&limit` | `200 { items, nextCursor }` newest first (`limit` 1–100, default 30); each `{ itemName, unit, kind, quantity (signed), balanceAfter, occurredOn, costPaise, supplier, reason, recordedBy, createdAt }` |
+
+**Low-stock alerts (S6).** An ingredient is *low* when it is active, has a level, and its balance is at or below it.
+When a movement, a level change or a restore turns an ingredient from not-low to low, the same transaction (with the
+ingredient row locked, so concurrent movements cannot double-alert) writes one notification: kind `inventory_low`,
+WARNING, important, messwala audience only, linking to the ingredient. Staying low never alerts again; rising above the
+level and dropping again does. It is left unread for everyone, including whoever caused it. The Today dashboard lists
+low ingredients from the same items read.
+
+The messwala screens are `/m/:messId/inventory` and `/m/:messId/inventory/:itemId`. The read-only published-menu view
+is `/m/:messId/menu` (the existing `GET /messes/:messId/published-menus` read, one week at a time).

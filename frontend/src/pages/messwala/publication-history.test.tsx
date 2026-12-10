@@ -117,7 +117,7 @@ describe("publication history", () => {
     const api = setup([membership({ messStatus: "PENDING" })]);
     renderApp(publicationsPage);
     expect(await screen.findByText("This mess is not active yet")).toBeTruthy();
-    expect(api.calls.filter((c) => c.path !== "/auth/me")).toHaveLength(0);
+    expect(api.calls.filter((c) => c.path !== "/auth/me" && !c.path.endsWith("/notifications"))).toHaveLength(0) // the page asks nothing (the top-bar bell is the layout's);
   });
 });
 

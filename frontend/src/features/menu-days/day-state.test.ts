@@ -1,7 +1,7 @@
 import { MENU_LIMITS } from "@aaharvatika/shared";
 import { describe, expect, it } from "vitest";
 import { dayMeal, lunchService } from "../../test/menu-day-fixtures";
-import { buildOverride, draftFrom, formatMenuDate, formatTimeIn, phaseLabel, readOnlyReason, shiftDate, sourceLabel, timeOn, versionChoices, versionLabel } from "./day-state";
+import { asOfNow, buildOverride, draftFrom, formatRemaining, lockState, nextLockIn, serverClockOffset, formatMenuDate, formatTimeIn, phaseLabel, readOnlyReason, shiftDate, sourceLabel, timeOn, versionChoices, versionLabel } from "./day-state";
 
 describe("dates", () => {
   it("shifts calendar dates across months, years and leap days, never by the browser's zone", () => {
@@ -76,5 +76,57 @@ describe("override drafts", () => {
   it("offers versions newest first", () => {
     expect(versionChoices(3)).toEqual([3, 2, 1]);
     expect(versionChoices(0)).toEqual([]);
+  });
+});
+
+describe("lock countdown", () => {
+  const LOCK = Date.parse("2026-12-08T06:00:00.000Z"); // lunchService(): 11:30 IST
+  const open = dayMeal();
+  const min = 60_000;
+
+  it("reads the server's clock from a response, and refuses missing or invalid readings", () => {
+    expect(serverClockOffset("2026-12-08T05:00:00.000Z", Date.parse("2026-12-08T04:59:00.000Z"))).toBe(60_000);
+    expect(serverClockOffset(undefined, Date.now())).toBeNull();
+    expect(serverClockOffset("not a time", Date.now())).toBeNull();
+    expect(serverClockOffset("2026-12-08T05:00:00.000Z", 0)).toBeNull();
+  });
+
+  it("words the remaining time, rounding up so it never says more is left than the server allows", () => {
+    expect(formatRemaining(12 * min)).toBe("12 minutes");
+    expect(formatRemaining(11 * min + 1)).toBe("12 minutes");
+    expect(formatRemaining(min)).toBe("1 minute");
+    expect(formatRemaining(59_001)).toBe("1 minute");
+    expect(formatRemaining(45_000)).toBe("45 seconds");
+    expect(formatRemaining(1)).toBe("1 second");
+    expect(formatRemaining(60 * min)).toBe("1 hour");
+    expect(formatRemaining(125 * min)).toBe("2 h 5 min");
+  });
+
+  it("counts down in the last 6 hours, locks at the lock instant exactly, and ignores what it cannot time", () => {
+    expect(lockState(open, LOCK - 12 * min)).toEqual({ kind: "counting", remainingMs: 12 * min, text: "Edits close in 12 minutes" });
+    expect(lockState(open, LOCK - 7 * 60 * min).kind).toBe("later");
+    expect(lockState(open, null).kind).toBe("later"); // server clock unknown: show the lock time only
+    expect(lockState(open, LOCK - 1).kind).toBe("counting");
+    expect(lockState(open, LOCK).kind).toBe("locked"); // the server's rule: at the instant, already locked
+    expect(lockState(dayMeal({ service: lunchService(undefined, "LOCKED") }), LOCK - 12 * min).kind).toBe("none");
+    expect(lockState(dayMeal({ service: null }), LOCK).kind).toBe("none");
+    expect(lockState(dayMeal({ service: { ...lunchService(), locksAt: "garbage" } }), LOCK).kind).toBe("none");
+  });
+
+  it("past the lock a meal reads as LOCKED and not editable, like the server's next answer; before it, unchanged", () => {
+    expect(asOfNow(open, LOCK - 1)).toBe(open);
+    const locked = asOfNow(open, LOCK);
+    expect(locked).toMatchObject({ editable: false, service: { phase: "LOCKED", locksAt: open.service!.locksAt } });
+    expect(phaseLabel(locked, "2026-12-08", "Asia/Kolkata")).toBe("Final since 11:30");
+    expect(readOnlyReason(locked, "2026-12-08", "2026-12-08", "Asia/Kolkata")).toMatch(/^Final since 11:30/);
+    expect(asOfNow(dayMeal({ service: null }), LOCK)).toEqual(dayMeal({ service: null }));
+  });
+
+  it("finds the next lock still ahead, skipping passed, locked and untimed meals", () => {
+    const later = dayMeal({ service: { ...lunchService(), locksAt: "2026-12-08T08:00:00.000Z" } });
+    expect(nextLockIn([later, open, dayMeal({ service: null })], LOCK - 5 * min)).toBe(5 * min);
+    expect(nextLockIn([open, later], LOCK)).toBe(2 * 60 * min);
+    expect(nextLockIn([dayMeal({ service: lunchService(undefined, "LOCKED") })], LOCK - min)).toBeNull();
+    expect(nextLockIn([open], null)).toBeNull();
   });
 });

@@ -38,11 +38,15 @@ describe("role model", () => {
       PERMISSIONS.BILLING_MANAGE,
       PERMISSIONS.PAYMENTS_RECORD,
       PERMISSIONS.SHORTAGES_AUTHORIZE,
+      PERMISSIONS.AUDIT_VIEW,
+      PERMISSIONS.INVENTORY_MANAGE,
     ]);
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.INVENTORY_MANAGE);
     // D13: the kitchen reports shortages; only a messwala authorizes a notice.
-    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT]);
+    expect(ROLE_PERMISSIONS.KITCHEN_STAFF).toEqual([PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT, PERMISSIONS.COOKING_UPDATE]);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.SHORTAGES_AUTHORIZE);
     expect(ROLE_PERMISSIONS.MESSWALA).not.toContain(PERMISSIONS.SHORTAGES_REPORT);
+    expect(ROLE_PERMISSIONS.MESSWALA).not.toContain(PERMISSIONS.COOKING_UPDATE); // the messwala sees cooking status on Today
     // The kitchen records collections and sees counts, never who collected, and can never void.
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VIEW);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VOID);
@@ -87,6 +91,9 @@ describe("role model", () => {
         "meals:void",
         "shortages:report",
         "shortages:authorize",
+        "audit:view",
+        "inventory:manage",
+        "cooking:update",
         "billing:view",
         "billing:manage",
         "payments:record",

@@ -121,12 +121,12 @@ describe("withdrawing published menus", () => {
     let api = setup([membership({ messStatus: "PENDING" })]);
     renderApp(withdrawPage);
     expect(await screen.findByText("This mess is not active yet")).toBeTruthy();
-    expect(api.calls.filter((c) => c.path !== "/auth/me")).toHaveLength(0);
+    expect(api.calls.filter((c) => c.path !== "/auth/me" && !c.path.endsWith("/notifications"))).toHaveLength(0) // the page asks nothing (the top-bar bell is the layout's);
     document.body.innerHTML = "";
     api = setup([membership({ messStatus: "SUSPENDED" })]);
     renderApp(withdrawPage);
     expect(await screen.findByText("This mess is suspended")).toBeTruthy();
-    expect(api.calls.filter((c) => c.path !== "/auth/me")).toHaveLength(0);
+    expect(api.calls.filter((c) => c.path !== "/auth/me" && !c.path.endsWith("/notifications"))).toHaveLength(0) // the page asks nothing (the top-bar bell is the layout's);
   });
 
   it("asks before leaving with a typed change note", async () => {

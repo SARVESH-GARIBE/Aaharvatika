@@ -31,10 +31,26 @@ const envSchema = z.object({
    * WhatsApp provider (W2). "disabled" (default): nothing is sent, messages wait. "mock": development only, records
    * messages in memory and never claims delivery; refused in production. A live Meta provider does not exist yet.
    */
-  WHATSAPP_PROVIDER: z.enum(["disabled", "mock"]).default("disabled"),
-}).refine((env) => !(env.NODE_ENV === "production" && env.WHATSAPP_PROVIDER === "mock"), {
-  message: "the mock provider cannot be used in production",
-  path: ["WHATSAPP_PROVIDER"],
+  WHATSAPP_PROVIDER: z.enum(["disabled", "mock", "meta"]).default("disabled"),
+  /** W5 (Meta WhatsApp Cloud API). All four are required when WHATSAPP_PROVIDER=meta; never logged. */
+  WHATSAPP_ACCESS_TOKEN: z.string().min(20).optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().regex(/^\d{5,30}$/, "must be the numeric phone number id").optional(),
+  WHATSAPP_APP_SECRET: z.string().min(16).optional(),
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().min(16, "must be at least 16 characters").optional(),
+  WHATSAPP_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/, "must look like v23.0").default("v23.0"),
+  /** Approved templates for business-initiated messages (optional; see meta-provider.ts for the parameters). */
+  WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
+  WHATSAPP_TEMPLATE_SHORTAGE_NOTICE: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
+  WHATSAPP_TEMPLATE_LANGUAGE: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "must be a language code such as en or en_US").default("en"),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV === "production" && env.WHATSAPP_PROVIDER === "mock") {
+    ctx.addIssue({ code: "custom", message: "the mock provider cannot be used in production", path: ["WHATSAPP_PROVIDER"] });
+  }
+  if (env.WHATSAPP_PROVIDER === "meta") {
+    for (const key of ["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"] as const) {
+      if (!env[key]) ctx.addIssue({ code: "custom", message: "is required when WHATSAPP_PROVIDER=meta", path: [key] });
+    }
+  }
 });
 
 type RawEnv = z.infer<typeof envSchema>;

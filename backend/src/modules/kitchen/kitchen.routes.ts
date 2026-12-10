@@ -1,4 +1,4 @@
-import { collectRequestSchema, kitchenCollectionSummaryQuerySchema, PERMISSIONS, publishedMenusQuerySchema, reportShortageSchema, todayQuerySchema } from "@aaharvatika/shared";
+import { collectRequestSchema, kitchenCollectionSummaryQuerySchema, PERMISSIONS, publishedMenusQuerySchema, reportShortageSchema, setCookingStatusSchema, todayQuerySchema } from "@aaharvatika/shared";
 import { Router } from "express";
 import type { PrismaClient } from "../../config/database.js";
 import { requireAuth } from "../../middleware/authenticate.js";
@@ -30,6 +30,8 @@ export const KITCHEN_DEFAULT_DAYS = 7;
  *                                    the messwala's, without billing "needs attention" items            [meals:collect] → 200
  * POST /shortages { mealTypeId, itemNames } report a shortage of one of today's meals (sends nothing)   [shortages:report] → 201
  * GET  /shortages                    today's reports and whether a messwala decided them             [shortages:report] → 200
+ * POST /cooking { date, mealTypeId, status } set a meal's cooking status, today only (NOT_TODAY, MEAL_CLOSED,
+ *                                    MEAL_NOT_AVAILABLE, INVALID_COOKING_TRANSITION → 409)                   [cooking:update] → 200
  */
 export function kitchenRouter(
   prisma: PrismaClient,
@@ -71,6 +73,10 @@ export function kitchenRouter(
   router.get("/today", collect, async (req, res) => {
     const { date } = validate(todayQuerySchema, req.query);
     res.json(await today.today(tenantOf(req), "KITCHEN", date));
+  });
+
+  router.post("/cooking", requireKitchenMess(prisma, PERMISSIONS.COOKING_UPDATE), async (req, res) => {
+    res.json(await today.setCooking(tenantOf(req), validate(setCookingStatusSchema, req.body), { userId: authOf(req).userId, ipAddress: req.ip }));
   });
 
   const report = requireKitchenMess(prisma, PERMISSIONS.SHORTAGES_REPORT);

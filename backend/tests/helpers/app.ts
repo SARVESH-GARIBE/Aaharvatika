@@ -1,3 +1,4 @@
+import type { NotificationHub } from "../../src/modules/notifications/hub.js";
 import type { Express } from "express";
 import type { Logger } from "pino";
 import { createApp, type AppConfig } from "../../src/app.js";
@@ -33,6 +34,7 @@ export interface TestAppOptions {
   logger?: Logger;
   checkDatabase?: DatabaseHealthCheck;
   config?: Partial<AppConfig>;
+  notificationHub?: NotificationHub;
 }
 
 export function buildTestApp(options: TestAppOptions = {}): { app: Express; lines: () => Record<string, unknown>[]; raw: () => string } {
@@ -42,6 +44,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     prisma: options.prisma ?? NO_DATABASE,
     checkDatabase: options.checkDatabase ?? (async () => "up"),
     config: { ...TEST_CONFIG, ...options.config },
+    ...(options.notificationHub ? { notificationHub: options.notificationHub } : {}),
   });
   return { app, lines: capture.lines, raw: capture.raw };
 }

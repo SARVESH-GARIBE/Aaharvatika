@@ -1,7 +1,11 @@
+import { Suspense } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { CalendarIcon, ClipboardCheckIcon, LogoMark, LogoutIcon, ScanIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
+import { RouteFallback } from "../../routes/lazy-page";
+import { NotificationBell } from "../../features/notifications/NotificationBell";
+import { KITCHEN_SCOPE } from "../../features/notifications/notifications.api";
 
 /** Large, touch-friendly tabs: terracotta when active, as in the Messwala Panel's navigation. */
 const kitchenTab = (active: boolean) =>
@@ -19,6 +23,8 @@ export function KitchenLayout() {
   const navigate = useNavigate();
   const toast = useToast();
   const name = me.data?.user.name ?? "";
+  // Kitchen notifications (menus, closures, shortages) come from the kitchen path: no mess id is ever sent.
+  const kitchenMess = me.data?.memberships.find((m) => m.role === "KITCHEN_STAFF")?.messId;
 
   return (
     <div className="min-h-screen">
@@ -30,6 +36,7 @@ export function KitchenLayout() {
             <span className="block text-xs text-slate-600">Kitchen</span>
           </div>
           <div className="ml-auto flex items-center gap-2">
+            {kitchenMess ? <NotificationBell key={kitchenMess} messId={KITCHEN_SCOPE} centreHref="/kitchen/notifications" /> : null}
             <span className="hidden text-sm font-medium text-charcoal sm:inline">{name}</span>
             <button
               type="button"
@@ -68,7 +75,9 @@ export function KitchenLayout() {
         </nav>
       </header>
       <main id="main-content" className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-        <Outlet />
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

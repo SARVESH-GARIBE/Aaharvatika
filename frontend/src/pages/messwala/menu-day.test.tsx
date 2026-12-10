@@ -1,6 +1,7 @@
 import type { MenuDayResponse } from "@aaharvatika/shared";
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fail, membership, MESS_A, ok, signedIn, type FakeApi } from "../../test/fake-api";
 import {
   BREAKFAST,
@@ -481,5 +482,61 @@ describe("leaving the page", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Menus" }).className).toContain("bg-brand-600");
     expect(within(nav).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-600");
+  });
+});
+
+describe("lock countdown", () => {
+  afterEach(() => vi.useRealTimers());
+  // Lunch locks at 06:00 UTC on DAY. The server says it is 05:48 there: 12 minutes left.
+  const near = (o: Partial<MenuDayResponse> = {}) => dayView({ now: `${DAY}T05:48:00.000Z`, businessDate: DAY, ...o });
+
+  it("counts down from the server's time without asking it again, then locks at zero and reads the day once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const api = setup(near());
+    renderApp(dayPage());
+    const lunch = await card("Lunch");
+    expect(within(lunch).getByRole("timer").textContent).toBe("Edits close in 12 minutes · at 11:30");
+    expect(within(lunch).getByRole("button", { name: "Edit menu for Lunch" })).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11 * 60_000 + 15_000);
+    });
+    expect(within(lunch).getByRole("timer").textContent).toMatch(/^Edits close in 45 seconds/);
+    expect(api.callsTo("GET", DAY_API())).toHaveLength(1); // ticking never calls the server
+
+    api.on("GET", DAY_API(), ok(withMeal(near(), LUNCH, { editable: false, service: lunchService(DAY, "LOCKED") })));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(45_000);
+    });
+    expect(within(lunch).queryByRole("timer")).toBeNull();
+    expect(lunch.textContent).toContain("Final since 11:30");
+    expect(within(lunch).queryByRole("button", { name: "Edit menu for Lunch" })).toBeNull();
+    await waitFor(() => expect(api.callsTo("GET", DAY_API())).toHaveLength(2));
+  });
+
+  it("an open editor turns read-only at zero, keeping what was typed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setup(near({ now: `${DAY}T05:59:50.000Z` }));
+    const { user } = renderApp(dayPage());
+    await user.click(within(await card("Lunch")).getByRole("button", { name: "Edit menu for Lunch" }));
+    const dialog = await screen.findByRole("dialog");
+    const first = within(dialog).getByLabelText("Item 1") as HTMLInputElement;
+    await user.clear(first);
+    await user.type(first, "Khichdi");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(await within(dialog).findByText("This meal is now final")).toBeTruthy();
+    expect((within(dialog).getByLabelText("Item 1") as HTMLInputElement).value).toBe("Khichdi");
+    expect((within(dialog).getByLabelText("Item 1") as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it("an already-locked meal and a meal without a service time show no countdown", async () => {
+    setup(withMeal(near(), LUNCH, { editable: false, service: lunchService(DAY, "LOCKED") }));
+    renderApp(dayPage());
+    const lunch = await card("Lunch");
+    expect(lunch.textContent).toContain("Final since 11:30");
+    expect(screen.queryAllByRole("timer")).toEqual([]);
+    expect((await card("Dinner")).textContent).toContain("No service time set");
   });
 });

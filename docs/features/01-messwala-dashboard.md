@@ -2,14 +2,89 @@
 
 |                          |                                                    |
 | ------------------------ | -------------------------------------------------- |
-| **Status**         | Specification — not implemented                   |
-| **Interface**      | Messwala Dashboard (`/messwala`)                 |
-| **Backend module** | `backend/src/modules/dashboard` (new, read-only) |
-| **Last updated**   | 2026-11-30                                         |
+| **Status**         | Partly implemented — see "Implementation status" below |
+| **Interface**      | Messwala Today page (`/m/:messId/today`)               |
+| **Backend module** | None: each section reads its owner module's endpoint   |
+| **Last updated**   | 2026-12-10                                             |
 
 > The dashboard is a **read-only composition layer**. It owns no business data and no business
 > rules. Every number it shows is produced by the module that owns that data, through one shared
 > function that every other screen (Daily Operations, Kitchen, Reports) also uses.
+
+## Implementation status (2026-12-10)
+
+The dashboard is the messwala **Today** page (`frontend/src/pages/messwala/TodayPage.tsx`). It
+differs from the design in §3 and §5 below. There is **no** `dashboard` module, section envelope or
+section registry. Each section calls its owner module's existing read and has its own loading, error
+(with Retry) and empty state. Sections the role may not see are not rendered and their reads are
+not made. Kitchen staff use the separate kitchen Today screen, which receives no billing,
+subscription, dues or inventory data.
+
+| #   | Section                      | State | What exists                                                                                                                                                         | Source                                                       |
+| --- | ---------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| S0  | Header / context             | Done  | Mess business date in the page header. A non-active mess shows "Waiting for approval" instead of data.                                                              | `GET /messes/:id/today`, membership                           |
+| S1  | Today's meals                | Done  | For each meal: expected students, guests, collected, still to come, PROVISIONAL / CUTOFF_PASSED with the cutoff time, closures, portion changes. **Cooking status:** Not started / Cooking / Ready, with the time of the last change and who made it. Kitchen staff set it; the messwala sees it, and the page updates live. | `GET /messes/:id/today` (`meals:view`); `POST /kitchen/cooking` (`cooking:update`) |
+| S2  | Today's menu                 | Done  | The published menu for each meal. Unpublished menus (today and tomorrow) are listed under "Needs attention".                                                                              | same read                                                    |
+| —   | Needs attention              | Done  | Unpublished menus, billing cycle to close or open, failed late events, uncovered collections, students without a plan (links to Students filtered to `subscription=none`), reported shortages                         | same read                                                    |
+| S3  | Students & subscriptions     | Partial | Active students, active subscriptions (covering today), active students without one (up to 10 named, linked to their student page; "View all" and "and N more" open the Students page filtered to `subscription=none`), and subscriptions ending in the next 7 days. Counts link to the Students and Subscriptions pages. **Join requests: do not exist** (the messwala adds students). | `GET /messes/:id/billing/renewals` `summary` (`billing:view`), the same request as S5 |
+| S4  | Money                        | Partial | Received today and refunded today (count + amount), outstanding dues total, and the 5 largest balances linked to their accounts. **No "awaiting verification"**: payments have no pending-verification state. | `billing/payments/today`, `billing/accounts?status=due` (`billing:view`) |
+| S5  | Renewals                     | Done  | Subscriptions ending in the next 7 days and subscriptions that ended in the last 7 days without renewal. Each row shows the plan, the last day and days left or days since it ended, and links to the student's account. | `GET /messes/:id/billing/renewals` (`billing:view`)           |
+| S6  | Inventory alerts             | Partial | Active items at or below their low-stock level, linked to the item. A notification is sent when an item becomes low. **"Short for today's cooking": not built** (no recipes). | `GET /messes/:id/inventory/items` (`inventory:manage`)        |
+| S7  | Upcoming holidays            | Done  | Closures and weekly offs in the next 30 days (lifted closures excluded)                                                                                             | `GET /messes/:id/closures` (`menus:manage`)                   |
+| S8  | Recent activity              | **Not on dashboard** | Shown on its own Activity page (`/m/:messId/activity`), not as a dashboard section.                                                                        | audit                                                        |
+| S9  | Notifications                | Elsewhere | The notification bell in the top bar and the Notifications page; not a dashboard section.                                                                      | notifications                                                |
+| S10 | Quick actions                | **Not built** | Navigation and "Needs attention" links only.                                                                                                              | —                                                            |
+
+**How "renewed" is decided (S5).** There is no renewal table. Renewals are read from the
+subscription records:
+
+- **Last day.** A subscription's last day is `ends_on`. Open-ended subscriptions never appear.
+- **Window.** The window is the mess business date ± 7 days (`RENEWAL_WINDOW_DAYS`), both ends
+  inclusive. The business date is computed in the mess's time zone.
+- **Renewed.** A subscription counts as renewed when the same student has a later subscription that
+  is not cancelled (`starts_on > ends_on`). A plan change counts, because it starts the day after
+  the old plan ends. A cancelled successor does not count.
+- **Excluded.** Cancelled subscriptions are excluded, and so are students who are deactivated or
+  marked as a wrong number.
+
+Nothing is renewed automatically, and no notification is sent.
+
+**Cooking status (S1).**
+
+- **Storage.** One row per mess, date and meal (`meal_cooking_statuses`). No row means Not started, so each day
+  starts fresh. The audit log keeps the history (`meal.cooking_status_changed`, from/to, who, when).
+- **Who.** Only kitchen staff can set it (`cooking:update`), and only through their kitchen membership. The mess is
+  never taken from the request. The messwala sees it on Today but has no route to change it.
+- **Allowed changes.**
+  - Only for the mess's today in its time zone. A screen left open past midnight is refused with `NOT_TODAY`.
+  - Only for an active meal with a service time today that is not closed.
+  - One step at a time, forward or back. Back is allowed so a mistake can be corrected.
+  - Concurrent taps on one meal are handled one at a time.
+- **Separate.** It never touches collections, passes or billing.
+- **Live updates.** A database trigger announces each committed change on the existing notification channel. The
+  messwala's and kitchen's notification streams forward it as `event: cooking`, and the Today screen re-reads.
+  There is no extra polling; the existing 60-second Today refresh remains the fallback when live delivery is off.
+
+**S3 definitions.** The counts use the mess business date:
+
+- **Active student.** Role STUDENT, not deactivated, not marked as a wrong number. This is the same
+  rule as meal passes.
+- **Active subscription.** A subscription of an active student that covers the business date (first
+  and last day inclusive). Cancelled subscriptions never do. Only one subscription per student can
+  cover a date, so active students = active subscriptions + students without a subscription.
+- **Without a subscription.** One Prisma filter, `withoutSubscriptionWhere` in
+  `backend/src/modules/billing/eligibility.ts`, drives both this count and the Students page's
+  "Without a subscription today" filter, so the dashboard count and the filtered list total always
+  agree. These students are counted even when the mess has no billing policy.
+  The "Students without a meal plan" item under Needs attention appears only once a policy is in
+  effect, so the two can differ before billing starts.
+- **Ending soon.** The length of S5's ending-soon list, which excludes renewed subscriptions.
+
+S3 and S5 share one request.
+
+**Not met from §10:** no performance fixture (p95) has been measured. There is no single dashboard
+endpoint, so the envelope, partial-failure and per-section-timeout criteria apply to each
+section's own read instead.
 
 ---
 
@@ -236,24 +311,25 @@ Unknown `sectionId` → **404**; section the user may not see → **404**.
 
 ## 6. Dependency analysis
 
-| Section             | Depends on                                                                       | Roadmap phase     | Built?                |
-| ------------------- | -------------------------------------------------------------------------------- | ----------------- | --------------------- |
-| *All*             | Backend foundation (Express, Prisma, env, error handling)                        | 1                 | ❌ blocked — see §9 |
-| *All*             | Auth, `MessMember`, permissions, `requireMessAccess`                         | 2                 | ❌                    |
-| S0                  | `mess` (profile, status, time zone, cutoffs)                                   | 3                 | ❌                    |
-| S3                  | `students` (memberships, join requests)                                        | 4                 | ❌                    |
-| S3, S5              | `subscriptions`                                                                | 5                 | ❌                    |
-| S2                  | `menus`                                                                        | 6                 | ❌                    |
-| S1                  | `meals` (skips, extra, guest, replacements) + `subscriptions` + `holidays` | 6 (+5, 10)        | ❌                    |
-| S1 (cooking status) | `cooking`                                                                      | 7                 | ❌                    |
-| S6                  | `inventory` (+ recipes for "short for today")                                  | 8                 | ❌                    |
-| S4                  | `payments`, ledger                                                             | 9                 | ❌                    |
-| S7                  | `holidays`                                                                     | 10                | ❌                    |
-| S8                  | `audit`                                                                        | 2 (cross-cutting) | ❌                    |
-| S9                  | `notifications`                                                                | 13                | ❌                    |
+| Section             | Depends on                                                                       | Built? (2026-12-10)                         |
+| ------------------- | -------------------------------------------------------------------------------- | ------------------------------------------- |
+| *All*             | Backend foundation, auth, memberships, role permissions                          | ✅                                          |
+| S0                  | `mess` (profile, status, time zone, cutoffs)                                   | ✅                                          |
+| S3                  | students, subscriptions                                                          | ✅ counts; ❌ join requests (no feature)    |
+| S5                  | subscriptions                                                                    | ✅                                          |
+| S2                  | menus                                                                            | ✅                                          |
+| S1                  | meals, subscriptions, closures                                                   | ✅ (counts, cutoff state, closures)        |
+| S1 (cooking status) | kitchen cooking status                                                           | ✅                                          |
+| S6                  | inventory (+ recipes for "short for today")                                      | ✅ low stock; ❌ short for today            |
+| S4                  | payments, ledger                                                                 | ✅ (no "awaiting verification" state)      |
+| S7                  | closures                                                                         | ✅                                          |
+| S8                  | audit                                                                            | ⚠️ Activity page only                      |
+| S9                  | notifications                                                                    | ⚠️ bell + page, not a dashboard section    |
+| S10                 | frontend                                                                         | ❌                                          |
 
-**Consequence:** the dashboard is the *last* screen of the Messwala panel to become fully useful,
-not the first. Its framework is built early; each section lights up as its owner module ships.
+**Consequence (original plan):** the dashboard would be the *last* screen of the Messwala panel to
+become fully useful. In practice each section was added to the Today page when its owner module
+shipped, without a separate dashboard framework.
 
 **Mess approval:** there is no Admin user type. New messes are `PENDING` (setup only, so the
 dashboard shows the pending banner and no operational data) until an operator runs the
@@ -267,7 +343,7 @@ dashboard shows the pending banner and no operational data) until an operator ru
 | 3  | Student onboarding (approval vs auto)                                | Whether "join requests" appears in S3          |
 | 4  | Payment methods                                                      | Whether "awaiting verification" appears in S4  |
 | — | Skip cutoff times                                                    | Per-mess setting; dashboard only reads it      |
-| — | Renewal window (proposed 7 days) / holiday window (proposed 30 days) | Proposed defaults; confirm                     |
+| — | Renewal window (7 days) / holiday window (30 days) | Implemented as fixed constants; not configurable per mess |
 
 ---
 

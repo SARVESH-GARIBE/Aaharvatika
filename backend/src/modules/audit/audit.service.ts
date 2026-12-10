@@ -1,4 +1,5 @@
 import type { Prisma } from "../../generated/prisma/client.js";
+import { notifyFromAudit, type NotifyDb } from "../notifications/notify.js";
 
 /** Security-relevant actions. Add new ones here so they stay discoverable and consistent. */
 export type AuditAction =
@@ -34,6 +35,7 @@ export type AuditAction =
   | "meal_pass.issued"
   | "meal_pass.purged"
   | "meal.collected"
+  | "meal.cooking_status_changed"
   | "meal_collection.voided"
   | "billing_policy.set"
   | "billing_plan.created"
@@ -72,7 +74,13 @@ export type AuditAction =
   | "whatsapp.opted_out"
   | "shortage.reported"
   | "shortage.authorized"
-  | "shortage.dismissed";
+  | "shortage.dismissed"
+  | "menu.share_link_enabled"
+  | "menu.share_link_rotated"
+  | "menu.share_link_disabled"
+  | "inventory.item_created"
+  | "inventory.item_updated"
+  | "inventory.stock_recorded";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -93,22 +101,23 @@ export interface AuditEntry {
     | "meal_closure"
     | "weekly_off"
     | "whatsapp_invite"
-    | "meal_shortage";
+    | "meal_shortage"
+    | "inventory_item";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;
   ipAddress?: string | undefined;
 }
 
-/** Anything that can insert an audit row: the Prisma client or a transaction client. */
-type AuditWriter = Pick<Prisma.TransactionClient, "auditLog">;
+/** Anything that can insert an audit row (and the notifications it causes): the Prisma client or a transaction client. */
+type AuditWriter = Pick<Prisma.TransactionClient, "auditLog"> & NotifyDb;
 
 /**
  * Writes one audit row. Pass the TRANSACTION client when the audited change happens in a
  * transaction, so the change and its audit record are committed (or rolled back) together.
  */
 export async function recordAudit(db: AuditWriter, entry: AuditEntry): Promise<void> {
-  await db.auditLog.create({
+  const row = await db.auditLog.create({
     data: {
       action: entry.action,
       actorUserId: entry.actorUserId ?? null,
@@ -118,5 +127,8 @@ export async function recordAudit(db: AuditWriter, entry: AuditEntry): Promise<v
       ...(entry.metadata === undefined ? {} : { metadata: entry.metadata }),
       ipAddress: entry.ipAddress?.slice(0, 45) ?? null,
     },
+    select: { id: true },
   });
+  // In-app notifications ride the same write (and the same transaction), once per event.
+  await notifyFromAudit(db, entry, row.id);
 }

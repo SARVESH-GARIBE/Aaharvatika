@@ -117,6 +117,20 @@ describe("mess setup", () => {
     await user.click(within(screen.getByRole("list", { name: "Meal types" })).getAllByRole("button", { name: "Archive" })[0] as HTMLElement);
     expect(await screen.findByText("Breakfast archived.")).toBeTruthy();
   });
+
+  it("reorders active meal types, sending the whole active order", async () => {
+    const api = setup();
+    api.on("PUT", `/messes/${MESS_A}/meal-types/order`, ok({}));
+    const { user } = renderApp(`/m/${MESS_A}/setup`);
+    const list = await screen.findByRole("list", { name: "Meal types" });
+    const breakfastUp = (await within(list).findByRole("button", { name: "Move Breakfast up" })) as HTMLButtonElement;
+    expect(breakfastUp.disabled).toBe(true);
+    expect(within(list).queryByRole("button", { name: "Move Dinner up" })).toBeNull(); // archived
+    const types = allMealTypes().items;
+    await user.click(within(list).getByRole("button", { name: "Move Lunch up" }));
+    await waitFor(() => expect(api.callsTo("PUT", `/messes/${MESS_A}/meal-types/order`)).toHaveLength(1));
+    expect(api.callsTo("PUT", `/messes/${MESS_A}/meal-types/order`)[0]?.body).toEqual({ ids: [types[1]?.id, types[0]?.id] });
+  });
 });
 
 describe("staff", () => {
@@ -202,7 +216,7 @@ describe("students: name correction and CSV import", () => {
     );
     const { user } = renderApp(`/m/${MESS_A}/students`);
     await user.click(await screen.findByRole("link", { name: "Import CSV" }));
-    expect(screen.getByRole("link", { name: "Download the CSV template" }).getAttribute("download")).toBe("aaharvatika-students-template.csv");
+    expect((await screen.findByRole("link", { name: "Download the CSV template" })).getAttribute("download")).toBe("aaharvatika-students-template.csv");
     const file = new File(["name,phone\nRavi,98765 43210\nRavi again,9876543210\nBad,12345\nonly-one-field\n"], "students.csv", { type: "text/csv" });
     await user.upload(screen.getByLabelText("CSV file"), file);
     expect(await screen.findByText("students.csv: 3 student rows to import, 1 unreadable.")).toBeTruthy();

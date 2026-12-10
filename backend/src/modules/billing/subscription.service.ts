@@ -1,10 +1,14 @@
-import type {
-  ChangePlanResponse,
-  CreateSubscriptionRequest,
-  ItemChangeRequest,
-  SubscriptionListResponse,
-  SubscriptionStatus,
-  SubscriptionView,
+import {
+  RENEWAL_WINDOW_DAYS,
+  WITHOUT_SUBSCRIPTION_SAMPLE,
+  type ChangePlanResponse,
+  type CreateSubscriptionRequest,
+  type ItemChangeRequest,
+  type RenewalsResponse,
+  type RenewalView,
+  type SubscriptionListResponse,
+  type SubscriptionStatus,
+  type SubscriptionView,
 } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
@@ -12,9 +16,11 @@ import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
 import { addDays } from "../menus/domain/calendar.js";
+import { mealEligibleWhere } from "../students/eligibility.js";
 import { fromDbDate, toDbDate } from "../menus/menu-read.js";
 import type { Actor } from "../mess/mess.service.js";
 import { lockAccount, readMessToday, withBillingTx, type BillingOptions, type Tx } from "./billing-tx.js";
+import { coversDateWhere, withoutSubscriptionWhere } from "./eligibility.js";
 import { postJoinFees, postLeaveProrations } from "./fees.js";
 import { paiseToJson } from "./money.js";
 import { closedThrough, lockSubscriptionPeriods, type CycleRow } from "./periods.js";
@@ -244,6 +250,65 @@ export function createSubscriptionService(prisma: PrismaClient, options: Billing
   const feesJson = (fees: Array<{ cycleId: string; amountPaise: bigint }>) => fees.map((f) => ({ cycleId: f.cycleId, amountPaise: paiseToJson(f.amountPaise) }));
 
   return {
+    /**
+     * Today dashboard S5: subscriptions of ACTIVE students whose last day is within RENEWAL_WINDOW_DAYS of the mess's
+     * business date (ahead or behind) and that nothing follows — no later, non-cancelled subscription of the same
+     * student (a renewal, or a plan change's replacement, which starts the day after). Cancelled subscriptions (an
+     * empty range) are not endings. One query; the NOT EXISTS uses the (mess, member, starts_on) index.
+     */
+    async renewals(tenant: TenantContext): Promise<RenewalsResponse> {
+      const { businessDate } = await readMessToday(prisma, tenant.messId, options);
+      const from = addDays(businessDate, -RENEWAL_WINDOW_DAYS);
+      const to = addDays(businessDate, RENEWAL_WINDOW_DAYS);
+      const [rows, [activeStudents, activeSubscriptions, withoutSubscription, sample]] = await Promise.all([
+        prisma.$queryRaw<{ id: string; member_id: string; name: string | null; plan: string; starts_on: string; ends_on: string }[]>`
+        SELECT s.id, s.member_id, m.display_name AS name, p.name AS plan,
+               to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(s.ends_on, 'YYYY-MM-DD') AS ends_on
+          FROM subscriptions s
+          JOIN mess_members m ON m.mess_id = s.mess_id AND m.id = s.member_id
+          JOIN billing_plan_versions v ON v.mess_id = s.mess_id AND v.id = s.plan_version_id
+          JOIN billing_plans p ON p.mess_id = v.mess_id AND p.id = v.plan_id
+         WHERE s.mess_id = ${tenant.messId}::uuid
+           AND s.ends_on BETWEEN ${from}::date AND ${to}::date
+           AND s.ends_on >= s.starts_on
+           AND m.deactivated_at IS NULL AND m.wrong_number_at IS NULL
+           AND NOT EXISTS (
+                 SELECT 1 FROM subscriptions n
+                  WHERE n.mess_id = s.mess_id AND n.member_id = s.member_id AND n.id <> s.id
+                    AND n.starts_on > s.ends_on AND (n.ends_on IS NULL OR n.ends_on >= n.starts_on))
+         ORDER BY s.ends_on, m.display_name, s.id`,
+        // S3: the same definitions as the Students page's "Without a subscription" filter.
+        Promise.all([
+          prisma.messMember.count({ where: { messId: tenant.messId, ...mealEligibleWhere } }),
+          prisma.subscription.count({ where: { messId: tenant.messId, ...coversDateWhere(businessDate), member: mealEligibleWhere } }),
+          prisma.messMember.count({ where: { messId: tenant.messId, ...withoutSubscriptionWhere(businessDate) } }),
+          prisma.messMember.findMany({
+            where: { messId: tenant.messId, ...withoutSubscriptionWhere(businessDate) },
+            orderBy: [{ displayName: "asc" }, { id: "asc" }],
+            take: WITHOUT_SUBSCRIPTION_SAMPLE,
+            select: { id: true, displayName: true },
+          }),
+        ]),
+      ]);
+      const dayNumber = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86_400_000;
+      const view = (r: (typeof rows)[number]): RenewalView => ({
+        subscriptionId: r.id,
+        memberId: r.member_id,
+        studentName: r.name ?? "",
+        planName: r.plan,
+        startsOn: r.starts_on,
+        endsOn: r.ends_on,
+        days: Math.abs(dayNumber(r.ends_on) - dayNumber(businessDate)),
+      });
+      return {
+        businessDate,
+        windowDays: RENEWAL_WINDOW_DAYS,
+        summary: { activeStudents, activeSubscriptions, withoutSubscription, withoutSubscriptionSample: sample.map((m) => ({ memberId: m.id, studentName: m.displayName ?? "" })) },
+        endingSoon: rows.filter((r) => r.ends_on >= businessDate).map(view),
+        endedRecently: rows.filter((r) => r.ends_on < businessDate).map(view).reverse(),
+      };
+    },
+
     async list(tenant: TenantContext, query: { memberId?: string | undefined; status: "current" | "all" }): Promise<SubscriptionListResponse> {
       const { businessDate } = await readMessToday(prisma, tenant.messId, options);
       const rows = await prisma.subscription.findMany({

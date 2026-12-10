@@ -26,6 +26,8 @@ export const setTimeZone = (messId: string, timeZone: string) => api<MessTimeZon
 // Meal types and service windows (menus:manage; work while the mess is PENDING).
 export const createMealType = (messId: string, name: string) => api<unknown>(`${m(messId)}/meal-types`, { method: "POST", body: { name } });
 export const renameMealType = (messId: string, id: string, name: string) => api<unknown>(`${m(messId)}/meal-types/${e(id)}`, { method: "PATCH", body: { name } });
+/** Every active meal type, in the new order (menus, the kitchen and Today list meals in this order). */
+export const reorderMealTypes = (messId: string, ids: string[]) => api<unknown>(`${m(messId)}/meal-types/order`, { method: "PUT", body: { ids } });
 export const setMealTypeArchived = (messId: string, id: string, archived: boolean) =>
   api<unknown>(`${m(messId)}/meal-types/${e(id)}/${archived ? "archive" : "restore"}`, { method: "POST", body: {} });
 export const setServiceWindow = (messId: string, id: string, body: ServiceWindowRequest) =>

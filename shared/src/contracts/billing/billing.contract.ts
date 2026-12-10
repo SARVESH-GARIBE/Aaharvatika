@@ -343,3 +343,49 @@ export const BILLING_ERROR_CODES = [
   "STUDENT_HAS_SUBSCRIPTION",
 ] as const;
 export type BillingErrorCode = (typeof BILLING_ERROR_CODES)[number];
+
+// ── Renewals (Today dashboard S5) ───────────────────────────────────────────
+
+/** Days ahead and back the renewal list looks, from the mess's business date. */
+export const RENEWAL_WINDOW_DAYS = 7;
+
+/**
+ * A subscription that ends (or ended) without a successor: no later, non-cancelled subscription of the same student
+ * (a renewal, or a plan change's replacement). Active students only.
+ */
+export interface RenewalView {
+  subscriptionId: string;
+  memberId: string;
+  studentName: string;
+  planName: string;
+  startsOn: string;
+  endsOn: string;
+  /** endingSoon: days left after today (0 = today is the last day). endedRecently: days since the last day (1 = yesterday). */
+  days: number;
+}
+
+/** How many students without a subscription today are named in the summary (the count is always complete). */
+export const WITHOUT_SUBSCRIPTION_SAMPLE = 10;
+
+/**
+ * Students and subscriptions on the mess's business date (dashboard S3). Active students: role STUDENT, not
+ * deactivated, not a wrong number (the meal-eligibility rule). Active subscriptions: those students' subscriptions
+ * covering the business date (a cancelled one never does). Without subscription: active students with none covering it.
+ */
+export interface SubscriptionSummary {
+  activeStudents: number;
+  activeSubscriptions: number;
+  withoutSubscription: number;
+  /** The first WITHOUT_SUBSCRIPTION_SAMPLE of them by name. */
+  withoutSubscriptionSample: { memberId: string; studentName: string }[];
+}
+
+export interface RenewalsResponse {
+  businessDate: string;
+  windowDays: number;
+  summary: SubscriptionSummary;
+  /** Last day between today and today + windowDays, soonest first. */
+  endingSoon: RenewalView[];
+  /** Last day between today − windowDays and yesterday, most recent first. */
+  endedRecently: RenewalView[];
+}

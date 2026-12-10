@@ -30,7 +30,11 @@ export const fail = (status: number, code: string, details?: unknown): Reply => 
 
 /** Replaces fetch for one test. Every request is recorded; a request nobody answers fails the test. */
 export function mockApi(initial: Route[] = []) {
-  const routes: Route[] = [...initial];
+  const routes: Route[] = [
+    // The top-bar bell of every staff screen (empty); tests about notifications override it.
+    { method: "GET", path: /^\/(messes\/[^/]+|kitchen)\/notifications$/, respond: () => ok({ items: [], unread: 0, nextCursor: null }) },
+    ...initial,
+  ];
   const calls: RecordedCall[] = [];
   const unhandled: string[] = [];
 

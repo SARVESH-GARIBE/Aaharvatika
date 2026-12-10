@@ -1,14 +1,16 @@
 import { PERMISSIONS } from "@aaharvatika/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { BellIcon, CalendarIcon, ClipboardCheckIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, ReceiptIcon, UsersIcon, WalletIcon, WarningIcon } from "../../components/ui/icons";
+import { BellIcon, BoxIcon, CalendarIcon, ChartIcon, ClipboardCheckIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, ReceiptIcon, UsersIcon, WalletIcon, WarningIcon } from "../../components/ui/icons";
 import { Link } from "react-router";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
+import { NotificationBell } from "../../features/notifications/NotificationBell";
 import { can } from "../../features/auth/permissions";
 import { useMess } from "../../routes/mess-context";
+import { RouteFallback } from "../../routes/lazy-page";
 import { GuardedNavLink, UnsavedChangesProvider } from "../../routes/unsaved-changes";
 import { MessSwitcher } from "./MessSwitcher";
 
@@ -135,6 +137,12 @@ export function MesswalaLayout() {
                     Staff
                   </GuardedNavLink>
                 ) : null}
+                {can(membership.role, PERMISSIONS.AUDIT_VIEW) ? (
+                  <GuardedNavLink to={`${base}/activity`} className={({ isActive }) => navItem(isActive)}>
+                    <ClipboardCheckIcon className="size-5 shrink-0" />
+                    Activity
+                  </GuardedNavLink>
+                ) : null}
               </NavGroup>
             ) : null}
             {can(membership.role, PERMISSIONS.STUDENTS_VIEW) ? (
@@ -154,6 +162,10 @@ export function MesswalaLayout() {
                 <GuardedNavLink to={`${base}/menus`} end className={({ isActive }) => navItem(isActive || inMenus)}>
                   <CalendarIcon className="size-5 shrink-0" />
                   Menus
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/menu`} className={({ isActive }) => navItem(isActive)}>
+                  <ClipboardCheckIcon className="size-5 shrink-0" />
+                  Published menu
                 </GuardedNavLink>
                 <GuardedNavLink to={`${base}/menus/templates`} className={({ isActive }) => navItem(isActive)}>
                   <GridIcon className="size-5 shrink-0" />
@@ -175,11 +187,27 @@ export function MesswalaLayout() {
                 ) : null}
               </NavGroup>
             ) : null}
+            {can(membership.role, PERMISSIONS.INVENTORY_MANAGE) ? (
+              <NavGroup label="Stock">
+                <GuardedNavLink to={`${base}/inventory`} className={({ isActive }) => navItem(isActive)}>
+                  <BoxIcon className="size-5 shrink-0" />
+                  Inventory
+                </GuardedNavLink>
+              </NavGroup>
+            ) : null}
             {can(membership.role, PERMISSIONS.BILLING_VIEW) ? (
               <NavGroup label="Billing">
                 <GuardedNavLink to={`${base}/billing`} end className={({ isActive }) => navItem(isActive)}>
                   <WalletIcon className="size-5 shrink-0" />
                   Billing overview
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/analytics`} className={({ isActive }) => navItem(isActive)}>
+                  <ChartIcon className="size-5 shrink-0" />
+                  Analytics
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/reports`} className={({ isActive }) => navItem(isActive)}>
+                  <ReceiptIcon className="size-5 shrink-0" />
+                  Monthly report
                 </GuardedNavLink>
                 <GuardedNavLink to={`${base}/billing/accounts`} className={({ isActive }) => navItem(isActive)}>
                   <UsersIcon className="size-5 shrink-0" />
@@ -228,7 +256,10 @@ export function MesswalaLayout() {
             <MessSwitcher />
 
             <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-              <Notifications />
+              {/* A suspended mess refuses every request, so there is nothing to show. */}
+              {membership.messStatus === "SUSPENDED" ? null : (
+                <NotificationBell key={membership.messId} messId={membership.messId} centreHref={`/m/${membership.messId}/notifications`} />
+              )}
               <div className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-1 sm:pr-3">
                 <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700 ring-1 ring-brand-100">
                   {initials(name)}
@@ -274,7 +305,9 @@ export function MesswalaLayout() {
             {/* Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
                 local state from one mess can carry over to the next. */}
             <Fragment key={membership.messId}>
-              <Outlet />
+              <Suspense fallback={<RouteFallback />}>
+                <Outlet />
+              </Suspense>
             </Fragment>
           </div>
         </main>
@@ -295,44 +328,4 @@ function NavGroup({ label, children }: { label: string; children: ReactNode }) {
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")).toUpperCase() || "?";
-}
-
-/** There is no notification source yet, so this says so honestly instead of showing a fake count. */
-function Notifications() {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  return (
-    <div ref={box} className="relative">
-      <button
-        type="button"
-        aria-label="Notifications"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="grid size-10 place-items-center rounded-full text-slate-600 transition-colors hover:bg-charcoal/5 hover:text-charcoal"
-      >
-        <BellIcon />
-      </button>
-      {open ? (
-        <div role="status" className="absolute right-0 top-12 z-30 w-72 animate-dialog-in rounded-xl border border-line bg-white p-4 text-sm shadow-raised">
-          <p className="font-semibold text-charcoal">No notifications</p>
-          <p className="mt-1 text-slate-600">You're all caught up.</p>
-        </div>
-      ) : null}
-    </div>
-  );
 }

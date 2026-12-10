@@ -79,6 +79,11 @@ model User {
   whatsappInbound          WhatsAppInbound[]
   shortagesReported        MealShortage[]                 @relation("ShortageReporter")
   shortagesDecided         MealShortage[]                 @relation("ShortageDecider")
+  cookingStatusesUpdated   MealCookingStatus[]            @relation("CookingStatusUpdater")
+
+  notificationReads      NotificationRead[]
+  inventoryItemsCreated  InventoryItem[]    @relation("InventoryItemCreator")
+  stockMovementsRecorded StockMovement[]    @relation("StockMovementRecorder")
 
   @@map("users")
 }
@@ -126,13 +131,15 @@ enum MessRole {
 
 /// A mess business: the tenant boundary.
 model Mess {
-  id        String     @id @default(uuid(7)) @db.Uuid
-  name      String     @db.VarChar(120)
-  status    MessStatus @default(PENDING)
+  id             String     @id @default(uuid(7)) @db.Uuid
+  name           String     @db.VarChar(120)
+  status         MessStatus @default(PENDING)
   /// IANA time zone used to compute the mess's business date.
-  timeZone  String     @default("Asia/Kolkata") @map("time_zone") @db.VarChar(64)
-  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  timeZone       String     @default("Asia/Kolkata") @map("time_zone") @db.VarChar(64)
+  /// Public read-only published-menu link token (random, rotatable); null = link off.
+  menuShareToken String?    @unique @map("menu_share_token") @db.VarChar(32)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   members   MessMember[]
   auditLogs AuditLog[]
@@ -175,6 +182,10 @@ model Mess {
   whatsappConsents            WhatsAppConsent[]
   whatsappMessages            WhatsAppMessage[]
   mealShortages               MealShortage[]
+  mealCookingStatuses         MealCookingStatus[]
+  notifications               Notification[]
+  inventoryItems              InventoryItem[]
+  stockMovements              StockMovement[]
 
   @@map("messes")
 }
@@ -335,6 +346,7 @@ model MealType {
   weeklyOffs              WeeklyOff[]
   whatsappMessages        WhatsAppMessage[]
   mealShortages           MealShortage[]
+  mealCookingStatuses     MealCookingStatus[]
 
   // Unique active name per mess (case-insensitive) is a partial index in the migration.
   @@unique([messId, id])
@@ -1542,4 +1554,166 @@ model MealShortage {
   @@unique([messId, id])
   @@index([messId, date])
   @@map("meal_shortages")
+}
+
+/// Kitchen progress on one meal of one day (dashboard S1).
+enum CookingStatus {
+  NOT_STARTED
+  COOKING
+  READY
+
+  @@map("cooking_status")
+}
+
+/// The current cooking status of one meal on one date, set by kitchen staff for the mess's today only. No row means
+/// NOT_STARTED. Separate from meal collections and billing: nothing reads it but the Today screens. Each change is
+/// also in the audit log (meal.cooking_status_changed), which keeps the history; this row keeps only the latest.
+model MealCookingStatus {
+  messId     String        @map("mess_id") @db.Uuid
+  date       DateTime      @db.Date
+  mealTypeId String        @map("meal_type_id") @db.Uuid
+  status     CookingStatus
+  updatedBy  String        @map("updated_by") @db.Uuid
+  updatedAt  DateTime      @map("updated_at") @db.Timestamptz(3)
+
+  mess     Mess     @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType MealType @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  updater  User     @relation("CookingStatusUpdater", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@id([messId, date, mealTypeId])
+  @@map("meal_cooking_statuses")
+}
+
+/// Who a notification is for: the mess's messwala(s) or its kitchen staff (never students).
+enum NotificationAudience {
+  MESSWALA
+  KITCHEN_STAFF
+
+  @@map("notification_audience")
+}
+
+enum NotificationSeverity {
+  INFO
+  SUCCESS
+  WARNING
+  CRITICAL
+
+  @@map("notification_severity")
+}
+
+/// One in-app notification for one audience of one mess, written in the transaction of the event it reports.
+model Notification {
+  id        String               @id @default(uuid(7)) @db.Uuid
+  messId    String               @map("mess_id") @db.Uuid
+  audience  NotificationAudience
+  kind      String               @db.VarChar(48)
+  severity  NotificationSeverity
+  important Boolean              @default(false)
+  title     String               @db.VarChar(160)
+  body      String?              @db.VarChar(300)
+  link      String?              @db.VarChar(300)
+  /// The event it reports (e.g. "audit:<id>"): unique per mess and audience, so nothing is notified twice.
+  sourceKey String               @map("source_key") @db.VarChar(200)
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess  Mess               @relation(fields: [messId], references: [id], onDelete: Restrict)
+  reads NotificationRead[]
+
+  @@unique([messId, audience, sourceKey])
+  @@index([messId, audience, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("notifications")
+}
+
+/// Read state per person.
+model NotificationRead {
+  notificationId String   @map("notification_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  readAt         DateTime @default(now()) @map("read_at") @db.Timestamptz(3)
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId])
+  @@map("notification_reads")
+}
+
+// ───────────── Inventory (messwala only) ─────────────
+
+/// The unit an ingredient is counted in; fixed once the ingredient exists. PIECE and PACKET take whole numbers.
+enum StockUnit {
+  KG
+  GRAM
+  LITRE
+  MILLILITRE
+  PIECE
+  PACKET
+
+  @@map("stock_unit")
+}
+
+/// PURCHASE and STOCK_IN add stock, USAGE and WASTAGE remove it, ADJUSTMENT corrects it to a physical count.
+enum StockMovementKind {
+  PURCHASE
+  STOCK_IN
+  USAGE
+  WASTAGE
+  ADJUSTMENT
+
+  @@map("stock_movement_kind")
+}
+
+/// An ingredient a mess keeps in stock. Never deleted (archived instead). Quantities are in thousandths of the unit.
+model InventoryItem {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  messId        String    @map("mess_id") @db.Uuid
+  name          String    @db.VarChar(80)
+  /// Fixed after creation (trigger).
+  unit          StockUnit
+  /// At or below this the ingredient is "low"; null = no alert.
+  lowStockMilli BigInt?   @map("low_stock_milli")
+  /// Kept by the stock_movements trigger only, in the same transaction as each movement; never negative (CHECK).
+  balanceMilli  BigInt    @default(0) @map("balance_milli")
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdBy     String    @map("created_by") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess      Mess            @relation(fields: [messId], references: [id], onDelete: Restrict)
+  creator   User            @relation("InventoryItemCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  movements StockMovement[]
+
+  @@unique([messId, id])
+  @@index([messId, archivedAt])
+  @@map("inventory_items")
+}
+
+/// Append-only stock history (no update or delete; a mistake is corrected with an ADJUSTMENT).
+model StockMovement {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  messId            String            @map("mess_id") @db.Uuid
+  itemId            String            @map("item_id") @db.Uuid
+  kind              StockMovementKind
+  /// Signed thousandths of the unit: positive for PURCHASE/STOCK_IN, negative for USAGE/WASTAGE (CHECK).
+  quantityMilli     BigInt            @map("quantity_milli")
+  /// The ingredient's balance after this movement (trigger).
+  balanceAfterMilli BigInt            @map("balance_after_milli")
+  /// The day it happened in the mess's time zone; never in the future (trigger).
+  occurredOn        DateTime          @map("occurred_on") @db.Date
+  /// PURCHASE only; optional. Never shown to kitchen staff (they have no inventory access).
+  costPaise         BigInt?           @map("cost_paise")
+  supplier          String?           @db.VarChar(120)
+  /// Required for WASTAGE and ADJUSTMENT (CHECK).
+  reason            String?           @db.VarChar(300)
+  recordedBy        String            @map("recorded_by") @db.Uuid
+  /// Database clock (trigger).
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess     Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  item     InventoryItem @relation(fields: [messId, itemId], references: [messId, id], onDelete: Restrict)
+  recorder User          @relation("StockMovementRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+
+  @@index([messId, createdAt, id])
+  @@index([messId, itemId, createdAt, id])
+  @@map("stock_movements")
 }

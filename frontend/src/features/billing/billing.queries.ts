@@ -13,6 +13,8 @@ export const billingKeys = {
   subscriptions: (messId: string, memberId: string | null, status: string) => ["mess", messId, "billing", "subscriptions", { memberId, status }] as const,
   accounts: (messId: string, status: string) => ["mess", messId, "billing", "accounts", status] as const,
   account: (messId: string, memberId: string) => ["mess", messId, "billing", "account", memberId] as const,
+  paymentsToday: (messId: string) => ["mess", messId, "billing", "payments-today"] as const,
+  renewals: (messId: string) => ["mess", messId, "billing", "renewals"] as const,
   recent: (messId: string, limit: number) => ["mess", messId, "billing", "recent", limit] as const,
   adjustments: (messId: string, q: { memberId?: string | undefined; from?: string | undefined; to?: string | undefined }) =>
     ["mess", messId, "billing", "adjustments", { memberId: q.memberId ?? null, from: q.from ?? null, to: q.to ?? null }] as const,
@@ -48,6 +50,11 @@ export const useAccounts = (messId: string, status: "all" | "due" | "credit" | "
   useQuery({ queryKey: billingKeys.accounts(messId, status), queryFn: ({ signal }) => billingApi.listAccounts(messId, status, signal), placeholderData: keepPreviousData });
 export const useAccount = (messId: string, memberId: string) =>
   useQuery({ queryKey: billingKeys.account(messId, memberId), queryFn: ({ signal }) => billingApi.getAccount(messId, memberId, signal) });
+/** Payments and refunds posted on the mess's business date (the Today dashboard). */
+export const usePaymentsToday = (messId: string) =>
+  useQuery({ queryKey: billingKeys.paymentsToday(messId), queryFn: ({ signal }) => billingApi.getTodayPayments(messId, signal), refetchInterval: 60_000 });
+export const useRenewals = (messId: string) =>
+  useQuery({ queryKey: billingKeys.renewals(messId), queryFn: ({ signal }) => billingApi.getRenewals(messId, signal) });
 export const useRecentLedger = (messId: string, limit = 10) =>
   useQuery({ queryKey: billingKeys.recent(messId, limit), queryFn: ({ signal }) => billingApi.getRecentLedger(messId, limit, signal) });
 export const useMealAdjustments = (messId: string, q: { memberId?: string | undefined; from?: string | undefined; to?: string | undefined }, enabled = true) =>

@@ -1,16 +1,19 @@
-import { OUTBOX_MAX_ATTEMPTS, type AttentionItem, type TodayItemNeed, type TodayMealView, type TodayResponse } from "@aaharvatika/shared";
+import { cookingTransitionAllowed, OUTBOX_MAX_ATTEMPTS, type AttentionItem, type CookingStatus, type CookingView, type SetCookingStatusRequest, type TodayItemNeed, type TodayMealView, type TodayResponse } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
+import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
+import { recordAudit } from "../audit/audit.service.js";
 import { createClosureLookup } from "../closures/closure-lookup.js";
 import { closureCovers } from "../meals/domain.js";
 import type { ClosureLookup } from "../menus/closures.js";
 import { addDays } from "../menus/domain/calendar.js";
 import { dayMealKey } from "../menus/domain/days.js";
 import { lockInstant, phaseAt } from "../menus/domain/phase.js";
-import { windowsOf } from "../menus/menu-read.js";
+import { toDbDate, windowsOf } from "../menus/menu-read.js";
 import { assertClockSeamAllowed, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import { getPublishedMenus, singleDay } from "../menus/published-menu.service.js";
+import type { Actor } from "../mess/mess.service.js";
 import { MEAL_ELIGIBLE_SQL } from "../students/eligibility.js";
 import { EMPTY_COUNTS, cutoffAt, mealCounts, type RawMealCounts } from "./today.domain.js";
 
@@ -231,9 +234,20 @@ async function loadAttention(tx: Tx, messId: string, today: string, now: Date): 
     items.push({ code: "SHORTAGES_REPORTED", severity: "danger", count: r.shortages_reported, title: "Kitchen reported a shortage", detail: `${plural(r.shortages_reported, "shortage is", "shortages are")} waiting for you: notify students who have not collected, or dismiss.`, path: "shortages" });
   }
   if (r.without_plan > 0) {
-    items.push({ code: "STUDENTS_WITHOUT_PLAN", severity: "info", count: r.without_plan, title: "Students without a meal plan", detail: `${plural(r.without_plan, "active student has", "active students have")} no subscription today, so they cannot get meal passes.`, path: "billing/subscriptions" });
+    items.push({ code: "STUDENTS_WITHOUT_PLAN", severity: "info", count: r.without_plan, title: "Students without a meal plan", detail: `${plural(r.without_plan, "active student has", "active students have")} no subscription today, so they cannot get meal passes.`, path: "students?subscription=none" });
   }
   return items;
+}
+
+const NOT_STARTED: CookingView = { status: "NOT_STARTED", updatedAt: null, updatedByName: null };
+
+/** The kitchen's cooking status per meal type on `date` (dashboard S1); a meal without a row has not started. */
+async function loadCooking(tx: Tx, messId: string, date: string): Promise<Map<string, CookingView>> {
+  const rows = await tx.mealCookingStatus.findMany({
+    where: { messId, date: toDbDate(date) },
+    select: { mealTypeId: true, status: true, updatedAt: true, updater: { select: { name: true } } },
+  });
+  return new Map(rows.map((r) => [r.mealTypeId, { status: r.status, updatedAt: r.updatedAt.toISOString(), updatedByName: r.updater.name }]));
 }
 
 export function createTodayService(prisma: PrismaClient, options: TodayOptions = {}) {
@@ -258,6 +272,7 @@ export function createTodayService(prisma: PrismaClient, options: TodayOptions =
           const closure = (await closures.forDates(tenant.messId, [day], tx)).get(day);
           const policy = await policyOn(tx, tenant.messId, day);
           const counts = await loadCounts(tx, tenant.messId, day);
+          const cooking = await loadCooking(tx, tenant.messId, day);
 
           const meals: TodayMealView[] = types.map((t) => {
             const window = windows.get(dayMealKey(day, t.id)) ?? null;
@@ -276,6 +291,7 @@ export function createTodayService(prisma: PrismaClient, options: TodayOptions =
                 : null,
               counts: c,
               items: items as TodayItemNeed[],
+              cooking: cooking.get(t.id) ?? NOT_STARTED,
             };
           });
           // Kitchen staff see operations only: no billing or administrative items.
@@ -283,6 +299,57 @@ export function createTodayService(prisma: PrismaClient, options: TodayOptions =
           return { mess: menus.mess, now: clock.now.toISOString(), businessDate: clock.businessDate, timeZone: mess.timeZone, date: day, plansInUse: policy !== null, meals, attention };
         },
         { isolationLevel: "RepeatableRead", timeout: 15_000 },
+      );
+    },
+
+    /**
+     * Kitchen: set one meal's cooking status for the mess's today. The meal must be an active meal type with a service
+     * time today and not closed; the change must be one step (cookingTransitionAllowed). Serialized per meal and day,
+     * audited (meal.cooking_status_changed), and announced live by the table's trigger. Same status again: unchanged.
+     */
+    async setCooking(tenant: TenantContext, input: SetCookingStatusRequest, actor: Actor): Promise<CookingView & { mealTypeId: string; date: string; changed: boolean }> {
+      return prisma.$transaction(
+        async (tx) => {
+          const mess = await tx.mess.findUniqueOrThrow({ where: { id: tenant.messId }, select: { timeZone: true } });
+          const clock = await readClock(tx, mess.timeZone, options);
+          if (input.date !== clock.businessDate) throw new AppError(409, "NOT_TODAY", "Cooking status can only be set for today's meals", { today: clock.businessDate });
+          const type = await tx.mealType.findFirst({ where: { messId: tenant.messId, id: input.mealTypeId, archivedAt: null }, select: { id: true } });
+          if (!type) throw AppError.notFound("Meal not found");
+          if (!(await windowsOf(tx, tenant.messId, input.date, input.date, false)).get(dayMealKey(input.date, input.mealTypeId))) {
+            throw AppError.conflict("MEAL_NOT_AVAILABLE", "This meal is not served today");
+          }
+          if (closureCovers((await closures.forDates(tenant.messId, [input.date], tx)).get(input.date), input.mealTypeId)) {
+            throw AppError.conflict("MEAL_CLOSED", "This meal is closed today");
+          }
+          // One change at a time per meal and day: the transition check below reads the status it replaces.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`cooking:${tenant.messId}:${input.date}:${input.mealTypeId}`}, 0))`;
+          const key = { messId_date_mealTypeId: { messId: tenant.messId, date: toDbDate(input.date), mealTypeId: input.mealTypeId } };
+          const current = await tx.mealCookingStatus.findUnique({ where: key, select: { status: true, updatedAt: true, updater: { select: { name: true } } } });
+          const from: CookingStatus = current?.status ?? "NOT_STARTED";
+          if (from === input.status) {
+            return { mealTypeId: input.mealTypeId, date: input.date, changed: false, ...(current ? { status: current.status, updatedAt: current.updatedAt.toISOString(), updatedByName: current.updater.name } : NOT_STARTED) };
+          }
+          if (!cookingTransitionAllowed(from, input.status)) {
+            throw new AppError(409, "INVALID_COOKING_TRANSITION", "Change the status one step at a time", { from, to: input.status });
+          }
+          const row = await tx.mealCookingStatus.upsert({
+            where: key,
+            create: { messId: tenant.messId, date: toDbDate(input.date), mealTypeId: input.mealTypeId, status: input.status, updatedBy: actor.userId, updatedAt: clock.now },
+            update: { status: input.status, updatedBy: actor.userId, updatedAt: clock.now },
+            select: { status: true, updatedAt: true, updater: { select: { name: true } } },
+          });
+          await recordAudit(tx, {
+            action: "meal.cooking_status_changed",
+            actorUserId: actor.userId,
+            messId: tenant.messId,
+            targetType: "meal_type",
+            targetId: input.mealTypeId,
+            metadata: { date: input.date, from, to: input.status },
+            ipAddress: actor.ipAddress,
+          });
+          return { mealTypeId: input.mealTypeId, date: input.date, changed: true, status: row.status, updatedAt: row.updatedAt.toISOString(), updatedByName: row.updater.name };
+        },
+        { timeout: 15_000 },
       );
     },
   };

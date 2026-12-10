@@ -11,12 +11,14 @@ export interface ListState {
   q: string;
   status: StatusFilter;
   whatsapp: "confirmed" | "unconfirmed" | null;
+  /** "none": active students with no subscription covering the mess's today (the Today dashboard's count). */
+  subscription: "none" | null;
   sort: "name" | "enrolled";
   order: "asc" | "desc";
   page: number;
 }
 
-export const DEFAULT_LIST_STATE: ListState = { q: "", status: "active", whatsapp: null, sort: "name", order: "asc", page: 1 };
+export const DEFAULT_LIST_STATE: ListState = { q: "", status: "active", whatsapp: null, subscription: null, sort: "name", order: "asc", page: 1 };
 
 /** Reads the address bar. Anything unrecognised (a hand-edited URL) falls back to the default. */
 export function parseListState(params: URLSearchParams): ListState {
@@ -29,6 +31,7 @@ export function parseListState(params: URLSearchParams): ListState {
     q: (params.get("q") ?? "").trim().slice(0, 100),
     status: (STUDENT_STATUS_FILTERS as readonly string[]).includes(status ?? "") ? (status as StatusFilter) : DEFAULT_LIST_STATE.status,
     whatsapp: whatsapp === "confirmed" || whatsapp === "unconfirmed" ? whatsapp : null,
+    subscription: params.get("subscription") === "none" ? "none" : null,
     sort: sort === "enrolled" ? "enrolled" : "name",
     order: order === "desc" ? "desc" : "asc",
     page: Number.isInteger(page) && page >= 1 && page <= MAX_PAGE ? page : 1,
@@ -41,6 +44,7 @@ export function toSearchParams(state: ListState): URLSearchParams {
   if (state.q) params.set("q", state.q);
   if (state.status !== DEFAULT_LIST_STATE.status) params.set("status", state.status);
   if (state.whatsapp) params.set("whatsapp", state.whatsapp);
+  if (state.subscription) params.set("subscription", state.subscription);
   if (state.sort !== DEFAULT_LIST_STATE.sort) params.set("sort", state.sort);
   if (state.order !== DEFAULT_LIST_STATE.order) params.set("order", state.order);
   if (state.page > 1) params.set("page", String(state.page));
@@ -52,6 +56,7 @@ export function toApiQuery(state: ListState): ListQuery {
     ...(state.q ? { q: state.q } : {}),
     status: state.status,
     ...(state.whatsapp ? { whatsapp: state.whatsapp } : {}),
+    ...(state.subscription ? { subscription: state.subscription } : {}),
     sort: state.sort,
     order: state.order,
     limit: PAGE_SIZE,
@@ -61,5 +66,5 @@ export function toApiQuery(state: ListState): ListQuery {
 
 /** Is anything narrowing the list beyond "all active students"? */
 export function hasActiveFilters(state: ListState): boolean {
-  return state.q !== "" || state.status !== DEFAULT_LIST_STATE.status || state.whatsapp !== null;
+  return state.q !== "" || state.status !== DEFAULT_LIST_STATE.status || state.whatsapp !== null || state.subscription !== null;
 }

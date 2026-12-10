@@ -112,6 +112,13 @@ export function StudentDetailPage() {
             </span>
           </Row>
           {s.deactivatedAt && s.status !== "WRONG_NUMBER" ? <Row label="Deactivated">{formatDateTime(s.deactivatedAt)}</Row> : null}
+          {can(role, PERMISSIONS.BILLING_VIEW) ? (
+            <Row label="Billing">
+              <Link to={`/m/${encodeURIComponent(messId)}/billing/accounts/${encodeURIComponent(s.id)}`} className="text-brand-700 underline">
+                Account, balance and meal plan
+              </Link>
+            </Row>
+          ) : null}
           {s.wrongNumberAt ? <Row label="Reported wrong">{formatDateTime(s.wrongNumberAt)}</Row> : null}
           {s.replacesStudentId ? (
             <Row label="Replaces">

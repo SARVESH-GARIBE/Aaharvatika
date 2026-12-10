@@ -1,0 +1,146 @@
+import QRCode from "qrcode";
+import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
+
+/**
+ * The live WhatsApp provider: Meta WhatsApp Cloud API (W5).
+ *
+ * - Replies to a student's own message (opt-in confirmation, meal pass, "no pass") are session messages: plain text,
+ *   and the meal pass as a QR image (PNG uploaded to Meta's media endpoint) whose caption carries the meal and window.
+ * - Collection confirmations and shortage notices may reach a student who has not written in the last 24 hours, so
+ *   they use an APPROVED TEMPLATE when one is configured; without one they are sent as session text, which Meta
+ *   refuses outside the 24-hour window (OUTSIDE_SESSION_WINDOW, not retried, visible to the messwala).
+ * - Accepted (HTTP 200 with a message id) is only "SENT". Delivery, read and failure arrive later on the webhook.
+ * - Errors are mapped to WhatsAppSendError codes; `retryable` follows Meta's error codes (rate limits and outages
+ *   retry with the queue's backoff; bad numbers, template errors and the 24-hour rule do not).
+ * - Nothing here logs or returns request bodies: a meal pass token is only in the QR image and its caption.
+ *
+ * Template body parameters, in order (create the templates in WhatsApp Manager with exactly these):
+ *   COLLECTION_CONFIRMED: {{1}} mess name · {{2}} meal · {{3}} date · {{4}} time collected
+ *   SHORTAGE_NOTICE:      {{1}} mess name · {{2}} meal · {{3}} date · {{4}} what ran short
+ */
+
+export interface MetaProviderConfig {
+  accessToken: string;
+  phoneNumberId: string;
+  /** Graph API version, e.g. "v23.0". */
+  apiVersion: string;
+  templateLanguage: string;
+  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE", string>>;
+  timeoutMs?: number;
+  /** Injected in tests; the global fetch otherwise. */
+  fetch?: typeof fetch;
+  baseUrl?: string;
+}
+
+const REASONS: Record<string, string> = {
+  NO_MEAL_OPEN: "no meal is open for collection right now",
+  NOT_SUBSCRIBED: "no meal plan covers this meal for you",
+  NOT_PUBLISHED: "today's menu for this meal is not published yet",
+  CLOSED: "the mess is closed for this meal",
+  NO_SERVICE_TIME: "this meal has no service time",
+  NOT_YET_OPEN: "collection has not opened yet",
+  WINDOW_OVER: "collection time is over",
+  ALREADY_COLLECTED: "you have already collected this meal",
+  NOT_ELIGIBLE: "your membership is not active",
+  MESS_NOT_ACTIVE: "the mess is not active",
+};
+
+const day = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+const time = (at: Date, timeZone: string) => at.toLocaleTimeString("en-IN", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const shortOf = (items: string[]) => (items.length ? items.join(", ") : "some dishes");
+
+/** The text of a session (non-template) message. Exported for tests. */
+export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>): string {
+  switch (m.kind) {
+    case "OPT_IN_CONFIRMED":
+      return `${m.messName}: your WhatsApp is connected. Send PASS during meal time to get your meal pass. Send STOP to stop messages. Meals never depend on WhatsApp.`;
+    case "PASS_UNAVAILABLE":
+      return `${m.messName}: no meal pass right now, because ${REASONS[m.reason] ?? "a pass cannot be issued"}. Ask at the mess if you need help.`;
+    case "COLLECTION_CONFIRMED":
+      return `${m.messName}: your ${m.mealName} for ${day(m.date)} was collected at ${time(m.collectedAt, m.timeZone)}.`;
+    case "SHORTAGE_NOTICE":
+      return `${m.messName}: ${m.mealName} on ${day(m.date)} has run short (${shortOf(m.itemNames)}). If you have not collected your meal yet, please check with the mess.`;
+  }
+}
+
+/** The pass image caption: the meal and its window. The code is repeated for typing if a scan fails. */
+export function passCaption(m: Extract<OutboundMessage, { kind: "MEAL_PASS" }>): string {
+  return `${m.messName} · ${m.mealName} · ${day(m.date)}\nShow this QR code at the counter between ${time(m.validFrom, m.timeZone)} and ${time(m.validUntil, m.timeZone)}. It works once. Do not share it.\nCode: ${m.token}`;
+}
+
+/** Meta error → our code and whether the queue should try again. Exported for tests. */
+export function mapMetaError(httpStatus: number, code: number | undefined): WhatsAppSendError {
+  if (httpStatus === 429 || code === 4 || code === 80007 || code === 130429 || code === 131048 || code === 131056) return new WhatsAppSendError("PROVIDER_RATE_LIMITED", true);
+  if (code === 131026 || code === 131030 || code === 131021 || code === 1013) return new WhatsAppSendError("INVALID_RECIPIENT", false);
+  if (code === 131047) return new WhatsAppSendError("OUTSIDE_SESSION_WINDOW", false);
+  if (code !== undefined && code >= 132000 && code < 133000) return new WhatsAppSendError("TEMPLATE_ERROR", false);
+  if (httpStatus === 401 || code === 190) return new WhatsAppSendError("PROVIDER_AUTH_FAILED", true); // fixable config: keep retrying
+  if (httpStatus >= 500 || code === 1 || code === 2 || code === 131000 || code === 131016) return new WhatsAppSendError("PROVIDER_UNAVAILABLE", true);
+  if (httpStatus >= 400) return new WhatsAppSendError("PROVIDER_REJECTED", false);
+  return new WhatsAppSendError("PROVIDER_UNAVAILABLE", true);
+}
+
+export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider {
+  const doFetch = config.fetch ?? fetch;
+  const base = `${config.baseUrl ?? "https://graph.facebook.com"}/${config.apiVersion}/${config.phoneNumberId}`;
+  const timeoutMs = config.timeoutMs ?? 15_000;
+  const auth = { Authorization: `Bearer ${config.accessToken}` };
+
+  async function call(path: string, init: { body: string | FormData; json: boolean }): Promise<Record<string, unknown>> {
+    let res: Response;
+    try {
+      res = await doFetch(`${base}/${path}`, {
+        method: "POST",
+        headers: init.json ? { ...auth, "Content-Type": "application/json" } : auth,
+        body: init.body,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      // Network error or timeout. Meta may or may not have accepted it; the queue retries (a retried meal pass is a
+      // fresh pass that revokes the earlier one, so a duplicate message never means two working passes).
+      throw new WhatsAppSendError("PROVIDER_UNAVAILABLE", true);
+    }
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      const code = (body["error"] as { code?: unknown } | undefined)?.code;
+      throw mapMetaError(res.status, typeof code === "number" ? code : undefined);
+    }
+    return body;
+  }
+
+  async function message(to: string, payload: Record<string, unknown>): Promise<{ providerMessageId: string }> {
+    const body = await call("messages", { json: true, body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: to.replace(/^\+/, ""), ...payload }) });
+    const id = (body["messages"] as Array<{ id?: unknown }> | undefined)?.[0]?.id;
+    if (typeof id !== "string" || id.length === 0 || id.length > 128) throw new WhatsAppSendError("PROVIDER_BAD_RESPONSE", true);
+    return { providerMessageId: id };
+  }
+
+  const template = (name: string, params: string[]) => ({
+    type: "template",
+    template: { name, language: { code: config.templateLanguage }, components: [{ type: "body", parameters: params.map((text) => ({ type: "text", text: text.slice(0, 1000) })) }] },
+  });
+
+  return {
+    name: "meta",
+    enabled: true,
+    async send(m) {
+      if (m.kind === "MEAL_PASS") {
+        const png = await QRCode.toBuffer(m.token, { errorCorrectionLevel: "M", margin: 4, width: 512, type: "png" });
+        const form = new FormData();
+        form.append("messaging_product", "whatsapp");
+        form.append("type", "image/png");
+        form.append("file", new Blob([new Uint8Array(png)], { type: "image/png" }), "meal-pass.png");
+        const media = await call("media", { json: false, body: form });
+        if (typeof media["id"] !== "string") throw new WhatsAppSendError("PROVIDER_BAD_RESPONSE", true);
+        return message(m.to, { type: "image", image: { id: media["id"], caption: passCaption(m) } });
+      }
+      if (m.kind === "COLLECTION_CONFIRMED" && config.templates.COLLECTION_CONFIRMED) {
+        return message(m.to, template(config.templates.COLLECTION_CONFIRMED, [m.messName, m.mealName, day(m.date), time(m.collectedAt, m.timeZone)]));
+      }
+      if (m.kind === "SHORTAGE_NOTICE" && config.templates.SHORTAGE_NOTICE) {
+        return message(m.to, template(config.templates.SHORTAGE_NOTICE, [m.messName, m.mealName, day(m.date), shortOf(m.itemNames)]));
+      }
+      return message(m.to, { type: "text", text: { body: sessionText(m), preview_url: false } });
+    },
+  };
+}

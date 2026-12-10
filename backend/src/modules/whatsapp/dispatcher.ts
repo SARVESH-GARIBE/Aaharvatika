@@ -8,6 +8,7 @@ import { fromDbDate, versionsOf, windowsOf } from "../menus/menu-read.js";
 import { assertClockSeamAllowed, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import { canReceiveWhatsApp } from "../students/eligibility.js";
 import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "./domain.js";
+import { createNotifications } from "../notifications/notify.js";
 import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
 
 /**
@@ -166,6 +167,18 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
       if (!retryable || row.attempts >= WHATSAPP_MAX_ATTEMPTS) {
         await finish(row.id, { status: "FAILED", failedAt: at, lastError: code, passId });
         result.failed += 1;
+        // One notice per mess per day, however many messages fail: enough to look, never a flood.
+        await createNotifications(prisma, row.mess_id, `whatsapp-failed:${at.toISOString().slice(0, 10)}`, [
+          {
+            audience: "MESSWALA",
+            kind: "whatsapp_failed",
+            severity: "WARNING",
+            important: true,
+            title: "Some WhatsApp messages could not be delivered",
+            body: "Students may not have received a pass or notice. They can still be served with a manual pass.",
+            link: `/m/${row.mess_id}/whatsapp`,
+          },
+        ]);
       } else {
         await finish(row.id, { status: "QUEUED", nextAttemptAt: new Date(at.getTime() + retryDelayMs(row.attempts)), lastError: code, passId });
         result.retried += 1;
@@ -234,6 +247,11 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
      * (SENT → DELIVERED → READ; FAILED from SENT or DELIVERED, e.g. an undeliverable number). Unknown ids and
      * backwards or repeated updates are ignored. Returns whether anything changed.
      */
+    /** Whether a message with this provider id was recorded (the webhook's receipt-race check). */
+    async knows(providerMessageId: string): Promise<boolean> {
+      return (await prisma.whatsAppMessage.count({ where: { providerMessageId } })) > 0;
+    },
+
     async recordStatus(input: { providerMessageId: string; status: DeliveryStatus; at: Date; errorCode?: string }): Promise<boolean> {
       const where = { providerMessageId: input.providerMessageId };
       if (input.status === "DELIVERED") {

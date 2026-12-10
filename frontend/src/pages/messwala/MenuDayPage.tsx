@@ -1,5 +1,5 @@
 import { PERMISSIONS, type MenuDayMealView, type MenuDayResponse } from "@aaharvatika/shared";
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
@@ -11,7 +11,7 @@ import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { CopyVersionDialog } from "../../features/menu-days/CopyVersionDialog";
 import { describeDayError, isMealLocked, isStaleDayError } from "../../features/menu-days/day-errors";
-import { formatMenuDate, isMenuDate, phaseLabel, readOnlyReason, shiftDate, sourceLabel, versionLabel } from "../../features/menu-days/day-state";
+import { asOfNow, formatMenuDate, formatTimeIn, isMenuDate, lockState, nextLockIn, phaseLabel, readOnlyReason, serverClockOffset, shiftDate, sourceLabel, versionLabel } from "../../features/menu-days/day-state";
 import { useMenuDay, useMenuDayActions } from "../../features/menu-days/menu-days.queries";
 import { OverrideEditorDialog } from "../../features/menu-days/OverrideEditorDialog";
 import { menuDayPath, menusPath } from "../../features/menu-days/paths";
@@ -22,6 +22,11 @@ import { useMess } from "../../routes/mess-context";
 import { NotFound } from "../../routes/NotFound";
 import { useUnsavedChanges } from "../../routes/unsaved-changes";
 import { templatesPath } from "./TemplatesPage";
+
+/** setTimeout's ceiling (~24.8 days); a lock further away is picked up by a later read. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+/** Fire just after the lock instant, never a hair before it. */
+const LOCK_MARGIN_MS = 5;
 
 type Dialog = { kind: "edit"; meal: MenuDayMealView; locked: boolean } | { kind: "revert"; meal: MenuDayMealView } | { kind: "copy"; meal: MenuDayMealView } | null;
 
@@ -63,6 +68,35 @@ function Day({ messId, date }: { messId: string; date: string }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [editorDirty]);
 
+  // The server's clock, read from the last response (`now` vs. when it arrived): the countdown never asks the server.
+  const offset = serverClockOffset(day.data?.now, day.dataUpdatedAt);
+  const serverNow = offset === null ? null : Date.now() + offset;
+  // Re-render exactly when the next meal locks, so it turns read-only at zero; then read the day once from the server.
+  const [, setLockTick] = useState(0);
+  const dialogRef = useRef(dialog);
+  dialogRef.current = dialog;
+  const meals = day.data?.meals;
+  useEffect(() => {
+    if (!meals || offset === null) return;
+    const ms = nextLockIn(meals, Date.now() + offset);
+    if (ms === null || ms > MAX_TIMER_MS) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now() + offset;
+      const open = dialogRef.current;
+      if (open && lockState(open.meal, now).kind === "locked") {
+        if (open.kind === "edit") setDialog({ ...open, locked: true });
+        else {
+          setDialog(null);
+          toast.show("error", `${open.meal.name} is now locked: its menu can no longer be changed.`);
+        }
+      }
+      setLockTick((n) => n + 1);
+      void day.refetch();
+    }, ms + LOCK_MARGIN_MS);
+    return () => window.clearTimeout(timer);
+    // `day.refetch` and `toast` are stable; the timer follows the data and the clock offset.
+  }, [meals, offset]);
+
   /** In-page links that leave this date (calendar, previous / next day) ask while the editor is unsaved. */
   const guard = (to: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (!editorDirty || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -81,7 +115,7 @@ function Day({ messId, date }: { messId: string; date: string }) {
       </div>
     );
   }
-  const view = day.data;
+  const view = { ...day.data, meals: day.data.meals.map((m) => asOfNow(m, serverNow)) };
   const pendingCount = view.meals.filter((m) => m.pendingChanges).length;
 
   const close = () => {
@@ -150,6 +184,7 @@ function Day({ messId, date }: { messId: string; date: string }) {
               messId={messId}
               meal={meal}
               view={view}
+              offset={offset}
               busy={
                 (actions.set.isPending && actions.set.variables?.mealTypeId === meal.mealTypeId) ||
                 (actions.clear.isPending && actions.clear.variables === meal.mealTypeId) ||
@@ -285,6 +320,8 @@ interface CardProps {
   messId: string;
   meal: MenuDayMealView;
   view: MenuDayResponse;
+  /** Server clock minus browser clock, or null when unknown. */
+  offset: number | null;
   busy: boolean;
   onEdit: () => void;
   onNotServed: () => void;
@@ -292,7 +329,7 @@ interface CardProps {
   onCopy: () => void;
 }
 
-function MealCard({ messId, meal, view, busy, onEdit, onNotServed, onRevert, onCopy }: CardProps) {
+function MealCard({ messId, meal, view, offset, busy, onEdit, onNotServed, onRevert, onCopy }: CardProps) {
   const headingId = `meal-${meal.mealTypeId}`;
   const source = sourceLabel(meal);
   const reason = readOnlyReason(meal, view.date, view.businessDate, view.timeZone);
@@ -312,7 +349,7 @@ function MealCard({ messId, meal, view, busy, onEdit, onNotServed, onRevert, onC
         <h2 id={headingId} className="text-lg font-semibold text-white">
           {meal.name}
         </h2>
-        <p className="text-sm font-medium text-white/85">{phaseLabel(meal, view.date, view.timeZone)}</p>
+        <LockLine meal={meal} view={view} offset={offset} />
       </div>
 
       {/* Compact white glass: the food stays the dominant visual above it. */}
@@ -385,4 +422,28 @@ function MealCard({ messId, meal, view, busy, onEdit, onNotServed, onRevert, onC
       </div>
     </ImageSurface>
   );
+}
+
+/**
+ * The meal's place in time. In the last hours before the lock it counts down ("Edits close in 12 minutes"),
+ * ticking locally from the server's clock reading; otherwise it states the lock or phase.
+ */
+function LockLine({ meal, view, offset }: { meal: MenuDayMealView; view: MenuDayResponse; offset: number | null }) {
+  const [, tick] = useState(0);
+  const current = lockState(meal, offset === null ? null : Date.now() + offset);
+  const counting = current.kind === "counting";
+  useEffect(() => {
+    if (!counting) return;
+    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [counting]);
+  if (current.kind === "counting") {
+    return (
+      <p role="timer" aria-label={`${meal.name}: ${current.text}`} className="text-sm font-semibold text-white">
+        {current.text}
+        <span className="font-normal text-white/75"> · at {formatTimeIn(meal.service!.locksAt, view.timeZone)}</span>
+      </p>
+    );
+  }
+  return <p className="text-sm font-medium text-white/85">{phaseLabel(meal, view.date, view.timeZone)}</p>;
 }

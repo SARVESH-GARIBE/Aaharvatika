@@ -1,7 +1,8 @@
-import { PERMISSIONS, type MealVersionSummary } from "@aaharvatika/shared";
-import { Link, useParams } from "react-router";
+import { PERMISSIONS, type MealVersionResponse, type MealVersionSummary } from "@aaharvatika/shared";
+import { useId } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { linkClass } from "../../components/ui/styles";
+import { inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -13,6 +14,7 @@ import { mealHistoryPath, publicationPath } from "../../features/publishing/path
 import { describePublishError } from "../../features/publishing/publish-errors";
 import { formatInstant } from "../../features/publishing/publish-state";
 import { useAllMealTypes, useMealVersion, useMealVersions } from "../../features/publishing/publishing.queries";
+import { diffSummary, diffVersions, parseCompare, type ItemChange, type ItemField } from "../../features/publishing/version-diff";
 import { useMess } from "../../routes/mess-context";
 import { NotFound } from "../../routes/NotFound";
 
@@ -52,6 +54,9 @@ const sourceText = (source: MealVersionSummary["source"]) => (source === "OVERRI
 function History({ messId, date, mealTypeId, selected }: { messId: string; date: string; mealTypeId: string; selected: number | null }) {
   const list = useMealVersions(messId, date, mealTypeId);
   const clock = useAllMealTypes(messId);
+  const [params] = useSearchParams();
+  const compareParam = params.get("compare");
+  const compare = parseCompare(compareParam);
   const name = clock.data?.items.find((t) => t.id === mealTypeId)?.name ?? "Meal";
 
   if (list.isPending || clock.isPending) return <ListSkeleton label="Loading the version history…" rows={3} />;
@@ -109,8 +114,10 @@ function History({ messId, date, mealTypeId, selected }: { messId: string; date:
               </li>
             ))}
           </ol>
-          {selected !== null ? (
-            <VersionDetail messId={messId} date={date} mealTypeId={mealTypeId} version={selected} timeZone={timeZone} />
+          {selected !== null && compareParam !== null ? (
+            <VersionCompare messId={messId} date={date} mealTypeId={mealTypeId} a={selected} b={compare} list={list.data.items} timeZone={timeZone} />
+          ) : selected !== null ? (
+            <VersionDetail messId={messId} date={date} mealTypeId={mealTypeId} version={selected} timeZone={timeZone} list={list.data.items} />
           ) : (
             <p className="text-sm text-slate-600">Choose a version to see exactly what was published.</p>
           )}
@@ -120,7 +127,7 @@ function History({ messId, date, mealTypeId, selected }: { messId: string; date:
   );
 }
 
-function VersionDetail({ messId, date, mealTypeId, version, timeZone }: { messId: string; date: string; mealTypeId: string; version: number; timeZone: string }) {
+function VersionDetail({ messId, date, mealTypeId, version, timeZone, list }: { messId: string; date: string; mealTypeId: string; version: number; timeZone: string; list: MealVersionSummary[] }) {
   const detail = useMealVersion(messId, date, mealTypeId, version);
   if (detail.isPending) return <ListSkeleton label="Loading the version…" rows={2} />;
   if (detail.isError) {
@@ -166,6 +173,7 @@ function VersionDetail({ messId, date, mealTypeId, version, timeZone }: { messId
         </div>
       )}
       {v.changeNote ? <p className="text-slate-700">Change note: {v.changeNote}</p> : null}
+      {v.state === "PUBLISHED" ? <ComparePicker messId={messId} date={date} mealTypeId={mealTypeId} version={v.version} list={list} /> : null}
       <p className="text-xs text-slate-600">
         Published versions cannot be edited. To serve this menu again, open{" "}
         <Link to={menuDayPath(messId, date)} className={link}>
@@ -176,6 +184,163 @@ function VersionDetail({ messId, date, mealTypeId, version, timeZone }: { messId
       <Link to={publicationPath(messId, v.publicationId)} className={link}>
         View the publication
       </Link>
+    </article>
+  );
+}
+
+/** Choose another PUBLISHED version of this meal to compare with (withdrawals have no menu to compare). */
+function ComparePicker({ messId, date, mealTypeId, version, list }: { messId: string; date: string; mealTypeId: string; version: number; list: MealVersionSummary[] }) {
+  const navigate = useNavigate();
+  const id = useId();
+  const others = list.filter((v) => v.state === "PUBLISHED" && v.version !== version);
+  if (others.length === 0) return <p className="text-slate-600">This is the only published version, so there is nothing to compare it with.</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label htmlFor={id} className={labelClass}>
+        Compare with
+      </label>
+      <select
+        id={id}
+        value=""
+        onChange={(event) => void navigate(`${mealHistoryPath(messId, date, mealTypeId, version)}?compare=${event.target.value}`)}
+        className={`${inputClass} min-h-9 w-auto py-0 pr-8`}
+      >
+        <option value="" disabled>
+          Choose a version
+        </option>
+        {others.map((o) => (
+          <option key={o.version} value={o.version}>
+            Version {o.version}
+            {o.version < version ? " (older)" : " (newer)"}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+const FIELD_TEXT: Record<ItemField, string> = { name: "name", description: "description", note: "note" };
+const CHANGE_STYLE = {
+  added: "border-l-4 border-success-600 bg-success-50",
+  removed: "border-l-4 border-red-500 bg-red-50",
+  modified: "border-l-4 border-warning-500 bg-warning-50",
+  same: "border-l-4 border-transparent",
+} as const;
+
+/**
+ * Two published versions of one meal side by side, older on the left. Both are read through the existing
+ * version endpoint (immutable snapshots); the comparison happens here and changes nothing.
+ */
+function VersionCompare(props: { messId: string; date: string; mealTypeId: string; a: number; b: number | null; list: MealVersionSummary[]; timeZone: string }) {
+  const { messId, date, mealTypeId, a, b, list, timeZone } = props;
+  const back = mealHistoryPath(messId, date, mealTypeId, a);
+  const known = (n: number) => list.find((v) => v.version === n);
+  const problem =
+    b === null
+      ? "That is not a version number."
+      : a === b
+        ? "Choose two different versions to compare."
+        : !known(a) || !known(b)
+          ? `Version ${!known(a) ? a : b} does not exist for this meal.`
+          : known(a)!.state !== "PUBLISHED" || known(b)!.state !== "PUBLISHED"
+            ? `Version ${known(a)!.state !== "PUBLISHED" ? a : b} withdrew the menu, so it has no menu to compare. Choose a published version.`
+            : null;
+  const older = useMealVersion(messId, date, mealTypeId, problem ? null : Math.min(a, b!));
+  const newer = useMealVersion(messId, date, mealTypeId, problem ? null : Math.max(a, b!));
+
+  const backLink = (
+    <Link to={back} className={link}>
+      Back to version {a}
+    </Link>
+  );
+  if (problem) {
+    return (
+      <div className="space-y-3">
+        <Alert tone="info" title="Cannot compare">
+          {problem}
+        </Alert>
+        {backLink}
+      </div>
+    );
+  }
+  if (older.isPending || newer.isPending) return <ListSkeleton label="Loading the two versions…" rows={2} />;
+  if (older.isError || newer.isError) {
+    return (
+      <div className="space-y-3">
+        <Alert tone="error" title="Could not load the versions">
+          {describePublishError(older.error ?? newer.error).message}
+        </Alert>
+        <Button
+          onClick={() => {
+            if (older.isError) void older.refetch();
+            if (newer.isError) void newer.refetch();
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  const d = diffVersions(older.data, newer.data);
+  return (
+    <section aria-labelledby="compare-heading" className="space-y-4 rounded-lg border border-line bg-white p-5 text-sm shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="compare-heading" className="text-lg font-semibold">
+          Version {d.older.version} → version {d.newer.version}
+        </h2>
+        {backLink}
+      </div>
+      {d.identical ? (
+        <Alert tone="info" title="Same menu">
+          These versions serve exactly the same menu{d.sourceChanged || d.nameChanged ? "; only the details below differ" : ""}.
+        </Alert>
+      ) : (
+        <p className="font-medium" aria-label="Summary of changes">
+          {diffSummary(d)}
+        </p>
+      )}
+      <div className="grid gap-4 md:grid-cols-2">
+        <CompareColumn label="Older" v={d.older} timeZone={timeZone} changes={d.items.filter((c) => c.kind !== "added")} side="older" />
+        <CompareColumn label="Newer" v={d.newer} timeZone={timeZone} changes={d.items.filter((c) => c.kind !== "removed")} side="newer" />
+      </div>
+    </section>
+  );
+}
+
+function CompareColumn({ label, v, timeZone, changes, side }: { label: "Older" | "Newer"; v: MealVersionResponse; timeZone: string; changes: ItemChange[]; side: "older" | "newer" }) {
+  const source = sourceText(v.source);
+  return (
+    <article aria-label={`${label}: version ${v.version}`} className="space-y-2 rounded-md border border-line p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={label === "Older" ? "neutral" : "brand"}>{label}</Badge>
+        <span className="font-semibold">
+          {v.mealTypeName} · version {v.version}
+        </span>
+      </div>
+      <p className="text-slate-600">
+        Published {formatInstant(v.publishedAt, timeZone)}
+        {v.publishedByName ? ` by ${v.publishedByName}` : ""}
+        {source ? ` · ${source}` : ""}
+      </p>
+      <ul aria-label={`Items in version ${v.version}`} className="space-y-1">
+        {changes.length === 0 ? <li className="text-slate-600">No items.</li> : null}
+        {changes.map((c, i) => {
+          const item = c.kind === "added" || c.kind === "removed" ? c.item : side === "older" ? c.older : c.newer;
+          const tag = c.kind === "added" ? "Added" : c.kind === "removed" ? "Removed" : c.kind === "modified" ? `Changed: ${c.fields.map((f) => FIELD_TEXT[f]).join(", ")}` : null;
+          return (
+            <li key={i} className={`rounded-sm px-2 py-1 ${CHANGE_STYLE[c.kind]}`}>
+              <span className={c.kind === "removed" ? "line-through decoration-red-400" : ""}>
+                <span className="font-medium">{item.name}</span>
+                {item.description ? ` — ${item.description}` : ""}
+                {item.note ? <span className="text-slate-600"> ({item.note})</span> : null}
+              </span>
+              {tag ? <span className="ml-2 text-xs font-semibold uppercase tracking-wide text-slate-700">{tag}</span> : null}
+            </li>
+          );
+        })}
+      </ul>
+      <p className={v.note ? "text-slate-700" : "text-slate-500"}>Note: {v.note ?? "none"}</p>
+      {v.changeNote ? <p className="text-slate-700">Change note: “{v.changeNote}”</p> : null}
     </article>
   );
 }

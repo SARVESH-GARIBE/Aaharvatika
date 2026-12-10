@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fail, membership, MESS_A, MESS_K, ok, signedIn, type FakeApi } from "../../test/fake-api";
 import { collected, COLLECT_API, kitchenSummary, SUMMARY_API, TOKEN_A, TOKEN_B } from "../../test/meal-fixtures";
 import { currentUrl, renderApp } from "../../test/render";
@@ -38,7 +38,7 @@ describe("kitchen meal collection: scanning", () => {
     expect(field().value).toBe("");
     await waitFor(() => expect(document.activeElement).toBe(field()));
     // Only kitchen routes; no mess id anywhere; never a student or member list.
-    expect(new Set(api.calls.map((c) => c.path))).toEqual(new Set(["/auth/me", SUMMARY_API, COLLECT_API]));
+    expect(new Set(api.calls.map((c) => c.path))).toEqual(new Set(["/auth/me", SUMMARY_API, COLLECT_API, "/kitchen/notifications"]));
     expect(JSON.stringify(api.calls)).not.toContain(MESS_K);
   });
 
@@ -172,5 +172,80 @@ describe("kitchen meal collection: today's counts and access", () => {
     await user.click(within(nav).getByRole("link", { name: "Published menus" }));
     await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
     expect(document.body.innerHTML).not.toContain(`/m/${MESS_A}`);
+  });
+});
+
+describe("kitchen meal collection: camera", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  function camera(getUserMedia: () => Promise<unknown>) {
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn(getUserMedia) } });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  }
+
+  it("records a pass read by the camera once, even while it stays in view, and stops the camera when closed", async () => {
+    const stop = vi.fn();
+    camera(async () => ({ getTracks: () => [{ stop }] }));
+    vi.stubGlobal(
+      "BarcodeDetector",
+      class {
+        static getSupportedFormats = async () => ["qr_code"];
+        detect = async () => [{ rawValue: TOKEN_A }];
+      },
+    );
+    const api = setup();
+    const { user } = renderApp("/kitchen/collect");
+    await user.click(await screen.findByRole("button", { name: "Scan with camera" }));
+    expect(await within(result()).findByText("Ravi K.")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 700)); // several more frames with the same code in view
+    expect(api.callsTo("POST", COLLECT_API)).toHaveLength(1);
+    expect(api.callsTo("POST", COLLECT_API)[0]?.body).toEqual({ token: TOKEN_A });
+    expect(document.activeElement).not.toBe(field()); // no keyboard popping up over the camera
+    await user.click(screen.getByRole("button", { name: "Stop camera" }));
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it("does not send the same pass again after a slow answer while it is still in view", async () => {
+    camera(async () => ({ getTracks: () => [{ stop: vi.fn() }] }));
+    vi.stubGlobal(
+      "BarcodeDetector",
+      class {
+        static getSupportedFormats = async () => ["qr_code"];
+        detect = async () => [{ rawValue: TOKEN_A }];
+      },
+    );
+    const api = setup({ collect: () => new Promise((r) => setTimeout(() => r(ok(collected(), 201)), 3_000)) });
+    const { user } = renderApp("/kitchen/collect");
+    await user.click(await screen.findByRole("button", { name: "Scan with camera" }));
+    expect(await within(result()).findByText("Ravi K.", {}, { timeout: 5_000 })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(api.callsTo("POST", COLLECT_API)).toHaveLength(1);
+  });
+
+  it("releases a camera granted only after it was closed", async () => {
+    const stop = vi.fn();
+    let grant: (v: unknown) => void = () => undefined;
+    camera(() => new Promise((r) => (grant = r)));
+    setup();
+    const { user } = renderApp("/kitchen/collect");
+    await user.click(await screen.findByRole("button", { name: "Scan with camera" }));
+    await user.click(screen.getByRole("button", { name: "Stop camera" }));
+    grant({ getTracks: () => [{ stop }] });
+    await waitFor(() => expect(stop).toHaveBeenCalled());
+  });
+
+  it("explains a refused camera and keeps typed codes working", async () => {
+    camera(async () => {
+      throw new DOMException("denied", "NotAllowedError");
+    });
+    const api = setup();
+    const { user } = renderApp("/kitchen/collect");
+    await user.click(await screen.findByRole("button", { name: "Scan with camera" }));
+    expect(await screen.findByText(/Camera access was refused/)).toBeTruthy();
+    await scan(user, TOKEN_A);
+    await waitFor(() => expect(api.callsTo("POST", COLLECT_API)).toHaveLength(1));
   });
 });

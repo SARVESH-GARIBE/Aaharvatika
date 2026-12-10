@@ -61,6 +61,12 @@ export const listStudentsQuerySchema = z.object({
   /** active (default) · inactive = deactivated · wrong_number = retired · all */
   status: z.enum(STUDENT_STATUS_FILTERS).default("active"),
   whatsapp: z.enum(["confirmed", "unconfirmed"]).optional(),
+  /**
+   * none = active students (not deactivated, not a wrong number) with no subscription covering the mess's today —
+   * the Today dashboard's "Without a subscription". Combines with the other filters (so with status ≠ active it
+   * matches nobody).
+   */
+  subscription: z.enum(["none"]).optional(),
   sort: z.enum(["name", "enrolled"]).default("name"),
   order: z.enum(["asc", "desc"]).default("asc"),
   limit: z.coerce.number().int().min(1).max(100).default(25),
@@ -156,4 +162,6 @@ export interface StudentListResponse {
   total: number;
   limit: number;
   offset: number;
+  /** With subscription=none: the mess's date the coverage was checked on. */
+  subscriptionDate?: string;
 }

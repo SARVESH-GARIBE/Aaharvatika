@@ -264,3 +264,28 @@ describe("graceful shutdown of real HTTP connections", () => {
     expect(t.raw()).not.toContain("Forcibly");
   });
 });
+
+describe("ending live streams", () => {
+  it("ends them right after the server stops accepting, before waiting for the drain; a failure there is not fatal", async () => {
+    const events = new EventEmitter();
+    const order: string[] = [];
+    const server = Object.assign(events, {
+      listening: true,
+      close: vi.fn(() => order.push("close")),
+      closeIdleConnections: vi.fn(),
+      closeAllConnections: vi.fn(),
+    });
+    const exit = vi.fn();
+    const { logger, raw } = createCapturingLogger();
+    const endStreams = vi.fn(async () => {
+      order.push("endStreams");
+      events.emit("close"); // the streams were the last open requests
+      throw new Error("listener already gone");
+    });
+    const disconnect = vi.fn(async () => void order.push("disconnect"));
+    await createShutdown({ server: server as unknown as Server, disconnect, endStreams, logger, drainTimeoutMs: 800, timeoutMs: 1_000, exit })("SIGTERM", 0);
+    expect(order).toEqual(["close", "endStreams", "disconnect"]);
+    expect(exit).toHaveBeenCalledWith(0);
+    expect(raw()).toContain("Could not end live streams");
+  });
+});

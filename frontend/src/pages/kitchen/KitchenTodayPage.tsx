@@ -28,7 +28,7 @@ export function KitchenTodayPage() {
         </>
       ) : (
         <>
-          <TodayMealsGrid data={today.data} />
+          <TodayMealsGrid data={today.data} kitchen />
           <KitchenShortages meals={today.data.meals} />
         </>
       )}

@@ -1,4 +1,5 @@
 import { OUTBOX_MAX_ATTEMPTS } from "@aaharvatika/shared";
+import { createNotifications } from "../notifications/notify.js";
 import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
@@ -163,9 +164,24 @@ export async function recordAttempt(prisma: PrismaClient, messId: string, rowId:
                               WHERE mess_id = ${messId}::uuid AND id = ${rowId}::uuid AND processed_at IS NULL`;
     return;
   }
-  await prisma.$executeRaw`UPDATE billing_outbox SET attempts = attempts + 1, last_error_code = ${code}, last_attempt_at = ${now}::timestamptz,
+  const [row] = await prisma.$queryRaw<{ attempts: number }[]>`UPDATE billing_outbox SET attempts = attempts + 1, last_error_code = ${code}, last_attempt_at = ${now}::timestamptz,
                              next_attempt_at = ${now}::timestamptz + make_interval(mins => least(60, power(2, attempts)::int))
-                            WHERE mess_id = ${messId}::uuid AND id = ${rowId}::uuid AND processed_at IS NULL`;
+                            WHERE mess_id = ${messId}::uuid AND id = ${rowId}::uuid AND processed_at IS NULL
+                            RETURNING attempts`;
+  // The row has just run out of automatic attempts: the messwala must retry it. Once per failure (a retry resets it).
+  if (row && row.attempts === OUTBOX_MAX_ATTEMPTS) {
+    await createNotifications(prisma, messId, `outbox-failed:${rowId}:${now.toISOString()}`, [
+      {
+        audience: "MESSWALA",
+        kind: "billing_update_failed",
+        severity: "CRITICAL",
+        important: true,
+        title: "A billing update could not be applied",
+        body: `It failed ${OUTBOX_MAX_ATTEMPTS} times and is waiting for you. Open the billing month and choose “Retry now”.`,
+        link: `/m/${messId}/billing/cycles`,
+      },
+    ]);
+  }
 }
 
 export interface OutboxRunOptions {

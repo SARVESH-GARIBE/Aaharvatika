@@ -1,95 +1,142 @@
+import { Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
-import { ClosuresPage } from "./pages/messwala/ClosuresPage";
+import { lazyPage, RouteFallback } from "./routes/lazy-page";
 import { TodayPage } from "./pages/messwala/TodayPage";
-import { WhatsAppPage } from "./pages/messwala/WhatsAppPage";
-import { ShortagesPage } from "./pages/messwala/ShortagesPage";
 import { KitchenTodayPage } from "./pages/kitchen/KitchenTodayPage";
 import { KitchenLayout } from "./layouts/KitchenLayout/KitchenLayout";
 import { MesswalaLayout } from "./layouts/MesswalaLayout/MesswalaLayout";
-import { KitchenCollectPage } from "./pages/kitchen/KitchenCollectPage";
 import { KitchenMenuPage } from "./pages/kitchen/KitchenMenuPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NewMessPage, SignupPage } from "./pages/OnboardingPages";
-import { MessSetupPage, StaffPage, StudentImportPage } from "./pages/messwala/SetupPages";
-import { MealCollectionDetailPage, MealCollectionsPage } from "./pages/messwala/MealCollectionsPage";
 import { MenuCalendarPage } from "./pages/messwala/MenuCalendarPage";
-import { MealHistoryPage } from "./pages/messwala/MealHistoryPage";
 import { MenuDayPage } from "./pages/messwala/MenuDayPage";
-import { PublicationDetailPage, PublicationsPage } from "./pages/messwala/PublicationsPage";
-import { PublishPage } from "./pages/messwala/PublishPage";
 import { StudentDetailPage } from "./pages/messwala/StudentDetailPage";
 import { StudentsPage } from "./pages/messwala/StudentsPage";
-import { TemplateEditorPage } from "./pages/messwala/TemplateEditorPage";
-import { TemplatesPage } from "./pages/messwala/TemplatesPage";
-import { WithdrawPage } from "./pages/messwala/WithdrawPage";
-import { AccountPage, AccountsPage } from "./pages/messwala/billing/AccountsPages";
-import { BillingOverviewPage } from "./pages/messwala/billing/BillingOverviewPage";
-import { ItemsPage, PlanDetailPage, PlansPage, PolicyPage } from "./pages/messwala/billing/CatalogPages";
-import { CycleDetailPage, CyclesPage, StatementPage } from "./pages/messwala/billing/CyclesPages";
-import { MealAdjustmentsPage, SubscriptionsPage } from "./pages/messwala/billing/OperationsPages";
 import { HomeRedirect } from "./routes/HomeRedirect";
 import { NotFound } from "./routes/NotFound";
 import { RequireAuth } from "./routes/RequireAuth";
 import { RequireMess } from "./routes/RequireMess";
 
+
+// Screens off the first-load path are fetched when first opened (route-level code splitting).
+const ClosuresPage = lazyPage(() => import("./pages/messwala/ClosuresPage"), "ClosuresPage");
+const WhatsAppPage = lazyPage(() => import("./pages/messwala/WhatsAppPage"), "WhatsAppPage");
+const ShortagesPage = lazyPage(() => import("./pages/messwala/ShortagesPage"), "ShortagesPage");
+const ActivityPage = lazyPage(() => import("./pages/messwala/ActivityPage"), "ActivityPage");
+const ReportsPage = lazyPage(() => import("./pages/messwala/ReportsPage"), "ReportsPage");
+const AnalyticsPage = lazyPage(() => import("./pages/messwala/AnalyticsPage"), "AnalyticsPage");
+const NotificationsPage = lazyPage(() => import("./pages/messwala/NotificationsPage"), "NotificationsPage");
+const KitchenNotificationsPage = lazyPage(() => import("./pages/kitchen/KitchenNotificationsPage"), "KitchenNotificationsPage");
+const loadInventoryPage = () => import("./pages/messwala/InventoryPages");
+const InventoryPage = lazyPage(loadInventoryPage, "InventoryPage");
+const InventoryItemPage = lazyPage(loadInventoryPage, "InventoryItemPage");
+const PublishedMenuPage = lazyPage(() => import("./pages/messwala/PublishedMenuPage"), "PublishedMenuPage");
+const StudentMenuLinkPage = lazyPage(() => import("./pages/messwala/StudentMenuLinkPage"), "StudentMenuLinkPage");
+const PublicMenuPage = lazyPage(() => import("./pages/public/PublicMenuPage"), "PublicMenuPage");
+const KitchenCollectPage = lazyPage(() => import("./pages/kitchen/KitchenCollectPage"), "KitchenCollectPage");
+const loadMessSetupPage = () => import("./pages/messwala/SetupPages");
+const MessSetupPage = lazyPage(loadMessSetupPage, "MessSetupPage");
+const StaffPage = lazyPage(loadMessSetupPage, "StaffPage");
+const StudentImportPage = lazyPage(loadMessSetupPage, "StudentImportPage");
+const loadMealCollectionDetailPage = () => import("./pages/messwala/MealCollectionsPage");
+const MealCollectionDetailPage = lazyPage(loadMealCollectionDetailPage, "MealCollectionDetailPage");
+const MealCollectionsPage = lazyPage(loadMealCollectionDetailPage, "MealCollectionsPage");
+const MealHistoryPage = lazyPage(() => import("./pages/messwala/MealHistoryPage"), "MealHistoryPage");
+const loadPublicationDetailPage = () => import("./pages/messwala/PublicationsPage");
+const PublicationDetailPage = lazyPage(loadPublicationDetailPage, "PublicationDetailPage");
+const PublicationsPage = lazyPage(loadPublicationDetailPage, "PublicationsPage");
+const PublishPage = lazyPage(() => import("./pages/messwala/PublishPage"), "PublishPage");
+const TemplateEditorPage = lazyPage(() => import("./pages/messwala/TemplateEditorPage"), "TemplateEditorPage");
+const TemplatesPage = lazyPage(() => import("./pages/messwala/TemplatesPage"), "TemplatesPage");
+const WithdrawPage = lazyPage(() => import("./pages/messwala/WithdrawPage"), "WithdrawPage");
+const loadAccountPage = () => import("./pages/messwala/billing/AccountsPages");
+const AccountPage = lazyPage(loadAccountPage, "AccountPage");
+const AccountsPage = lazyPage(loadAccountPage, "AccountsPage");
+const BillingOverviewPage = lazyPage(() => import("./pages/messwala/billing/BillingOverviewPage"), "BillingOverviewPage");
+const loadItemsPage = () => import("./pages/messwala/billing/CatalogPages");
+const ItemsPage = lazyPage(loadItemsPage, "ItemsPage");
+const PlanDetailPage = lazyPage(loadItemsPage, "PlanDetailPage");
+const PlansPage = lazyPage(loadItemsPage, "PlansPage");
+const PolicyPage = lazyPage(loadItemsPage, "PolicyPage");
+const loadCycleDetailPage = () => import("./pages/messwala/billing/CyclesPages");
+const CycleDetailPage = lazyPage(loadCycleDetailPage, "CycleDetailPage");
+const CyclesPage = lazyPage(loadCycleDetailPage, "CyclesPage");
+const StatementPage = lazyPage(loadCycleDetailPage, "StatementPage");
+const loadMealAdjustmentsPage = () => import("./pages/messwala/billing/OperationsPages");
+const MealAdjustmentsPage = lazyPage(loadMealAdjustmentsPage, "MealAdjustmentsPage");
+const SubscriptionsPage = lazyPage(loadMealAdjustmentsPage, "SubscriptionsPage");
+
 /** All screens. The mess is always part of the address (/m/<messId>/…) and is checked by the server on every call. */
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/signup" element={<SignupPage />} />
-      <Route element={<RequireAuth />}>
-        <Route index element={<HomeRedirect />} />
-        <Route path="new-mess" element={<NewMessPage />} />
-        {/* Kitchen Staff Interface: no mess in the URL (the server derives it from the kitchen membership). */}
-        <Route path="kitchen" element={<KitchenLayout />}>
-          <Route index element={<Navigate to="menu" replace />} />
-          <Route path="menu" element={<KitchenMenuPage />} />
-          <Route path="collect" element={<KitchenCollectPage />} />
-          <Route path="today" element={<KitchenTodayPage />} />
-          <Route path="*" element={<NotFound />} />
-        </Route>
-        <Route path="m/:messId" element={<RequireMess />}>
-          <Route element={<MesswalaLayout />}>
-            <Route index element={<Navigate to="students" replace />} />
-            <Route path="today" element={<TodayPage />} />
-            <Route path="students" element={<StudentsPage />} />
-            <Route path="students/import" element={<StudentImportPage />} />
-            <Route path="students/:studentId" element={<StudentDetailPage />} />
-            <Route path="setup" element={<MessSetupPage />} />
-            <Route path="staff" element={<StaffPage />} />
-            <Route path="closures" element={<ClosuresPage />} />
-            <Route path="whatsapp" element={<WhatsAppPage />} />
-            <Route path="menus" element={<MenuCalendarPage />} />
-            <Route path="menus/days/:date" element={<MenuDayPage />} />
-            <Route path="menus/publish" element={<PublishPage />} />
-            <Route path="menus/withdraw" element={<WithdrawPage />} />
-            <Route path="menus/publications" element={<PublicationsPage />} />
-            <Route path="menus/publications/:publicationId" element={<PublicationDetailPage />} />
-            <Route path="menus/history/:date/:mealTypeId" element={<MealHistoryPage />} />
-            <Route path="menus/history/:date/:mealTypeId/:version" element={<MealHistoryPage />} />
-            <Route path="menus/templates" element={<TemplatesPage />} />
-            <Route path="menus/templates/:templateId" element={<TemplateEditorPage />} />
-            <Route path="collections" element={<MealCollectionsPage />} />
-            <Route path="shortages" element={<ShortagesPage />} />
-            <Route path="collections/:collectionId" element={<MealCollectionDetailPage />} />
-            <Route path="billing" element={<BillingOverviewPage />} />
-            <Route path="billing/accounts" element={<AccountsPage />} />
-            <Route path="billing/accounts/:memberId" element={<AccountPage />} />
-            <Route path="billing/subscriptions" element={<SubscriptionsPage />} />
-            <Route path="billing/adjustments" element={<MealAdjustmentsPage />} />
-            <Route path="billing/cycles" element={<CyclesPage />} />
-            <Route path="billing/cycles/:cycleId" element={<CycleDetailPage />} />
-            <Route path="billing/statements/:statementId" element={<StatementPage />} />
-            <Route path="billing/plans" element={<PlansPage />} />
-            <Route path="billing/plans/:planId" element={<PlanDetailPage />} />
-            <Route path="billing/items" element={<ItemsPage />} />
-            <Route path="billing/policy" element={<PolicyPage />} />
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
+        {/* Students: published menus by the mess's shared link; no account or sign-in. */}
+        <Route path="/menu/:token" element={<PublicMenuPage />} />
+        <Route element={<RequireAuth />}>
+          <Route index element={<HomeRedirect />} />
+          <Route path="new-mess" element={<NewMessPage />} />
+          {/* Kitchen Staff Interface: no mess in the URL (the server derives it from the kitchen membership). */}
+          <Route path="kitchen" element={<KitchenLayout />}>
+            <Route index element={<Navigate to="menu" replace />} />
+            <Route path="menu" element={<KitchenMenuPage />} />
+            <Route path="collect" element={<KitchenCollectPage />} />
+            <Route path="today" element={<KitchenTodayPage />} />
+            <Route path="notifications" element={<KitchenNotificationsPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
+          <Route path="m/:messId" element={<RequireMess />}>
+            <Route element={<MesswalaLayout />}>
+              <Route index element={<Navigate to="students" replace />} />
+              <Route path="today" element={<TodayPage />} />
+              <Route path="students" element={<StudentsPage />} />
+              <Route path="students/import" element={<StudentImportPage />} />
+              <Route path="students/:studentId" element={<StudentDetailPage />} />
+              <Route path="setup" element={<MessSetupPage />} />
+              <Route path="staff" element={<StaffPage />} />
+              <Route path="closures" element={<ClosuresPage />} />
+              <Route path="whatsapp" element={<WhatsAppPage />} />
+              <Route path="menu" element={<PublishedMenuPage />} />
+              <Route path="inventory" element={<InventoryPage />} />
+              <Route path="inventory/:itemId" element={<InventoryItemPage />} />
+              <Route path="menus" element={<MenuCalendarPage />} />
+              <Route path="menus/days/:date" element={<MenuDayPage />} />
+              <Route path="menus/publish" element={<PublishPage />} />
+              <Route path="menus/share" element={<StudentMenuLinkPage />} />
+              <Route path="menus/withdraw" element={<WithdrawPage />} />
+              <Route path="menus/publications" element={<PublicationsPage />} />
+              <Route path="menus/publications/:publicationId" element={<PublicationDetailPage />} />
+              <Route path="menus/history/:date/:mealTypeId" element={<MealHistoryPage />} />
+              <Route path="menus/history/:date/:mealTypeId/:version" element={<MealHistoryPage />} />
+              <Route path="menus/templates" element={<TemplatesPage />} />
+              <Route path="menus/templates/:templateId" element={<TemplateEditorPage />} />
+              <Route path="collections" element={<MealCollectionsPage />} />
+              <Route path="shortages" element={<ShortagesPage />} />
+              <Route path="activity" element={<ActivityPage />} />
+              <Route path="reports" element={<ReportsPage />} />
+              <Route path="analytics" element={<AnalyticsPage />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="collections/:collectionId" element={<MealCollectionDetailPage />} />
+              <Route path="billing" element={<BillingOverviewPage />} />
+              <Route path="billing/accounts" element={<AccountsPage />} />
+              <Route path="billing/accounts/:memberId" element={<AccountPage />} />
+              <Route path="billing/subscriptions" element={<SubscriptionsPage />} />
+              <Route path="billing/adjustments" element={<MealAdjustmentsPage />} />
+              <Route path="billing/cycles" element={<CyclesPage />} />
+              <Route path="billing/cycles/:cycleId" element={<CycleDetailPage />} />
+              <Route path="billing/statements/:statementId" element={<StatementPage />} />
+              <Route path="billing/plans" element={<PlansPage />} />
+              <Route path="billing/plans/:planId" element={<PlanDetailPage />} />
+              <Route path="billing/items" element={<ItemsPage />} />
+              <Route path="billing/policy" element={<PolicyPage />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+          </Route>
+          <Route path="*" element={<NotFound />} />
         </Route>
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

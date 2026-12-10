@@ -6,6 +6,20 @@ import { authenticate } from "./middleware/authenticate.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
+import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
+import { createDisabledProvider } from "./modules/whatsapp/provider.js";
+import { whatsappWebhookRouter } from "./modules/whatsapp/webhook.js";
+import { activityRouter } from "./modules/audit/activity.routes.js";
+import { createActivityService } from "./modules/audit/activity.service.js";
+import { reportRouter } from "./modules/reports/report.routes.js";
+import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
+import type { NotificationHub } from "./modules/notifications/hub.js";
+import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
+import { createInventoryService } from "./modules/inventory/inventory.service.js";
+import { notificationRouter } from "./modules/notifications/notification.routes.js";
+import { createNotificationService } from "./modules/notifications/notification.service.js";
+import { createAnalyticsService } from "./modules/analytics/analytics.service.js";
+import { createReportService } from "./modules/reports/report.service.js";
 import { requireJsonForMutations } from "./middleware/require-json.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { createAuthService } from "./modules/auth/auth.service.js";
@@ -36,6 +50,8 @@ import { messRouter } from "./modules/mess/mess.routes.js";
 import { createMessService } from "./modules/mess/mess.service.js";
 import { createMealTypeService } from "./modules/menus/meal-type.service.js";
 import { menuRouter } from "./modules/menus/menu.routes.js";
+import { createMenuShareService } from "./modules/menus/menu-share.service.js";
+import { menuShareRouter, publicMenuRouter } from "./modules/menus/menu-share.routes.js";
 import { createMenuDayService } from "./modules/menus/menu-day.service.js";
 import { createPublicationService } from "./modules/menus/publication.service.js";
 import { createPublishedMenuService } from "./modules/menus/published-menu.service.js";
@@ -58,6 +74,8 @@ export interface AppConfig {
   scanRateLimits?: ScanRateLimits;
   /** Whether a WhatsApp provider is connected (shown to the messwala; default false). */
   whatsappDeliveryEnabled?: boolean;
+  /** W5: the signed Meta webhook. Absent = no webhook route (providers "disabled" and "mock"). */
+  whatsappWebhook?: { appSecret: string; verifyToken: string; phoneNumberId: string };
 }
 
 export interface AppDependencies {
@@ -65,6 +83,8 @@ export interface AppDependencies {
   prisma: PrismaClient;
   checkDatabase: DatabaseHealthCheck;
   config: AppConfig;
+  /** Live notification fan-out (PostgreSQL LISTEN). Absent: no live stream; clients refresh on focus. */
+  notificationHub?: NotificationHub;
 }
 
 /** Largest JSON body accepted. Raise per-route only when a feature needs it. */
@@ -95,6 +115,7 @@ export function createApp(deps: AppDependencies): Express {
   const menuDayService = createMenuDayService(prisma);
   const publicationService = createPublicationService(prisma);
   const publishedMenuService = createPublishedMenuService(prisma);
+  const menuShareService = createMenuShareService(prisma, publishedMenuService);
   const mealsService = createMealsService(prisma);
   const catalogueService = createCatalogueService(prisma);
   const subscriptionService = createSubscriptionService(prisma);
@@ -110,11 +131,18 @@ export function createApp(deps: AppDependencies): Express {
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
   app.use(helmet());
+  // The Meta webhook reads its RAW body (signature) and is not JSON-gated or session-authenticated, so it comes first.
+  if (config.whatsappWebhook) {
+    const receipts = createWhatsAppDispatcher(prisma, createDisabledProvider(), mealsService);
+    app.use("/api/v1/whatsapp/webhook", whatsappWebhookRouter({ ...config.whatsappWebhook, inbound: whatsappService, receipts, logger: deps.logger }));
+  }
   app.use(requireJsonForMutations);
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   // Public routes.
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
+  // The student menu link: read-only published menus by a revocable random token, no session.
+  app.use("/api/v1/public/menus", publicMenuRouter(menuShareService));
 
   // Everything below knows who is calling (if anyone).
   app.use("/api/v1", authenticate(authService, sessionCookieName(config.cookieSecure)));
@@ -129,6 +157,15 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
   app.use("/api/v1/messes", shortageRouter(prisma, shortageService));
+  app.use("/api/v1/messes", activityRouter(prisma, createActivityService(prisma)));
+  app.use("/api/v1/messes", menuShareRouter(prisma, menuShareService));
+  app.use("/api/v1/messes", analyticsRouter(prisma, createAnalyticsService(prisma, ledgerService)));
+  app.use("/api/v1/messes", inventoryRouter(prisma, createInventoryService(prisma)));
+  const notificationService = createNotificationService(prisma);
+  app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
+  // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
+  app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
+  app.use("/api/v1/messes", reportRouter(prisma, createReportService(prisma, cycleService)));
   app.use(
     "/api/v1/messes",
     menuRouter(prisma, {

@@ -1,4 +1,20 @@
 import type { Prisma } from "../../generated/prisma/client.js";
+import { toDbDate } from "../menus/menu-read.js";
+import { mealEligibleWhere } from "../students/eligibility.js";
+
+/**
+ * Subscriptions covering `date` (YYYY-MM-DD, the mess's own date): first and last day inclusive, open-ended allowed.
+ * A cancelled subscription (ends before it starts) never covers a date. Same as SQL subscription_dates(…) @> date.
+ */
+export const coversDateWhere = (date: string) =>
+  ({ startsOn: { lte: toDbDate(date) }, OR: [{ endsOn: null }, { endsOn: { gte: toDbDate(date) } }] }) satisfies Prisma.SubscriptionWhereInput;
+
+/**
+ * Active students (meal-eligible: STUDENT, not deactivated, not a wrong number) with no subscription covering `date`.
+ * The one definition behind the Today dashboard's S3 count and the Students page's "Without a subscription" filter.
+ */
+export const withoutSubscriptionWhere = (date: string) =>
+  ({ ...mealEligibleWhere, subscriptions: { none: coversDateWhere(date) } }) satisfies Prisma.MessMemberWhereInput;
 
 /**
  * Meal-pass eligibility under billing (approved: "active subscription required"; rollout decision R1).

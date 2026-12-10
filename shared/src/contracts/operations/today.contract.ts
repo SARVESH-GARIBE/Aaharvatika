@@ -19,6 +19,33 @@ export const todayQuerySchema = z.object({
   date: z.string().refine(isRealCalendarDate, "Enter a real date as YYYY-MM-DD").optional(),
 });
 
+/** Kitchen progress on a meal (dashboard S1). Separate from collections and billing. */
+export const COOKING_STATUSES = ["NOT_STARTED", "COOKING", "READY"] as const;
+export type CookingStatus = (typeof COOKING_STATUSES)[number];
+
+/**
+ * Allowed changes: one step forward, or one step back to correct a mistake. Skipping a step (NOT_STARTED → READY or
+ * back) is refused; setting the current status again changes nothing.
+ */
+export function cookingTransitionAllowed(from: CookingStatus, to: CookingStatus): boolean {
+  return Math.abs(COOKING_STATUSES.indexOf(from) - COOKING_STATUSES.indexOf(to)) <= 1;
+}
+
+/** POST /kitchen/cooking. `date` must be the mess's today: a screen left open past midnight cannot change another day. */
+export const setCookingStatusSchema = z.object({
+  date: z.string().refine(isRealCalendarDate, "Enter a real date as YYYY-MM-DD"),
+  mealTypeId: z.uuid({ message: "Invalid meal" }),
+  status: z.enum(COOKING_STATUSES),
+});
+export type SetCookingStatusRequest = z.infer<typeof setCookingStatusSchema>;
+
+export interface CookingView {
+  status: CookingStatus;
+  /** When it was last set and by whom (kitchen staff); null while never set (NOT_STARTED). */
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+
 export interface TodayItemNeed {
   itemId: string;
   name: string;
@@ -56,6 +83,8 @@ export interface TodayMealView {
   };
   /** Portion changes to prepare for (expected students only; empty when closed). */
   items: TodayItemNeed[];
+  /** The kitchen's cooking status for this date. */
+  cooking: CookingView;
 }
 
 export const ATTENTION_CODES = [

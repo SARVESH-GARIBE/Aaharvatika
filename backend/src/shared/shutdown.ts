@@ -9,6 +9,11 @@ export interface ShutdownOptions {
   server: Server;
   /** Releases the database connections. */
   disconnect: () => Promise<void>;
+  /**
+   * Ends long-lived responses (live notification streams) once no new connections are accepted, so the drain does
+   * not wait for them until the deadline. Failures are logged, not fatal.
+   */
+  endStreams?: () => Promise<void>;
   logger: Logger;
   /** How long in-flight requests may take before their connections are cut. */
   drainTimeoutMs: number;
@@ -20,7 +25,7 @@ export interface ShutdownOptions {
 /**
  * Graceful shutdown that runs ONCE however often it is requested:
  *   1. stop accepting new connections; a new request on an open connection gets 503
- *   2. let in-flight requests finish, closing each connection as it becomes idle
+ *   2. end long-lived streams; let in-flight requests finish, closing each connection as it becomes idle
  *   3. after `drainTimeoutMs` cut what is left — if that terminates a request, exit 1
  *   4. disconnect the database and exit
  *
@@ -29,7 +34,7 @@ export interface ShutdownOptions {
  * Repeats are normal (Ctrl+C under `npm start` delivers the signal twice) and never
  * interrupt the cleanup already running. A later failure still raises the exit code.
  */
-export function createShutdown({ server, disconnect, logger, drainTimeoutMs, timeoutMs, exit }: ShutdownOptions) {
+export function createShutdown({ server, disconnect, endStreams, logger, drainTimeoutMs, timeoutMs, exit }: ShutdownOptions) {
   let started = false;
   let exitCode = 0;
 
@@ -58,6 +63,13 @@ export function createShutdown({ server, disconnect, logger, drainTimeoutMs, tim
     const closed = new Promise<void>((resolve) => server.once("close", () => resolve()));
     server.close();
     server.closeIdleConnections();
+    if (endStreams) {
+      try {
+        await endStreams();
+      } catch (err) {
+        logger.warn({ err }, "Could not end live streams; they will be cut at the deadline");
+      }
+    }
     // Responses whose headers had already gone out stay keep-alive: sweep for them.
     const sweep = setInterval(() => server.closeIdleConnections(), IDLE_SWEEP_MS);
     const deadline = setTimeout(() => {

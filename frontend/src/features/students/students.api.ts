@@ -6,6 +6,7 @@ export interface ListQuery {
   q?: string;
   status: "active" | "inactive" | "wrong_number" | "all";
   whatsapp?: "confirmed" | "unconfirmed";
+  subscription?: "none";
   sort: "name" | "enrolled";
   order: "asc" | "desc";
   limit: number;

@@ -1,6 +1,9 @@
-import type { AttentionItem, TodayMealView, TodayResponse } from "@aaharvatika/shared";
+import { COOKING_STATUSES, cookingTransitionAllowed, type AttentionItem, type CookingStatus, type TodayMealView, type TodayResponse } from "@aaharvatika/shared";
 import { Link } from "react-router";
 import { Badge, type BadgeTone } from "../../components/ui/Badge";
+import { useToast } from "../../components/ui/Toast";
+import { describeError } from "../../lib/errors";
+import { useSetCooking } from "./today.queries";
 import { cardClass, linkClass } from "../../components/ui/styles";
 import { formatTimeIn } from "../menu-days/day-state";
 
@@ -10,6 +13,57 @@ const PHASE: Record<NonNullable<TodayMealView["service"]>["phase"], { text: stri
   IN_SERVICE: { text: "Serving now", tone: "success" },
   ENDED: { text: "Service ended", tone: "neutral" },
 };
+
+export const COOKING: Record<CookingStatus, { text: string; tone: BadgeTone }> = {
+  NOT_STARTED: { text: "Not started", tone: "neutral" },
+  COOKING: { text: "Cooking", tone: "warning" },
+  READY: { text: "Ready", tone: "success" },
+};
+
+/** The kitchen's cooking status (S1): shown to everyone; kitchen staff also get the buttons to change it. */
+function CookingRow({ meal, date, timeZone, editable }: { meal: TodayMealView; date: string; timeZone: string; editable: boolean }) {
+  const c = meal.cooking;
+  const when = c.updatedAt ? `updated ${formatTimeIn(c.updatedAt, timeZone)}${c.updatedByName ? ` by ${c.updatedByName}` : ""}` : "";
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm" aria-label={`${meal.name} cooking`}>
+      <span className="font-medium text-charcoal">Cooking:</span>
+      <Badge tone={COOKING[c.status].tone}>{COOKING[c.status].text}</Badge>
+      {when ? <span className="text-xs text-slate-600">{when}</span> : null}
+      {editable ? <CookingButtons meal={meal} date={date} /> : null}
+    </div>
+  );
+}
+
+function CookingButtons({ meal, date }: { meal: TodayMealView; date: string }) {
+  const set = useSetCooking();
+  const toast = useToast();
+  // Closed meals and meals without a service time today cannot be cooked; the server refuses them too.
+  const unavailable = meal.closed || meal.service === null;
+  if (unavailable) return <span className="text-xs text-slate-600">{meal.closed ? "Closed today" : "Not served today"}</span>;
+  return (
+    <div role="group" aria-label={`Set ${meal.name} cooking status`} className="ml-auto flex gap-1">
+      {COOKING_STATUSES.map((s) => (
+        <button
+          key={s}
+          type="button"
+          aria-pressed={meal.cooking.status === s}
+          disabled={set.isPending || meal.cooking.status === s || !cookingTransitionAllowed(meal.cooking.status, s)}
+          onClick={() =>
+            set.mutate(
+              { date, mealTypeId: meal.mealTypeId, status: s },
+              { onError: (e) => toast.show("error", describeError(e).message) },
+            )
+          }
+          className={`min-h-9 rounded-md px-3 text-sm font-medium ring-1 ring-inset transition-colors disabled:cursor-not-allowed ${
+            meal.cooking.status === s ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-charcoal ring-line hover:bg-canvas disabled:opacity-50"
+          }`}
+        >
+          {COOKING[s].text}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** One figure: a big number with its label. */
 function Figure({ label, value, strong = false }: { label: string; value: number; strong?: boolean }) {
@@ -22,7 +76,7 @@ function Figure({ label, value, strong = false }: { label: string; value: number
 }
 
 /** One meal of the day: status, expected vs collected, preparation changes and the published menu. */
-export function TodayMealCard({ meal, timeZone }: { meal: TodayMealView; timeZone: string }) {
+export function TodayMealCard({ meal, timeZone, date, kitchen = false }: { meal: TodayMealView; timeZone: string; date: string; kitchen?: boolean }) {
   const c = meal.counts;
   const progress = c.expectedStudents > 0 ? Math.min(100, Math.round((Math.min(c.collected, c.expectedStudents) / c.expectedStudents) * 100)) : 0;
   return (
@@ -41,6 +95,8 @@ export function TodayMealCard({ meal, timeZone }: { meal: TodayMealView; timeZon
           )}
         </span>
       </div>
+
+      <CookingRow meal={meal} date={date} timeZone={timeZone} editable={kitchen} />
 
       {meal.closed ? (
         <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
@@ -90,11 +146,12 @@ export function TodayMealCard({ meal, timeZone }: { meal: TodayMealView; timeZon
   );
 }
 
-export function TodayMealsGrid({ data }: { data: TodayResponse }) {
+/** `kitchen`: the kitchen's own screen, where cooking status can be set (only for the mess's today). */
+export function TodayMealsGrid({ data, kitchen = false }: { data: TodayResponse; kitchen?: boolean }) {
   return (
     <ul aria-label="Today's meals" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {data.meals.map((m) => (
-        <TodayMealCard key={m.mealTypeId} meal={m} timeZone={data.timeZone} />
+        <TodayMealCard key={m.mealTypeId} meal={m} timeZone={data.timeZone} date={data.date} kitchen={kitchen && data.date === data.businessDate} />
       ))}
     </ul>
   );

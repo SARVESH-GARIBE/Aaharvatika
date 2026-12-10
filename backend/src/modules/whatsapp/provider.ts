@@ -5,10 +5,10 @@ import { randomUUID } from "node:crypto";
  * message and either accepts it (returns the provider's message id) or throws WhatsAppSendError.
  *
  * "Accepted" is NOT "delivered": delivery and read receipts arrive later through provider status callbacks
- * (WhatsAppDispatcher.recordStatus). Only two providers exist today:
+ * (WhatsAppDispatcher.recordStatus). Providers:
  *   - "disabled" (default): nothing is sent; messages stay QUEUED and the dashboard says WhatsApp is not connected;
  *   - "mock" (development and tests only, refused in production): records messages in memory, never claims delivery.
- * A Meta Cloud API provider is deliberately NOT implemented until credentials and approval exist.
+ *   - "meta" (W5, meta-provider.ts): the WhatsApp Cloud API; receipts arrive on the signed webhook (webhook.ts).
  */
 
 export type OutboundMessage =
@@ -31,7 +31,7 @@ export type OutboundMessage =
   | { kind: "SHORTAGE_NOTICE"; to: string; messName: string; mealName: string; date: string; itemNames: string[] };
 
 export interface WhatsAppProvider {
-  readonly name: "disabled" | "mock";
+  readonly name: "disabled" | "mock" | "meta";
   /** Whether anything can actually be sent. */
   readonly enabled: boolean;
   /** `idempotencyKey` is stable per message attempt. */

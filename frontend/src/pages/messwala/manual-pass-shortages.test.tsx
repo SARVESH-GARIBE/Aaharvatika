@@ -108,6 +108,7 @@ const meal = (o: Partial<TodayMealView> & { name: string }): TodayMealView => ({
   service: { phase: "IN_SERVICE", startsAt: `${DAY}T06:30:00.000Z`, endsAt: `${DAY}T09:00:00.000Z`, locksAt: `${DAY}T06:00:00.000Z` },
   counts: { basis: "CUTOFF_PASSED", cutoffAt: null, scheduled: 4, skipped: 0, extraMeals: 0, guests: 0, expectedStudents: 4, expectedTotal: 4, collected: 1, remaining: 3 },
   items: [],
+  cooking: { status: "NOT_STARTED", updatedAt: null, updatedByName: null },
   ...o,
 });
 const kitchenToday = (): TodayResponse => ({

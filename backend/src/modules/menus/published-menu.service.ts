@@ -137,11 +137,12 @@ function versionSummary(row: {
 export function createPublishedMenuService(prisma: PrismaClient, options: PublishedMenuServiceOptions = {}) {
   assertClockSeamAllowed(options);
   const closures = options.closures ?? createClosureLookup(prisma);
-  const read = (tenant: TenantContext, range: { from: string; to: string }) =>
+  const readMess = (messId: string, range: { from: string; to: string }) =>
     // One snapshot, so versions, items and windows agree with each other.
-    prisma.$transaction((tx) => getPublishedMenus(tx, tenant.messId, range, { closures, clock: options }), {
+    prisma.$transaction((tx) => getPublishedMenus(tx, messId, range, { closures, clock: options }), {
       isolationLevel: "RepeatableRead",
     });
+  const read = (tenant: TenantContext, range: { from: string; to: string }) => readMess(tenant.messId, range);
 
   /** The meal type must be one of THIS mess's (archived ones included: their history stays readable). */
   async function assertMealType(tenant: TenantContext, mealTypeId: string): Promise<void> {
@@ -151,6 +152,12 @@ export function createPublishedMenuService(prisma: PrismaClient, options: Publis
 
   return {
     range: (tenant: TenantContext, range: { from: string; to: string }) => read(tenant, range),
+
+    /**
+     * The same read for a mess resolved WITHOUT a session (the student menu link). Callers must already have
+     * proved access to `messId` (see menu-share.service.ts); this never widens what the read returns.
+     */
+    forResolvedMess: (messId: string, range: { from: string; to: string }) => readMess(messId, range),
 
     /** `days` dates starting at the mess's TODAY (database clock, mess time zone): the client needs no clock. */
     async upcoming(tenant: TenantContext, days: number): Promise<PublishedMenusResponse> {

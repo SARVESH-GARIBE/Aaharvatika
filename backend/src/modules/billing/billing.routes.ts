@@ -84,6 +84,7 @@ function sendRecorded<T>(res: Response, result: IdempotentResult<T>): void {
  * GET  /:messId/billing/items?archived=…, POST /:messId/billing/items, GET /:messId/billing/items/:itemId,
  * POST /:messId/billing/items/:itemId/versions | archive | restore                                         (same permissions)
  * GET  /:messId/billing/subscriptions?memberId&status=current|all                                         [billing:view]   → 200
+ * GET  /:messId/billing/renewals      subscriptions ending in the next 7 days / ended in the last 7, not renewed [billing:view] → 200
  * POST /:messId/billing/subscriptions                              { memberId, planVersionId, startsOn }   [billing:manage] → 201
  * GET  /:messId/billing/subscriptions/:subscriptionId                                                      [billing:view]   → 200
  * POST /:messId/billing/subscriptions/:subscriptionId/end          { endsOn }                              [billing:manage] → 200
@@ -187,6 +188,10 @@ export function billingRouter(
   });
 
   // ── Subscriptions ─────────────────────────────────────────────────────────
+  router.get("/:messId/billing/renewals", view, async (req, res) => {
+    res.set("Cache-Control", "no-store").json(await subscriptions.renewals(tenantOf(req)));
+  });
+
   router.get("/:messId/billing/subscriptions", view, async (req, res) => {
     res.json(await subscriptions.list(tenantOf(req), validate(subscriptionsQuerySchema, req.query)));
   });
@@ -263,6 +268,9 @@ export function billingRouter(
   });
   router.get("/:messId/billing/cycles/:cycleId/reconciliation", view, async (req, res) => {
     res.json(await cycles.reconciliation(tenantOf(req), cycleOf(req)));
+  });
+  router.get("/:messId/billing/payments/today", view, async (req, res) => {
+    res.set("Cache-Control", "no-store").json(await ledger.todayPayments(tenantOf(req)));
   });
   router.get("/:messId/billing/summary", view, async (req, res) => {
     res.json(await cycles.summary(tenantOf(req), validate(summaryQuerySchema, req.query).cycle));

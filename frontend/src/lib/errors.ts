@@ -70,11 +70,21 @@ const KNOWN: Record<string, string> = {
   // Shortages
   MEAL_NOT_PUBLISHED: "This meal's menu is not published.",
   MEAL_NOT_AVAILABLE: "This meal has no service time today.",
+  // Cooking status (kitchen)
+  NOT_TODAY: "This screen shows another day. Reload to see today's meals.",
+  INVALID_COOKING_TRANSITION: "Change the cooking status one step at a time.",
   MEAL_OVER: "Collection for this meal is over, so a shortage notice would reach nobody in time.",
   UNKNOWN_ITEM: "One of the items is not on this meal's published menu.",
   SHORTAGE_ALREADY_REPORTED: "A shortage for this meal is already waiting for the messwala.",
   SHORTAGE_ALREADY_DECIDED: "This shortage has already been authorized or dismissed.",
   SHORTAGE_BUSY: "Collection for this meal is busy right now. Please try again.",
+  // Inventory
+  INGREDIENT_NAME_TAKEN: "An ingredient with this name already exists (it may be archived).",
+  INGREDIENT_ARCHIVED: "This ingredient is archived. Restore it to record stock.",
+  INSUFFICIENT_STOCK: "There is not that much in stock.",
+  STOCK_COUNT_UNCHANGED: "The count matches the current stock: nothing to adjust.",
+  STOCK_DATE_IN_FUTURE: "Stock cannot be recorded for a future date.",
+  STOCK_DATE_TOO_OLD: "Stock can be recorded for the last 31 days only.",
 };
 
 /** A message safe and useful to show to a messwala. Never shows raw server text for unknown codes. */

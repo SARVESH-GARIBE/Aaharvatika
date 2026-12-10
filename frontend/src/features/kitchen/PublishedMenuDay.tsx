@@ -3,7 +3,7 @@ import { Badge, type BadgeTone } from "../../components/ui/Badge";
 import { ImageSurface } from "../../components/ui/ImageSurface";
 import { glassDark, glassWhite } from "../../components/ui/styles";
 import { mealImage } from "../../lib/images";
-import { formatMenuDate } from "../menu-days/day-state";
+import { formatMenuDate, formatTimeIn } from "../menu-days/day-state";
 import { closureText } from "../publishing/PreviewView";
 import { mealClosed, serviceStatus, type ServiceTone } from "./menu-status";
 
@@ -11,9 +11,10 @@ const TONE: Record<ServiceTone, BadgeTone> = { changeable: "warning", final: "in
 
 /**
  * One date of PUBLISHED menus, read-only. Shows only what the server's allow-listed read returns: no drafts,
- * templates, history or authors. Shared by any screen that shows published menus (today: the kitchen).
+ * templates, history or authors. Shared by every screen that shows published menus (kitchen, students, messwala).
+ * `serviceTimes` adds the serving hours to each card even while the menu may still change.
  */
-export function PublishedMenuDay({ day, businessDate, timeZone }: { day: PublishedDayView; businessDate: string; timeZone: string }) {
+export function PublishedMenuDay({ day, businessDate, timeZone, serviceTimes = false }: { day: PublishedDayView; businessDate: string; timeZone: string; serviceTimes?: boolean }) {
   const headingId = `published-${day.date}`;
   const label = day.date === businessDate ? "Today" : null;
   return (
@@ -30,7 +31,7 @@ export function PublishedMenuDay({ day, businessDate, timeZone }: { day: Publish
       ) : (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {day.meals.map((meal) => (
-            <MealCard key={meal.mealTypeId} meal={meal} date={day.date} timeZone={timeZone} closed={mealClosed(day, meal.mealTypeId)} />
+            <MealCard key={meal.mealTypeId} meal={meal} date={day.date} timeZone={timeZone} closed={mealClosed(day, meal.mealTypeId)} serviceTimes={serviceTimes} />
           ))}
         </ul>
       )}
@@ -38,7 +39,7 @@ export function PublishedMenuDay({ day, businessDate, timeZone }: { day: Publish
   );
 }
 
-function MealCard({ meal, date, timeZone, closed }: { meal: PublishedMealView; date: string; timeZone: string; closed: boolean }) {
+function MealCard({ meal, date, timeZone, closed, serviceTimes }: { meal: PublishedMealView; date: string; timeZone: string; closed: boolean; serviceTimes: boolean }) {
   // A meal the mess closed after publishing is not prepared or collected: say so instead of its service status.
   const status = closed ? { text: "Closed — no service", tone: "ended" as const } : serviceStatus(meal, date, timeZone);
   return (
@@ -69,6 +70,11 @@ function MealCard({ meal, date, timeZone, closed }: { meal: PublishedMealView; d
           ))}
         </ul>
         {meal.note ? <p className="text-sm text-slate-700">Note: {meal.note}</p> : null}
+        {serviceTimes ? (
+          <p className="text-xs font-medium text-slate-600">
+            Serves {formatTimeIn(meal.service.startsAt, timeZone)}–{formatTimeIn(meal.service.endsAt, timeZone)}
+          </p>
+        ) : null}
       </div>
     </ImageSurface>
   );

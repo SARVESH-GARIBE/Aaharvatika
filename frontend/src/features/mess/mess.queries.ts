@@ -42,6 +42,7 @@ export function useSetupActions(messId: string) {
     createMealType: useMutation({ mutationFn: (name: string) => messApi.createMealType(messId, name), onSuccess: mealTypes }),
     renameMealType: useMutation({ mutationFn: (v: { id: string; name: string }) => messApi.renameMealType(messId, v.id, v.name), onSuccess: mealTypes }),
     archiveMealType: useMutation({ mutationFn: (v: { id: string; archived: boolean }) => messApi.setMealTypeArchived(messId, v.id, v.archived), onSuccess: mealTypes }),
+    reorderMealTypes: useMutation({ mutationFn: (ids: string[]) => messApi.reorderMealTypes(messId, ids), onSuccess: refresh(["mess", messId]) }),
     setServiceWindow: useMutation({ mutationFn: (v: { id: string; body: ServiceWindowRequest }) => messApi.setServiceWindow(messId, v.id, v.body), onSuccess: mealTypes }),
     setDefaultTemplate: useMutation({ mutationFn: (id: string | null) => messApi.setMenuSettings(messId, id), onSuccess: refresh(messKeys.menuSettings(messId), ["mess", messId, "templates"]) }),
   };

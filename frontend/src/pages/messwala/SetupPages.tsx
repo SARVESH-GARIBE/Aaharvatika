@@ -24,6 +24,7 @@ import { FormDialog, Section, Select, TextInput } from "../../features/billing/u
 import { parseStudentCsv, STUDENT_CSV_TEMPLATE } from "../../features/mess/csv";
 import { useMembers, useMenuSettings, useSetupActions, useStaffActions, useStudentSetupActions } from "../../features/mess/mess.queries";
 import { useAllMealTypes } from "../../features/publishing/publishing.queries";
+import { ArrowDownIcon, ArrowUpIcon } from "../../components/ui/icons";
 import { useTemplates } from "../../features/templates/templates.queries";
 import { describeError } from "../../lib/errors";
 import { useMess } from "../../routes/mess-context";
@@ -91,6 +92,16 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
   const t = types.data;
   const zoneValue = zone ?? t.timeZone;
   const windowsExist = t.items.some((i) => i.currentWindow || i.upcomingWindows.length > 0);
+  // The order meals are shown in everywhere (menus, kitchen, Today). Only active types are ordered.
+  const active = t.items.filter((i) => !i.archived);
+  const move = (id: string, by: -1 | 1) => {
+    const ids = active.map((i) => i.id);
+    const at = ids.indexOf(id);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= ids.length) return;
+    [ids[at], ids[to]] = [ids[to] as string, ids[at] as string];
+    actions.reorderMealTypes.mutate(ids);
+  };
   const missingTimes = t.items.filter((i) => !i.archived && !i.currentWindow && i.upcomingWindows.length === 0);
 
   return (
@@ -145,6 +156,16 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
         <ul aria-label="Meal types" className="divide-y divide-line text-sm">
           {t.items.map((m) => (
             <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3">
+              {!m.archived && active.length > 1 ? (
+                <span className="flex gap-1">
+                  <Button size="xs" variant="ghost" aria-label={`Move ${m.name} up`} disabled={active[0]?.id === m.id || actions.reorderMealTypes.isPending} onClick={() => move(m.id, -1)}>
+                    <ArrowUpIcon className="size-4" />
+                  </Button>
+                  <Button size="xs" variant="ghost" aria-label={`Move ${m.name} down`} disabled={active.at(-1)?.id === m.id || actions.reorderMealTypes.isPending} onClick={() => move(m.id, 1)}>
+                    <ArrowDownIcon className="size-4" />
+                  </Button>
+                </span>
+              ) : null}
               <span className="font-semibold">{m.name}</span>
               {m.archived ? <Badge tone="neutral">Archived</Badge> : null}
               <span className="text-slate-700">
@@ -175,6 +196,7 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
           ))}
         </ul>
         <ErrorNote error={actions.archiveMealType.error} />
+        <ErrorNote error={actions.reorderMealTypes.error} />
         <form
           className="mt-3 flex flex-wrap items-end gap-2"
           onSubmit={(e) => {

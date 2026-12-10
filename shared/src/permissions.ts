@@ -46,6 +46,12 @@ export const PERMISSIONS = {
   SHORTAGES_REPORT: "shortages:report",
   /** MESSWALA (decision D13): authorize (or dismiss) a shortage notice to students who have not collected. */
   SHORTAGES_AUTHORIZE: "shortages:authorize",
+  /** MESSWALA: read the mess's activity log (audited actions: who did what, when). Never kitchen staff. */
+  AUDIT_VIEW: "audit:view",
+  /** MESSWALA: ingredients, stock purchases (with costs), usage, wastage, counts and stock history. Never kitchen staff. */
+  INVENTORY_MANAGE: "inventory:manage",
+  /** KITCHEN: set the cooking status (not started / cooking / ready) of today's meals. The messwala sees it on Today. */
+  COOKING_UPDATE: "cooking:update",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -68,7 +74,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.BILLING_MANAGE,
     PERMISSIONS.PAYMENTS_RECORD,
     PERMISSIONS.SHORTAGES_AUTHORIZE,
+    PERMISSIONS.AUDIT_VIEW,
+    PERMISSIONS.INVENTORY_MANAGE,
   ],
-  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT],
+  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT, PERMISSIONS.COOKING_UPDATE],
   STUDENT: [],
 };

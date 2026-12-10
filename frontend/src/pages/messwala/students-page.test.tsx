@@ -233,6 +233,34 @@ describe("student list: search, filters and sorting", () => {
     await waitFor(() => expect(lastQuery(api)).toMatchObject({ sort, order }));
   });
 
+  it("filters to active students without a subscription today, keeping search and sort, and says which date", async () => {
+    const api = signedIn();
+    api.on("GET", LIST, (req) => ok(listOf([student()], req.query["subscription"] === "none" ? { total: 45, subscriptionDate: "2026-12-10" } : { total: 45 })));
+    const { user } = renderApp(`${PATH}?q=ravi&sort=enrolled&order=desc&status=all&page=3`);
+    await screen.findByText("Ravi Kumar");
+    await user.selectOptions(screen.getByLabelText("Subscription"), "Without a subscription today");
+    // Only active students can match, so the status goes back to Active; paging restarts; search and sort stay.
+    await waitFor(() => expect(lastQuery(api)).toEqual({ q: "ravi", status: "active", subscription: "none", sort: "enrolled", order: "desc", limit: "20", offset: "0" }));
+    expect(currentUrl()).toBe(`${PATH}?q=ravi&subscription=none&sort=enrolled&order=desc`);
+    expect(await screen.findByText(/no subscription covering .*10 Dec/)).toBeTruthy();
+    expect(screen.getByText(/45 students match/)).toBeTruthy();
+    // Paging stays within the filter.
+    await user.click(screen.getByRole("button", { name: /Next/ }));
+    await waitFor(() => expect(lastQuery(api)).toMatchObject({ subscription: "none", offset: "20" }));
+    // Another status drops it.
+    await user.click(screen.getByRole("button", { name: "Deactivated" }));
+    await waitFor(() => expect(lastQuery(api)).toMatchObject({ status: "inactive" }));
+    expect(Object.keys(lastQuery(api) ?? {})).not.toContain("subscription");
+    expect((screen.getByLabelText("Subscription") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("opens straight on the filter from the address (the Today dashboard's link)", async () => {
+    const api = setup([student()], { subscriptionDate: "2026-12-10" });
+    renderApp(`${PATH}?subscription=none`);
+    await waitFor(() => expect(lastQuery(api)).toMatchObject({ status: "active", subscription: "none", offset: "0" }));
+    expect((screen.getByLabelText("Subscription") as HTMLSelectElement).value).toBe("none");
+  });
+
   it("goes back to page 1 whenever a filter changes", async () => {
     const api = setup();
     const { user } = renderApp(`${PATH}?page=3`);

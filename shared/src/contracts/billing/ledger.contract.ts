@@ -249,3 +249,14 @@ export const LEDGER_ERROR_CODES = [
   "NOT_REVERSIBLE",
 ] as const;
 export type LedgerErrorCode = (typeof LEDGER_ERROR_CODES)[number];
+
+/**
+ * Money recorded on the mess's today (its time zone), from the ledger: PAYMENT and REFUND entries posted today that
+ * have not been reversed. Amounts are positive. Messwala only (`billing:view`).
+ */
+export interface TodayPaymentsResponse {
+  businessDate: string;
+  timeZone: string;
+  payments: { count: number; amountPaise: number };
+  refunds: { count: number; amountPaise: number };
+}

@@ -223,7 +223,7 @@ describe("needs attention (live database conditions)", () => {
     let a = (await todayAt(at(D, "09:00"))).attention;
     expect(a.map((x) => x.code)).toEqual(["MENU_NOT_PUBLISHED_TOMORROW", "CYCLE_NOT_OPEN", "STUDENTS_WITHOUT_PLAN"]);
     expect(a.find((x) => x.code === "MENU_NOT_PUBLISHED_TOMORROW")).toMatchObject({ count: 2, path: "menus/publish" });
-    expect(a.find((x) => x.code === "STUDENTS_WITHOUT_PLAN")).toMatchObject({ count: 1, path: "billing/subscriptions" });
+    expect(a.find((x) => x.code === "STUDENTS_WITHOUT_PLAN")).toMatchObject({ count: 1, path: "students?subscription=none" });
     // A closed tomorrow is not "unpublished".
     await createClosureService(prisma, { clock: () => at(D, "09:00") }).create(messwala(w.messA), { date: day(m0, 11), kind: "HOLIDAY", wholeDay: true, mealTypeIds: [], reason: "Holiday" }, actorOf(w.boss));
     expect(await codes(at(D, "09:00"))).not.toContain("MENU_NOT_PUBLISHED_TOMORROW");

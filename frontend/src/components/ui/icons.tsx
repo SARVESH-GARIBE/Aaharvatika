@@ -126,9 +126,21 @@ export const WalletIcon = (p: IconProps) => (
     <path d="M3.5 9.5h17M16 14h1.5M6 6l9-2.5 1 2.5" />
   </Icon>
 );
+export const ChartIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 20h16" />
+    <path d="M7 16v-4M12 16V7M17 16v-6" />
+  </Icon>
+);
 export const ReceiptIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M6 3.5h12v17l-2.5-1.5-2 1.5-1.5-1.5-1.5 1.5-2-1.5L6 20.5z" />
     <path d="M9 8h6M9 11.5h6M9 15h3.5" />
+  </Icon>
+);
+export const BoxIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 7.5 12 3.5l8 4v9l-8 4-8-4z" />
+    <path d="M4 7.5l8 4 8-4M12 11.5v9" />
   </Icon>
 );

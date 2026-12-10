@@ -12,6 +12,7 @@ import { can } from "../../features/auth/permissions";
 import { EnrollStudentDialog } from "../../features/students/EnrollStudentDialog";
 import { hasActiveFilters, PAGE_SIZE, parseListState, toSearchParams, type ListState } from "../../features/students/list-state";
 import { Pagination } from "../../features/students/Pagination";
+import { formatMenuDate } from "../../features/menu-days/day-state";
 import { StudentFilters } from "../../features/students/StudentFilters";
 import { StudentList } from "../../features/students/StudentList";
 import { useStudents } from "../../features/students/students.queries";
@@ -81,6 +82,11 @@ export function StudentsPage() {
       ) : (
         <>
           <StudentFilters state={state} onChange={change} />
+          {data?.subscriptionDate ? (
+            <p className="text-sm text-slate-600">
+              Active students with no subscription covering {formatMenuDate(data.subscriptionDate)} (today at this mess).
+            </p>
+          ) : null}
 
           <section aria-label="Student list" aria-busy={students.isFetching}>
             {students.isPending ? (

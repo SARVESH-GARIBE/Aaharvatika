@@ -1,3 +1,4 @@
+import type { TodayPaymentsResponse } from "@aaharvatika/shared";
 import {
   MANUALLY_REVERSIBLE_TYPES,
   MAX_BACKDATE_DAYS,
@@ -28,7 +29,7 @@ import { recordAudit } from "../audit/audit.service.js";
 import { addDays } from "../menus/domain/calendar.js";
 import { fromDbDate, toDbDate } from "../menus/menu-read.js";
 import type { Actor } from "../mess/mess.service.js";
-import { lockAccount, withBillingTx, type BillingOptions, type Tx } from "./billing-tx.js";
+import { lockAccount, readMessToday, withBillingTx, type BillingOptions, type Tx } from "./billing-tx.js";
 import { lockPostingCycle } from "./periods.js";
 import { requestHash, uuidv7 } from "./idempotency.js";
 import { paiseToJson } from "./money.js";
@@ -280,6 +281,24 @@ export function createLedgerService(prisma: PrismaClient, options: BillingOption
       const due = rows.filter((r) => accounts.some((a) => a.memberId === r.id)).reduce((s, r) => s + bigMax(r.balance, 0n), 0n);
       const credit = rows.filter((r) => accounts.some((a) => a.memberId === r.id)).reduce((s, r) => s + bigMax(-r.balance, 0n), 0n);
       return { accounts, totals: { duePaise: paiseToJson(due), creditPaise: paiseToJson(credit) } };
+    },
+
+    /** Payments and refunds posted on the mess's today and not reversed (read-only; for the Today dashboard). */
+    async todayPayments(tenant: TenantContext): Promise<TodayPaymentsResponse> {
+      const { businessDate, timeZone } = await readMessToday(prisma, tenant.messId, options);
+      const rows = await prisma.$queryRaw<{ entry_type: "PAYMENT" | "REFUND"; n: number; total: string }[]>`
+        SELECT e.entry_type::text AS entry_type, count(*)::int AS n, COALESCE(sum(e.amount_paise), 0)::text AS total
+          FROM ledger_entries e
+         WHERE e.mess_id = ${tenant.messId}::uuid AND e.posted_on = ${businessDate}::date AND e.entry_type IN ('PAYMENT', 'REFUND')
+           AND NOT EXISTS (SELECT 1 FROM ledger_entries r WHERE r.mess_id = e.mess_id AND r.reverses_entry_id = e.id)
+         GROUP BY e.entry_type`;
+      const of = (type: "PAYMENT" | "REFUND") => {
+        const r = rows.find((x) => x.entry_type === type);
+        // Payments are credits (negative) in the ledger; refunds are debits (positive). Shown as positive amounts.
+        const total = r ? BigInt(r.total) : 0n;
+        return { count: r?.n ?? 0, amountPaise: paiseToJson(total < 0n ? -total : total) };
+      };
+      return { businessDate, timeZone, payments: of("PAYMENT"), refunds: of("REFUND") };
     },
 
     /** The mess's most recent ledger entries, newest first (read-only; for the dashboard). */

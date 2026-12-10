@@ -2,6 +2,8 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   type AccountDetailResponse,
   type AccountListResponse,
+  type TodayPaymentsResponse,
+  type RenewalsResponse,
   type BillingItemDetail,
   type BillingPlanDetail,
   type BillingPolicyRequest,
@@ -91,6 +93,8 @@ export const addItemChange = (messId: string, id: string, body: ItemChangeReques
 // ── Accounts and the ledger (writes carry an Idempotency-Key) ───────────────────────────────────────────
 export const listAccounts = (messId: string, status: "all" | "due" | "credit" | "settled", signal?: AbortSignal) =>
   api<AccountListResponse>(`${b(messId)}/accounts`, { query: { status }, ...sig(signal) });
+export const getTodayPayments = (messId: string, signal?: AbortSignal) => api<TodayPaymentsResponse>(`${b(messId)}/payments/today`, sig(signal));
+export const getRenewals = (messId: string, signal?: AbortSignal) => api<RenewalsResponse>(`${b(messId)}/renewals`, sig(signal));
 export const getAccount = (messId: string, memberId: string, signal?: AbortSignal) => api<AccountDetailResponse>(`${b(messId)}/accounts/${e(memberId)}`, sig(signal));
 export const getRecentLedger = (messId: string, limit: number, signal?: AbortSignal) =>
   api<RecentLedgerResponse>(`${b(messId)}/ledger/recent`, { query: { limit }, ...sig(signal) });
