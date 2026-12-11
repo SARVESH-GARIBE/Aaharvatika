@@ -1,3 +1,4 @@
+import type { AssistantModel } from "../../src/modules/assistant/gemini.client.js";
 import type { NotificationHub } from "../../src/modules/notifications/hub.js";
 import type { Express } from "express";
 import type { Logger } from "pino";
@@ -35,6 +36,7 @@ export interface TestAppOptions {
   checkDatabase?: DatabaseHealthCheck;
   config?: Partial<AppConfig>;
   notificationHub?: NotificationHub;
+  assistantModel?: AssistantModel;
 }
 
 export function buildTestApp(options: TestAppOptions = {}): { app: Express; lines: () => Record<string, unknown>[]; raw: () => string } {
@@ -45,6 +47,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     checkDatabase: options.checkDatabase ?? (async () => "up"),
     config: { ...TEST_CONFIG, ...options.config },
     ...(options.notificationHub ? { notificationHub: options.notificationHub } : {}),
+    ...(options.assistantModel ? { assistantModel: options.assistantModel } : {}),
   });
   return { app, lines: capture.lines, raw: capture.raw };
 }

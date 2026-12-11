@@ -38,7 +38,7 @@ describe("kitchen meal collection: scanning", () => {
     expect(field().value).toBe("");
     await waitFor(() => expect(document.activeElement).toBe(field()));
     // Only kitchen routes; no mess id anywhere; never a student or member list.
-    expect(new Set(api.calls.map((c) => c.path))).toEqual(new Set(["/auth/me", SUMMARY_API, COLLECT_API, "/kitchen/notifications"]));
+    expect(new Set(api.calls.map((c) => c.path))).toEqual(new Set(["/auth/me", SUMMARY_API, COLLECT_API, "/kitchen/notifications", "/kitchen/assistant"]));
     expect(JSON.stringify(api.calls)).not.toContain(MESS_K);
   });
 

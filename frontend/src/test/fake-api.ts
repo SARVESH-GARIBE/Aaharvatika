@@ -39,6 +39,7 @@ export function mockApi(initial: Route[] = []) {
       path: /^\/messes\/[^/]+$/,
       respond: (call) => ok({ id: call.path.split("/")[2], name: "Mess", status: "ACTIVE", timeZone: "Asia/Kolkata", city: null, createdAt: "2026-12-01T00:00:00.000Z" }),
     },
+    { method: "GET", path: /^\/(messes\/[^/]+|kitchen)\/assistant$/, respond: () => ok({ enabled: false }) },
     ...initial,
   ];
   const calls: RecordedCall[] = [];

@@ -4,6 +4,7 @@ import { BookIcon, HomeIcon, LogoMark, LogoutIcon, ScanIcon } from "../../compon
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 import { RouteFallback } from "../../routes/lazy-page";
+import { AssistantWidget } from "../../features/assistant/AssistantWidget";
 import { NotificationBell } from "../../features/notifications/NotificationBell";
 import { KITCHEN_SCOPE } from "../../features/notifications/notifications.api";
 
@@ -82,6 +83,7 @@ export function KitchenLayout() {
           <Outlet />
         </Suspense>
       </main>
+      {kitchenMess ? <AssistantWidget scope="kitchen" /> : null}
     </div>
   );
 }

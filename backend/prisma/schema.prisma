@@ -55,6 +55,7 @@ model User {
 
   mealCollectionsScanned MealCollection[]
   mealCollectionVoids    MealCollectionVoid[]
+  assistantUsage         AssistantUsage[]
 
   billingPoliciesSet       BillingPolicy[]
   billingPlanVersions      BillingPlanVersion[]
@@ -188,6 +189,7 @@ model Mess {
   notifications               Notification[]
   inventoryItems              InventoryItem[]
   stockMovements              StockMovement[]
+  assistantUsage              AssistantUsage[]
 
   @@map("messes")
 }
@@ -1718,4 +1720,22 @@ model StockMovement {
   @@index([messId, createdAt, id])
   @@index([messId, itemId, createdAt, id])
   @@map("stock_movements")
+}
+
+/// Assistant usage counts per user, mess and day. The conversation itself is never stored.
+model AssistantUsage {
+  userId       String   @map("user_id") @db.Uuid
+  messId       String   @map("mess_id") @db.Uuid
+  day          DateTime @db.Date
+  requests     Int      @default(0)
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
+
+  @@id([userId, messId, day])
+  @@index([messId, day])
+  @@map("assistant_usage")
 }

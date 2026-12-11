@@ -10,6 +10,7 @@ const KNOWN: Record<string, string> = {
   NETWORK_ERROR: "Cannot reach the server. Check your connection and try again.",
   UNAUTHENTICATED: "Your session has ended. Please sign in again.",
   INVALID_CREDENTIALS: "Wrong email or password.",
+  ASSISTANT_UNAVAILABLE: "The assistant could not answer just now. Please try again.",
   TOO_MANY_REQUESTS: "Too many attempts. Wait a few minutes and try again.",
   FORBIDDEN: "You do not have permission to do this.",
   MESS_NOT_ACTIVE: "This mess has not been approved yet. Students can be managed once it is active.",

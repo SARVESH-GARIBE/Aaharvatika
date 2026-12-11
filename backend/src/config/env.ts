@@ -41,6 +41,9 @@ const envSchema = z.object({
   /** Approved templates for business-initiated messages (optional; see meta-provider.ts for the parameters). */
   WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   WHATSAPP_TEMPLATE_SHORTAGE_NOTICE: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
+  /** Assistant (optional). Without a key the chat button is hidden. The key never leaves the server. */
+  GEMINI_API_KEY: z.string().min(20).optional(),
+  GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]{3,64}$/, "must be a Gemini model id").default("gemini-3.5-flash-lite"),
   WHATSAPP_TEMPLATE_LANGUAGE: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "must be a language code such as en or en_US").default("en"),
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === "production" && env.WHATSAPP_PROVIDER === "mock") {

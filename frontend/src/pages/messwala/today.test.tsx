@@ -203,7 +203,7 @@ describe("the kitchen Today screen", () => {
     expect(lunch.textContent).toMatch(/To prepare40Collected10Still to come27/);
     expect(screen.queryByRole("list", { name: "Needs attention" })).toBeNull();
     await waitFor(() => expect(api.callsTo("GET", "/kitchen/shortages")).toHaveLength(1));
-    expect(api.calls.map((c) => c.path).filter((p) => p !== "/auth/me" && p !== "/kitchen/notifications") /* the bell: also a kitchen route */).toEqual(["/kitchen/today", "/kitchen/shortages"]);
+    expect(api.calls.map((c) => c.path).filter((p) => p !== "/auth/me" && p !== "/kitchen/notifications" && p !== "/kitchen/assistant") /* the bell: also a kitchen route */).toEqual(["/kitchen/today", "/kitchen/shortages"]);
     expect(document.body.innerHTML).not.toContain("/m/");
     expect(document.body.textContent).not.toMatch(/\+91|billing|dues|owing|received today|renewal|subscription|active students/i);
   });

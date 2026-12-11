@@ -30,6 +30,7 @@ import {
 import { Link } from "react-router";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
+import { AssistantWidget } from "../../features/assistant/AssistantWidget";
 import { NotificationBell } from "../../features/notifications/NotificationBell";
 import { can } from "../../features/auth/permissions";
 import { useMess } from "../../routes/mess-context";
@@ -336,6 +337,7 @@ export function MesswalaLayout() {
           </div>
         </main>
       </div>
+      {membership.messStatus === "ACTIVE" ? <AssistantWidget key={membership.messId} scope={membership.messId} /> : null}
     </UnsavedChangesProvider>
   );
 }
