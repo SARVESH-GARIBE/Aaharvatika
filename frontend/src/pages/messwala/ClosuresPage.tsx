@@ -1,3 +1,4 @@
+import { IMAGES } from "../../lib/images";
 import { PERMISSIONS, type DatedClosureKind, type MealClosureView, type MealTypeResponse, type WeeklyOffView } from "@aaharvatika/shared";
 import { useState, type ReactNode } from "react";
 import { Alert } from "../../components/ui/Alert";
@@ -184,7 +185,7 @@ function Closures({ messId }: { messId: string }) {
 }
 
 function ClosureList({ items, empty, onLift, today }: { items: MealClosureView[]; empty: string; onLift: (c: MealClosureView) => void; today: string }) {
-  if (items.length === 0) return <EmptyState title={empty} />;
+  if (items.length === 0) return <EmptyState title={empty} image={IMAGES.emptyStates.emptyPlate} />;
   return (
     <ul aria-label="Closures" className="divide-y divide-line rounded-xl border border-line bg-white">
       {items.map((c) => (

@@ -1,3 +1,4 @@
+import { IMAGES } from "../../lib/images";
 import { ATTENDANCE_STATUSES, PERMISSIONS, type AttendanceRecordView, type AttendanceStatus } from "@aaharvatika/shared";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
@@ -54,7 +55,7 @@ function Attendance({ messId }: { messId: string }) {
       ) : day.isError ? (
         <Alert tone="error">{describeError(day.error).message}</Alert>
       ) : day.data.staff.length === 0 ? (
-        <EmptyState title="No kitchen staff yet" />
+        <EmptyState title="No kitchen staff yet" image={IMAGES.emptyStates.emptyPlate} />
       ) : (
         <ul aria-label="Staff" className={`${cardClass} divide-y divide-line`}>
           {day.data.staff.map((s) => (

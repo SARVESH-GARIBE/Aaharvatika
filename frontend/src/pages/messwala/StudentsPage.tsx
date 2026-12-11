@@ -109,7 +109,7 @@ export function StudentsPage() {
               ) : (
                 <EmptyState
                   title="No students yet"
-                  image={IMAGES.emptyStates.noStudents}
+                  image={IMAGES.emptyStates.studentsMess}
                   action={
                     canManage ? (
                       <Button variant="primary" onClick={() => setAdding(true)}>

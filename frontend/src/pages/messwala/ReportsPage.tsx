@@ -1,3 +1,4 @@
+import { IMAGES } from "../../lib/images";
 import { PERMISSIONS, type MonthlyReportResponse } from "@aaharvatika/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -84,7 +85,7 @@ export function totalBillPaise(t: { feesPaise: number; addonChargesPaise: number
 
 function Report({ r }: { r: MonthlyReportResponse }) {
   const b = r.billing;
-  if (!b) return <EmptyState title={`No billing for ${formatMonth(r.month)}`} />;
+  if (!b) return <EmptyState title={`No billing for ${formatMonth(r.month)}`} image={IMAGES.emptyStates.emptyPlate} />;
   const tone = b.basis === "FROZEN" ? "plain" : "pending";
   return (
     <div className="space-y-3">

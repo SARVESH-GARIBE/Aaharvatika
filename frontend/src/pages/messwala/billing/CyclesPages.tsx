@@ -1,3 +1,4 @@
+import { IMAGES } from "../../../lib/images";
 import { dismissUncoveredRequestSchema, type OpenCyclePreviewResponse, type UncoveredCollectionView } from "@aaharvatika/shared";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -56,7 +57,7 @@ function Cycles({ messId, mayManage }: { messId: string; mayManage: boolean }) {
       ) : cycles.isError ? (
         <Failed title="Could not load billing cycles" error={cycles.error} retry={() => void cycles.refetch()} />
       ) : cycles.data.cycles.length === 0 ? (
-        <EmptyState title="No billing month opened yet">
+        <EmptyState title="No billing month opened yet" image={IMAGES.emptyStates.emptyPlate}>
           {cycles.data.nextMonthToOpen ? (
             <>Open {formatMonth(cycles.data.nextMonthToOpen)} to start billing.</>
           ) : (

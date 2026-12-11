@@ -1,3 +1,4 @@
+import { IMAGES } from "../../lib/images";
 import {
   MAHARASHTRA_CITIES,
   MAX_IMPORT_ROWS,
@@ -378,7 +379,7 @@ function Staff({ messId }: { messId: string }) {
           <Button onClick={() => void members.refetch()}>Try again</Button>
         </>
       ) : staff.length === 0 ? (
-        <EmptyState title="No staff yet" />
+        <EmptyState title="No staff yet" image={IMAGES.emptyStates.emptyPlate} />
       ) : (
         <ul aria-label="Staff" className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
           {staff.map((s) => (
