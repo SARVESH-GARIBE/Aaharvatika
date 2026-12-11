@@ -8,7 +8,7 @@ import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { PageHeader } from "../../../components/ui/PageHeader";
 import { ListSkeleton } from "../../../components/ui/Skeleton";
-import { linkClass } from "../../../components/ui/styles";
+import { backLinkClass, linkClass } from "../../../components/ui/styles";
 import { useToast } from "../../../components/ui/Toast";
 import { ApiError } from "../../../lib/api-client";
 import * as billingApi from "../../../features/billing/billing.api";
@@ -18,6 +18,7 @@ import { formatPaise } from "../../../features/billing/money";
 import { billingPaths } from "../../../features/billing/paths";
 import { Amount, BillingGate, ENTRY_LABEL, ErrorNote, Failed, FormDialog, Section, StatCard, TextArea, formatDay, formatMonth } from "../../../features/billing/ui";
 import { cycleBadge } from "./BillingOverviewPage";
+import { ArrowLeftIcon } from "../../../components/ui/icons";
 
 const BLOCKERS: Record<string, string> = {
   CYCLE_ALREADY_CLOSED: "This month is already closed.",
@@ -42,7 +43,6 @@ function Cycles({ messId, mayManage }: { messId: string; mayManage: boolean }) {
       <PageHeader
         eyebrow="Billing"
         title="Billing cycles"
-        description="Each cycle is a calendar month. Opening posts every subscriber's plan fee (prorated); closing settles every meal, freezes the statements and locks the month."
         actions={
           mayManage && cycles.data?.nextMonthToOpen ? (
             <Button variant="primary" onClick={() => setOpening(cycles.data.nextMonthToOpen)}>
@@ -58,7 +58,7 @@ function Cycles({ messId, mayManage }: { messId: string; mayManage: boolean }) {
       ) : cycles.data.cycles.length === 0 ? (
         <EmptyState title="No billing month opened yet">
           {cycles.data.nextMonthToOpen ? (
-            <>Open {formatMonth(cycles.data.nextMonthToOpen)} to start billing. You will see every fee before anything is posted.</>
+            <>Open {formatMonth(cycles.data.nextMonthToOpen)} to start billing.</>
           ) : (
             <>
               Billing needs a policy in effect.{" "}
@@ -70,7 +70,7 @@ function Cycles({ messId, mayManage }: { messId: string; mayManage: boolean }) {
           )}
         </EmptyState>
       ) : (
-        <ul aria-label="Billing cycles" className="divide-y divide-line rounded-lg border border-line bg-white shadow-card">
+        <ul aria-label="Billing cycles" className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
           {[...cycles.data.cycles].reverse().map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
               <Link to={billingPaths.cycle(messId, c.id)} className={`${linkClass} font-semibold`}>
@@ -201,8 +201,8 @@ function CycleDetail({ messId, cycleId, mayManage }: { messId: string; cycleId: 
 
   const back = (
     <nav aria-label="Billing" className="text-sm">
-      <Link to={billingPaths.cycles(messId)} className={linkClass}>
-        ← Billing cycles
+      <Link to={billingPaths.cycles(messId)} className={backLinkClass} aria-label="Back to Billing cycles" title="Back to Billing cycles">
+        <ArrowLeftIcon className="size-4" />
       </Link>
     </nav>
   );
@@ -557,11 +557,11 @@ function Statement({ messId, statementId }: { messId: string; statementId: strin
   return (
     <div className="space-y-5">
       <nav aria-label="Billing" className="text-sm">
-        <Link to={billingPaths.cycle(messId, s.cycleId)} className={linkClass}>
-          ← {formatMonth(s.month)}
+        <Link to={billingPaths.cycle(messId, s.cycleId)} className={backLinkClass} aria-label={`Back to ${formatMonth(s.month)}`} title={`Back to ${formatMonth(s.month)}`}>
+          <ArrowLeftIcon className="size-4" />
         </Link>
       </nav>
-      <PageHeader eyebrow={`Statement · ${formatMonth(s.month)}`} title={s.studentName} description="Frozen when the month closed. It lists every entry posted in the month, including corrections for earlier months (with their meal dates)." />
+      <PageHeader eyebrow={`Statement · ${formatMonth(s.month)}`} title={s.studentName} />
       <section aria-label="Statement totals" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Opening balance">{formatPaise(s.openingBalancePaise)}</StatCard>
         <StatCard label="Fees">{formatPaise(s.feesPaise)}</StatCard>

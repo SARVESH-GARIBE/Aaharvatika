@@ -28,7 +28,9 @@ import { useAllMealTypes, usePublishingActions } from "../../features/publishing
 import { useTemplates } from "../../features/templates/templates.queries";
 import { useMess } from "../../routes/mess-context";
 import { GuardedNavLink, useUnsavedChanges } from "../../routes/unsaved-changes";
-import { inputClass, linkClass, textareaClass } from "../../components/ui/styles";
+import { backLinkClass, inputClass, linkClass, textareaClass } from "../../components/ui/styles";
+import { DateInput } from "../../components/ui/DateInput";
+import { ArrowLeftIcon } from "../../components/ui/icons";
 
 const field = inputClass;
 const link = linkClass;
@@ -176,15 +178,15 @@ function PublishForm({ messId, active, initial, templates, defaultTemplateId }: 
   return (
     <div className="space-y-5">
       <nav aria-label="Publishing" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
-        <GuardedNavLink to={menusPath(messId)} className={link}>
-          ← Menu calendar
+        <GuardedNavLink to={menusPath(messId)} className={backLinkClass} aria-label="Back to Menu calendar" title="Back to Menu calendar">
+          <ArrowLeftIcon className="size-4" />
         </GuardedNavLink>
         <GuardedNavLink to={publicationsPath(messId)} className={`${link} ml-auto`}>
           Publication history
         </GuardedNavLink>
       </nav>
 
-      <PageHeader title="Publish menus" description="Choose the dates and the template, then preview. Nothing is published until you confirm. A meal's menu is final 30 minutes before its service starts; final meals are never changed." />
+      <PageHeader title="Publish menus" description="Nothing is published until you confirm. Menus are final 30 minutes before service." />
 
       {!active ? (
         <Alert tone="info" title="This mess is not active yet">
@@ -195,7 +197,7 @@ function PublishForm({ messId, active, initial, templates, defaultTemplateId }: 
       <form
         aria-label="What to publish"
         noValidate
-        className="grid gap-4 rounded-lg border border-line bg-white shadow-card p-5 sm:grid-cols-2"
+        className="grid gap-4 rounded-xl border border-line bg-white shadow-card p-4 sm:p-5 sm:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault();
           onPreview();
@@ -205,14 +207,14 @@ function PublishForm({ messId, active, initial, templates, defaultTemplateId }: 
           <label htmlFor="publish-from" className="mb-1.5 block text-sm font-medium text-charcoal">
             From
           </label>
-          <input id="publish-from" type="date" value={from} onChange={(e) => edit(() => setFrom(e.target.value))} className={field} aria-invalid={errors.from ? true : undefined} aria-describedby={errors.from ? "publish-from-error" : undefined} />
+          <DateInput id="publish-from" type="date" value={from} onChange={(e) => edit(() => setFrom(e.target.value))} className={field} aria-invalid={errors.from ? true : undefined} aria-describedby={errors.from ? "publish-from-error" : undefined} />
           {errors.from ? <p id="publish-from-error" className="mt-1 text-sm text-red-700">{errors.from}</p> : null}
         </div>
         <div>
           <label htmlFor="publish-to" className="mb-1.5 block text-sm font-medium text-charcoal">
             To
           </label>
-          <input id="publish-to" type="date" value={to} onChange={(e) => edit(() => setTo(e.target.value))} className={field} aria-invalid={errors.to ? true : undefined} aria-describedby={errors.to ? "publish-to-error" : undefined} />
+          <DateInput id="publish-to" type="date" value={to} onChange={(e) => edit(() => setTo(e.target.value))} className={field} aria-invalid={errors.to ? true : undefined} aria-describedby={errors.to ? "publish-to-error" : undefined} />
           {errors.to ? <p id="publish-to-error" className="mt-1 text-sm text-red-700">{errors.to}</p> : null}
         </div>
         <div>
@@ -271,8 +273,8 @@ function PublishForm({ messId, active, initial, templates, defaultTemplateId }: 
         <>
           <PreviewView preview={previewed.response} />
           {active ? (
-            <section aria-labelledby="publish-heading" className="space-y-3 rounded-lg border border-line bg-white shadow-card p-5">
-              <h2 id="publish-heading" className="text-lg font-semibold">
+            <section aria-labelledby="publish-heading" className="space-y-3 rounded-xl border border-line bg-white shadow-card p-4 sm:p-5">
+              <h2 id="publish-heading" className="text-base font-semibold">
                 Publish
               </h2>
               <div>
@@ -280,7 +282,6 @@ function PublishForm({ messId, active, initial, templates, defaultTemplateId }: 
                   Change note (optional)
                 </label>
                 <textarea id="publish-note" rows={2} maxLength={CHANGE_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} className={textareaClass} />
-                <p className="mt-1.5 text-xs text-slate-600">Shown in the publication history, e.g. "Winter menu".</p>
               </div>
               {label ? (
                 <Button variant="primary" onClick={() => setConfirming(true)}>
@@ -321,8 +322,8 @@ function PublishForm({ messId, active, initial, templates, defaultTemplateId }: 
 
 function PublishResult({ messId, result, names }: { messId: string; result: PublishResponse; names: Map<string, string> }) {
   return (
-    <section aria-labelledby="result-heading" className="animate-fade-in space-y-3 rounded-lg border border-success-200 bg-success-50 p-5 text-sm text-success-900">
-      <h2 id="result-heading" className="text-lg font-semibold text-success-900">
+    <section aria-labelledby="result-heading" className="animate-fade-in space-y-3 rounded-xl border border-success-200 bg-success-50 p-5 text-sm text-success-900">
+      <h2 id="result-heading" className="text-base font-semibold text-success-900">
         {result.created.length > 0 ? `Published ${result.created.length} ${result.created.length === 1 ? "meal" : "meals"}` : "Nothing was published"}
       </h2>
       {result.created.length === 0 ? <p>Every meal was already published as shown, or could not be published. Nothing was written.</p> : null}

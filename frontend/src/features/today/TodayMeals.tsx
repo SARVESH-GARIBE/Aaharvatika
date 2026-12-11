@@ -54,7 +54,7 @@ function CookingButtons({ meal, date }: { meal: TodayMealView; date: string }) {
               { onError: (e) => toast.show("error", describeError(e).message) },
             )
           }
-          className={`min-h-9 rounded-md px-3 text-sm font-medium ring-1 ring-inset transition-colors disabled:cursor-not-allowed ${
+          className={`min-h-9 rounded-full px-3.5 text-sm font-medium ring-1 ring-inset transition-colors duration-150 disabled:cursor-not-allowed ${
             meal.cooking.status === s ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-charcoal ring-line hover:bg-canvas disabled:opacity-50"
           }`}
         >
@@ -82,7 +82,7 @@ export function TodayMealCard({ meal, timeZone, date, kitchen = false }: { meal:
   return (
     <li aria-label={meal.name} className={`${cardClass} flex flex-col gap-3 p-4 ${meal.closed ? "opacity-90" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-lg font-semibold">{meal.name}</h3>
+        <h3 className="text-base font-semibold">{meal.name}</h3>
         {meal.service ? <span className="text-sm text-slate-600">{`${formatTimeIn(meal.service.startsAt, timeZone)}–${formatTimeIn(meal.service.endsAt, timeZone)}`}</span> : null}
         <span className="ml-auto flex flex-wrap gap-1.5">
           {meal.closed ? (
@@ -158,29 +158,50 @@ export function TodayMealsGrid({ data, kitchen = false }: { data: TodayResponse;
 }
 
 const SEVERITY: Record<AttentionItem["severity"], string> = {
-  danger: "border-red-200 bg-red-50 text-red-900",
-  warning: "border-warning-200 bg-warning-50 text-warning-900",
-  info: "border-line bg-white text-charcoal",
+  danger: "bg-red-500",
+  warning: "bg-warning-500",
+  info: "bg-slate-400",
 };
 
-/** Messwala only: live conditions from the database, each linking to the screen where it is resolved. */
+/** Messwala only: live conditions from the database, one compact row each, linking to where it is resolved. */
 export function AttentionList({ items, base }: { items: AttentionItem[]; base: string }) {
-  if (items.length === 0) return <p className="text-sm text-slate-600">Nothing needs attention right now.</p>;
+  if (items.length === 0) return null;
   return (
-    <ul aria-label="Needs attention" className="space-y-2">
+    <ul aria-label="Needs attention" className="divide-y divide-line">
       {items.map((a, n) => (
-        <li key={`${a.code}-${n}`} className={`rounded-md border px-3 py-2 text-sm ${SEVERITY[a.severity]}`}>
-          <p className="font-semibold">{a.title}</p>
-          <p>
-            {a.detail}{" "}
-            {a.path ? (
-              <Link className={linkClass} to={`${base}/${a.path}`}>
-                Open
-              </Link>
-            ) : null}
-          </p>
+        <li key={`${a.code}-${n}`} className="flex items-center gap-2 py-1.5 text-sm">
+          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${SEVERITY[a.severity]}`} />
+          <span className="font-semibold">{a.title}</span>
+          <span className="min-w-0 flex-1 truncate text-slate-600" title={a.detail}>
+            {a.detail}
+          </span>
+          {a.path ? (
+            <Link className={linkClass} to={`${base}/${a.path}`}>
+              Open
+            </Link>
+          ) : null}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The messwala's compact meal card: name, collected count and menu status only. */
+export function TodayMealSummary({ meal }: { meal: TodayMealView }) {
+  const c = meal.counts;
+  const status = meal.closed ? { text: "Closed", tone: "danger" as const } : meal.menu ? { text: "Published", tone: "success" as const } : { text: "Not published", tone: "neutral" as const };
+  return (
+    <li aria-label={meal.name} className={`${cardClass} flex items-center gap-3 px-4 py-3`}>
+      <div className="min-w-0">
+        <h3 className="truncate text-sm font-semibold">{meal.name}</h3>
+        <p className="text-xs text-slate-600">
+          <span className="text-lg font-semibold tabular-nums text-charcoal">{c.collected}</span>
+          {c.expectedTotal > 0 ? ` / ${c.expectedTotal}` : ""} collected
+        </p>
+      </div>
+      <Badge tone={status.tone} className="ml-auto">
+        {status.text}
+      </Badge>
+    </li>
   );
 }

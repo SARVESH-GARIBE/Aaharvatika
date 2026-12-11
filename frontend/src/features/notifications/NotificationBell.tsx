@@ -79,7 +79,7 @@ export const NotificationBell = memo(function NotificationBell({ messId, centreH
         ) : null}
       </button>
       {open ? (
-        <div role="dialog" aria-label="Notifications" className="absolute right-0 top-12 z-30 w-[min(22rem,calc(100vw-2rem))] animate-dialog-in overflow-hidden rounded-xl border border-line bg-white shadow-raised">
+        <div role="dialog" aria-label="Notifications" className="absolute right-0 top-12 z-30 flex max-h-[calc(100dvh-5rem)] w-[min(22rem,calc(100vw-1.5rem))] origin-top-right animate-dialog-in flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-raised">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <p className="text-sm font-semibold text-charcoal">Notifications</p>
             <button
@@ -91,7 +91,7 @@ export const NotificationBell = memo(function NotificationBell({ messId, centreH
               Mark all as read
             </button>
           </div>
-          <div className="max-h-[min(26rem,70vh)] divide-y divide-line overflow-y-auto">
+          <div className="max-h-[min(26rem,70vh)] min-h-0 flex-1 divide-y divide-line overflow-y-auto">
             {list.isPending ? (
               <p className="px-4 py-6 text-sm text-slate-600">Loading…</p>
             ) : list.isError ? (
@@ -107,7 +107,7 @@ export const NotificationBell = memo(function NotificationBell({ messId, centreH
               items.map((n) => <NotificationItem key={n.id} n={n} onOpen={openOne} />)
             )}
           </div>
-          <Link to={centreHref} onClick={close} className="block border-t border-line px-4 py-2.5 text-center text-sm font-medium text-brand-700 hover:bg-charcoal/[0.03]">
+          <Link to={centreHref} onClick={close} className="block shrink-0 border-t border-line px-4 py-2.5 text-center text-sm font-medium text-brand-700 transition-colors hover:bg-canvas">
             View all
           </Link>
         </div>

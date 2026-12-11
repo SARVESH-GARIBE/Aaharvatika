@@ -11,7 +11,7 @@ import { NotificationItem } from "./NotificationItem";
 import { itemsOf, unreadOf, useMarkNotificationsRead, useNotifications } from "./notifications.queries";
 
 /** The full history for one person in one mess: filter to unread, mark all read, load older. */
-export function NotificationCentre({ messId, description }: { messId: string; description: string }) {
+export function NotificationCentre({ messId, description }: { messId: string; description?: string }) {
   const list = useNotifications(messId);
   const mark = useMarkNotificationsRead(messId);
   const open = useOpenNotification(messId);
@@ -53,9 +53,7 @@ export function NotificationCentre({ messId, description }: { messId: string; de
       ) : list.isError ? (
         <Alert tone="error">{describeError(list.error).message}</Alert>
       ) : items.length === 0 ? (
-        <EmptyState icon={<BellIcon />} title={unreadOnly ? "Nothing unread" : "No notifications yet"}>
-          {unreadOnly ? "You're all caught up." : "Payments, menus, closures and alerts will appear here as they happen."}
-        </EmptyState>
+        <EmptyState icon={<BellIcon />} title={unreadOnly ? "Nothing unread" : "No notifications yet"} />
       ) : (
         <div className="overflow-hidden rounded-xl border border-line bg-white">
           <div className="divide-y divide-line">

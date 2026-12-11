@@ -53,8 +53,7 @@ describe("a student's WhatsApp", () => {
     const { user } = renderApp(`/m/${MESS_A}/students/${S1}`);
     const panel = await screen.findByRole("region", { name: /WhatsApp/ });
     expect(await within(panel).findByText("Not set up")).toBeTruthy();
-    expect(panel.textContent).toContain("Meals are not affected.");
-    expect(panel.textContent).toContain("WhatsApp is not connected yet");
+    expect(panel.textContent).toContain("WhatsApp is not connected yet: messages are queued.");
     api.on("GET", WA, ok(status({ state: "INVITED", invite: { createdAt: "2026-12-10T06:00:00.000Z", expiresAt: "2026-12-12T06:00:00.000Z" } })));
     await user.click(within(panel).getByRole("button", { name: "Create opt-in code" }));
     expect((await within(panel).findByLabelText("Opt-in code")).textContent).toBe("ABCD-EFGH");

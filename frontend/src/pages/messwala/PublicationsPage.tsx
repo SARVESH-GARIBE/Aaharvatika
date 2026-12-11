@@ -2,7 +2,7 @@ import { PERMISSIONS, type PublicationSummaryResponse } from "@aaharvatika/share
 import type { ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { linkClass } from "../../components/ui/styles";
+import { backLinkClass, linkClass } from "../../components/ui/styles";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -16,6 +16,7 @@ import { formatInstant } from "../../features/publishing/publish-state";
 import { useAllMealTypes, usePublication, usePublications } from "../../features/publishing/publishing.queries";
 import { Pagination } from "../../features/students/Pagination";
 import { useMess } from "../../routes/mess-context";
+import { ArrowLeftIcon } from "../../components/ui/icons";
 
 export const PAGE_SIZE = 20;
 const link = linkClass;
@@ -76,8 +77,8 @@ function Publications({ messId }: { messId: string }) {
   return (
     <div className="space-y-5">
       <nav aria-label="Publishing" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
-        <Link to={menusPath(messId)} className={link}>
-          ← Menu calendar
+        <Link to={menusPath(messId)} className={backLinkClass} aria-label="Back to Menu calendar" title="Back to Menu calendar">
+          <ArrowLeftIcon className="size-4" />
         </Link>
         <span className="ml-auto flex gap-4">
           <Link to={publishPath(messId)} className={link}>
@@ -88,7 +89,7 @@ function Publications({ messId }: { messId: string }) {
           </Link>
         </span>
       </nav>
-      <PageHeader title="Publication history" description="Every publish and withdrawal, newest first. Published menus are never changed; each change is a new version." />
+      <PageHeader title="Publication history" />
 
       {list.isPending || clock.isPending ? (
         <ListSkeleton label="Loading publication history…" rows={4} />
@@ -107,7 +108,7 @@ function Publications({ messId }: { messId: string }) {
         </Alert>
       ) : (
         <>
-          <ul className="divide-y divide-line rounded-lg border border-line bg-white shadow-card">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
             {list.data.items.map((p) => (
               <li key={p.id} className="space-y-1 px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
@@ -174,7 +175,7 @@ function PublicationDetail({ messId, id }: { messId: string; id: string }) {
       <>
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold sm:text-[1.65rem]">
+            <h1 className="text-xl font-semibold sm:text-2xl">
               {p.kind === "PUBLISH" ? "Publication" : "Withdrawal"}: {formatMenuDate(p.from, "short")} – {formatMenuDate(p.to, "short")}
             </h1>
             {kindBadge(p.kind)}
@@ -191,13 +192,13 @@ function PublicationDetail({ messId, id }: { messId: string; id: string }) {
           {p.changeNote ? <p className="text-sm text-slate-700">Change note: {p.changeNote}</p> : null}
         </div>
         <section aria-labelledby="versions-heading" className="space-y-2">
-          <h2 id="versions-heading" className="text-lg font-semibold">
+          <h2 id="versions-heading" className="text-base font-semibold">
             {p.kind === "PUBLISH" ? "Versions published" : "Versions written"}
           </h2>
           {p.meals.length === 0 ? (
             <p className="text-sm text-slate-600">No versions.</p>
           ) : (
-            <ul className="divide-y divide-line rounded-lg border border-line bg-white shadow-card text-sm">
+            <ul className="divide-y divide-line rounded-xl border border-line bg-white shadow-card text-sm">
               {p.meals.map((m) => (
                 <li key={`${m.date}|${m.mealTypeId}`} className="flex flex-wrap items-center gap-2 px-4 py-2">
                   <Link to={mealHistoryPath(messId, m.date, m.mealTypeId, m.version)} className={link}>
@@ -209,7 +210,6 @@ function PublicationDetail({ messId, id }: { messId: string; id: string }) {
             </ul>
           )}
         </section>
-        <p className="text-xs text-slate-600">A publication is a permanent record. Its menus cannot be edited; a later change is published as a new version.</p>
       </>
     );
   };
@@ -217,8 +217,8 @@ function PublicationDetail({ messId, id }: { messId: string; id: string }) {
   return (
     <div className="space-y-5">
       <nav aria-label="Publishing" className="text-sm">
-        <Link to={publicationsPath(messId)} className={link}>
-          ← Publication history
+        <Link to={publicationsPath(messId)} className={backLinkClass} aria-label="Back to Publication history" title="Back to Publication history">
+          <ArrowLeftIcon className="size-4" />
         </Link>
       </nav>
       {body()}

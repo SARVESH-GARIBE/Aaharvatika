@@ -1,7 +1,7 @@
 import { MENU_LIMITS } from "@aaharvatika/shared";
 import { useState, type FormEvent } from "react";
 import { Alert } from "../../components/ui/Alert";
-import { Button } from "../../components/ui/Button";
+import { Button, CancelButton } from "../../components/ui/Button";
 import { ArrowDownIcon, ArrowUpIcon, TrashIcon } from "../../components/ui/icons";
 import { Modal } from "../../components/ui/Modal";
 import { emptyItem, validateCell, weekdayName, type CellErrors, type DraftCell, type DraftItem } from "./grid-state";
@@ -60,7 +60,7 @@ export function CellEditorDialog({ weekday, mealTypeId, mealTypeName, cell, onAp
           {items.map((item, index) => {
             const id = `item-${index}`;
             return (
-              <li key={index} className="rounded-lg border border-line bg-canvas/40 p-4">
+              <li key={index} className="rounded-xl border border-line bg-canvas/40 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor={`${id}-name`} className="text-sm font-medium text-slate-800">
                     Item {index + 1}
@@ -176,7 +176,7 @@ export function CellEditorDialog({ weekday, mealTypeId, mealTypeName, cell, onAp
             </Button>
           ) : null}
           <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row">
-            <Button onClick={onClose}>Cancel</Button>
+            <CancelButton onClick={onClose} />
             <Button type="submit" variant="primary">
               Done
             </Button>

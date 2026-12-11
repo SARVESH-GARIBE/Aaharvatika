@@ -8,6 +8,7 @@ export type AuditAction =
   | "auth.login_failed"
   | "auth.logged_out"
   | "mess.created"
+  | "mess.city_changed"
   | "mess.status_changed"
   | "mess.time_zone_changed"
   | "member.added"

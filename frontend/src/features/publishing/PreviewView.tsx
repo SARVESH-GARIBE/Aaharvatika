@@ -25,7 +25,7 @@ export function PreviewView({ preview }: { preview: PreviewResponse }) {
   return (
     <section aria-labelledby="preview-heading" className="space-y-4">
       <div>
-        <h2 id="preview-heading" className="text-lg font-semibold">
+        <h2 id="preview-heading" className="text-base font-semibold">
           Preview
         </h2>
         <p className="text-sm text-slate-600">
@@ -52,7 +52,7 @@ export function PreviewView({ preview }: { preview: PreviewResponse }) {
 function PreviewDay({ day, preview }: { day: PreviewDayView; preview: PreviewResponse }) {
   const headingId = `preview-day-${day.date}`;
   return (
-    <section aria-labelledby={headingId} className="rounded-lg border border-line bg-white shadow-card">
+    <section aria-labelledby={headingId} className="rounded-xl border border-line bg-white shadow-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
         <h3 id={headingId} className="font-semibold">
           {formatMenuDate(day.date)}

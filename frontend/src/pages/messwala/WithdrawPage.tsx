@@ -17,7 +17,9 @@ import { CHANGE_NOTE_MAX, checkWithdrawRange, initialRange, nameOf, SKIP_TEXT, t
 import { useAllMealTypes, usePublishedMenus, usePublishingActions } from "../../features/publishing/publishing.queries";
 import { useMess } from "../../routes/mess-context";
 import { GuardedNavLink, useUnsavedChanges } from "../../routes/unsaved-changes";
-import { inputClass, linkClass, textareaClass } from "../../components/ui/styles";
+import { backLinkClass, inputClass, linkClass, textareaClass } from "../../components/ui/styles";
+import { DateInput } from "../../components/ui/DateInput";
+import { ArrowLeftIcon } from "../../components/ui/icons";
 
 const field = inputClass;
 const link = linkClass;
@@ -125,20 +127,20 @@ function WithdrawForm({ messId, initial, names, timeZone }: FormProps) {
   return (
     <div className="space-y-5">
       <nav aria-label="Publishing" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
-        <GuardedNavLink to={menusPath(messId)} className={link}>
-          ← Menu calendar
+        <GuardedNavLink to={menusPath(messId)} className={backLinkClass} aria-label="Back to Menu calendar" title="Back to Menu calendar">
+          <ArrowLeftIcon className="size-4" />
         </GuardedNavLink>
         <GuardedNavLink to={publicationsPath(messId)} className={`${link} ml-auto`}>
           Publication history
         </GuardedNavLink>
       </nav>
 
-      <PageHeader title="Withdraw published menus" description={<>Withdrawing takes published menus back for a range of dates. Each meal gets a new "withdrawn" version; earlier versions stay in the history. Meals that are already final (30 minutes before service) are never changed.</>} />
+      <PageHeader title="Withdraw published menus" description="Meals already final (30 minutes before service) are never changed." />
 
       <form
         aria-label="What to withdraw"
         noValidate
-        className="grid gap-4 rounded-lg border border-line bg-white shadow-card p-5 sm:grid-cols-2"
+        className="grid gap-4 rounded-xl border border-line bg-white shadow-card p-4 sm:p-5 sm:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault();
           onAsk();
@@ -148,14 +150,14 @@ function WithdrawForm({ messId, initial, names, timeZone }: FormProps) {
           <label htmlFor="withdraw-from" className="mb-1.5 block text-sm font-medium text-charcoal">
             From
           </label>
-          <input id="withdraw-from" type="date" value={from} onChange={(e) => edit(() => setFrom(e.target.value))} className={field} aria-invalid={errors.from ? true : undefined} />
+          <DateInput id="withdraw-from" type="date" value={from} onChange={(e) => edit(() => setFrom(e.target.value))} className={field} aria-invalid={errors.from ? true : undefined} />
           {errors.from ? <p className="mt-1 text-sm text-red-700">{errors.from}</p> : null}
         </div>
         <div>
           <label htmlFor="withdraw-to" className="mb-1.5 block text-sm font-medium text-charcoal">
             To
           </label>
-          <input id="withdraw-to" type="date" value={to} onChange={(e) => edit(() => setTo(e.target.value))} className={field} aria-invalid={errors.to ? true : undefined} />
+          <DateInput id="withdraw-to" type="date" value={to} onChange={(e) => edit(() => setTo(e.target.value))} className={field} aria-invalid={errors.to ? true : undefined} />
           {errors.to ? <p className="mt-1 text-sm text-red-700">{errors.to}</p> : null}
         </div>
         <div className="sm:col-span-2">
@@ -163,7 +165,6 @@ function WithdrawForm({ messId, initial, names, timeZone }: FormProps) {
             Change note (optional)
           </label>
           <textarea id="withdraw-note" rows={2} maxLength={CHANGE_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} className={textareaClass} />
-          <p className="mt-1.5 text-xs text-slate-600">Why the menus are withdrawn, e.g. "Mess closed for repairs". Shown in the history.</p>
         </div>
         <div className="sm:col-span-2">
           <Button type="submit" variant="danger">
@@ -175,11 +176,11 @@ function WithdrawForm({ messId, initial, names, timeZone }: FormProps) {
       {result ? <WithdrawResult messId={messId} result={result} names={names} /> : null}
 
       <section aria-labelledby="published-heading" className="space-y-2">
-        <h2 id="published-heading" className="text-lg font-semibold">
+        <h2 id="published-heading" className="text-base font-semibold">
           Published now in this range
         </h2>
         <p className="text-sm text-slate-600">
-          For information only. This list can show at most {MENU_LIMITS.readRangeDays} days; withdrawing always applies to every date in the range you choose, and the server decides each meal.
+          Shows up to {MENU_LIMITS.readRangeDays} days; withdrawing covers the whole range.
         </p>
         {!readable ? (
           <p className="text-sm text-slate-600">
@@ -197,7 +198,7 @@ function WithdrawForm({ messId, initial, names, timeZone }: FormProps) {
         ) : publishedMeals.length === 0 ? (
           <p className="text-sm text-slate-600">Nothing is published in this range.</p>
         ) : (
-          <ul className="divide-y divide-line rounded-lg border border-line bg-white shadow-card text-sm">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-white shadow-card text-sm">
             {publishedMeals.map((m) => (
               <li key={`${m.date}|${m.mealTypeId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
                 <span className="font-medium">
@@ -251,8 +252,8 @@ function WithdrawResult({ messId, result, names }: { messId: string; result: Wit
   const notPublished = result.skipped.filter((s) => s.reason === "NOT_PUBLISHED").length;
   const locked = result.skipped.filter((s) => s.reason === "LOCKED");
   return (
-    <section aria-labelledby="withdraw-result-heading" className="animate-fade-in space-y-3 rounded-lg border border-success-200 bg-success-50 p-5 text-sm text-success-900">
-      <h2 id="withdraw-result-heading" className="text-lg font-semibold text-success-900">
+    <section aria-labelledby="withdraw-result-heading" className="animate-fade-in space-y-3 rounded-xl border border-success-200 bg-success-50 p-5 text-sm text-success-900">
+      <h2 id="withdraw-result-heading" className="text-base font-semibold text-success-900">
         {result.withdrawn.length > 0 ? `Withdrew ${result.withdrawn.length} ${result.withdrawn.length === 1 ? "meal" : "meals"}` : "Nothing was withdrawn"}
       </h2>
       {result.withdrawn.length > 0 ? (

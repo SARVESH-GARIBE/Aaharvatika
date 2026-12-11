@@ -115,7 +115,7 @@ export function OverrideEditorDialog({ title, start, pending, error, locked, onS
         ) : null}
         <ol className="space-y-3" aria-label="Items">
           {draft.items.map((_, index) => (
-            <li key={index} className="space-y-2 rounded-lg border border-line bg-canvas/40 p-4">
+            <li key={index} className="space-y-2 rounded-xl border border-line bg-canvas/40 p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium text-slate-800" aria-hidden="true">
                   Item {index + 1}
@@ -215,7 +215,6 @@ export function OverrideEditorDialog({ title, start, pending, error, locked, onS
             ) : null}
           </div>
         )}
-        <p className="text-xs text-slate-600">This changes only this date. The template and anything already published stay as they are.</p>
       </form>
     </Modal>
   );

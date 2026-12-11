@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { ImageSurface } from "../../components/ui/ImageSurface";
-import { glassDark, glassWhite, linkClass } from "../../components/ui/styles";
+import { backLinkClass, glassDark, glassWhite, linkClass } from "../../components/ui/styles";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
@@ -22,6 +22,7 @@ import { useMess } from "../../routes/mess-context";
 import { NotFound } from "../../routes/NotFound";
 import { useUnsavedChanges } from "../../routes/unsaved-changes";
 import { templatesPath } from "./TemplatesPage";
+import { ArrowLeftIcon } from "../../components/ui/icons";
 
 /** setTimeout's ceiling (~24.8 days); a lock further away is picked up by a later read. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -145,8 +146,8 @@ function Day({ messId, date }: { messId: string; date: string }) {
   return (
     <div className="space-y-5">
       <nav aria-label="Dates" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <Link to={menusPath(messId, date)} onClick={guard(menusPath(messId, date))} className="font-medium text-brand-700 underline-offset-4 transition-colors hover:text-brand-800 hover:underline">
-          ← Menu calendar
+        <Link to={menusPath(messId, date)} onClick={guard(menusPath(messId, date))} className={backLinkClass} aria-label="Back to Menu calendar" title="Back to Menu calendar">
+          <ArrowLeftIcon className="size-4" />
         </Link>
         <span className="ml-auto flex gap-3">
           <Link to={menuDayPath(messId, shiftDate(date, -1))} onClick={guard(menuDayPath(messId, shiftDate(date, -1)))} className="font-medium text-brand-700 underline-offset-4 transition-colors hover:text-brand-800 hover:underline">
@@ -160,7 +161,7 @@ function Day({ messId, date }: { messId: string; date: string }) {
 
       <header className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold sm:text-[1.65rem]">{formatMenuDate(date)}</h1>
+          <h1 className="text-xl font-semibold sm:text-2xl">{formatMenuDate(date)}</h1>
           {date === view.businessDate ? <span className={`${badge} bg-charcoal text-white`}>Today</span> : null}
         </div>
         <TemplateLine view={view} messId={messId} />
@@ -200,11 +201,11 @@ function Day({ messId, date }: { messId: string; date: string }) {
       )}
 
       {view.archivedOverrides.length > 0 ? (
-        <section aria-labelledby="archived-overrides-heading" className="rounded-lg border border-line bg-canvas p-4">
+        <section aria-labelledby="archived-overrides-heading" className="rounded-xl border border-line bg-canvas p-4">
           <h2 id="archived-overrides-heading" className="text-base font-semibold">
             Changes kept for archived meal types
           </h2>
-          <p className="mt-1 text-sm text-slate-600">These are kept but not used and cannot be changed. Restore the meal type to use them again.</p>
+          <p className="mt-1 text-sm text-slate-600">Read-only. Restore the meal type to use them.</p>
           <ul className="mt-2 space-y-1 text-sm">
             {view.archivedOverrides.map((o) => (
               <li key={o.mealTypeId}>
@@ -215,7 +216,6 @@ function Day({ messId, date }: { messId: string; date: string }) {
         </section>
       ) : null}
 
-      <p className="text-xs text-slate-600">Changes on this page apply to this date only. They never change a template or a menu that is already published.</p>
 
       {dialog?.kind === "edit" ? (
         <OverrideEditorDialog
@@ -341,12 +341,11 @@ function MealCard({ messId, meal, view, offset, busy, onEdit, onNotServed, onRev
       as="article"
       aria-labelledby={headingId}
       src={mealImage(meal.key)}
-      hoverZoom
       imgFilter={reason ? "grayscale-[55%]" : ""}
       className="flex min-h-[25rem] flex-col gap-3 p-3 sm:min-h-[27rem]"
     >
       <div className={`${glassDark} flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 py-3`}>
-        <h2 id={headingId} className="text-lg font-semibold text-white">
+        <h2 id={headingId} className="text-base font-semibold text-white">
           {meal.name}
         </h2>
         <LockLine meal={meal} view={view} offset={offset} />

@@ -48,7 +48,7 @@ function ToastItem({ toast, onDone }: { toast: Toast; onDone: () => void }) {
   return (
     <div
       role="status"
-      className={`pointer-events-auto flex max-w-md animate-toast-in items-start gap-3 rounded-lg bg-charcoal px-4 py-3 text-sm text-white shadow-raised`}
+      className={`pointer-events-auto flex max-w-md animate-toast-in items-start gap-3 rounded-2xl bg-charcoal px-4 py-3 text-sm text-white shadow-raised`}
     >
       <span aria-hidden="true" className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ${toast.tone === "success" ? "bg-success-600" : toast.tone === "notice" ? "bg-warning-500" : "bg-red-600"}`}>
         {toast.tone === "success" ? <CheckIcon className="size-3.5" /> : <AlertIcon className="size-3.5" />}
@@ -61,7 +61,7 @@ function ToastItem({ toast, onDone }: { toast: Toast; onDone: () => void }) {
             toast.action?.onSelect();
             onDone();
           }}
-          className="-my-0.5 shrink-0 rounded-md px-2 py-0.5 font-semibold text-brand-200 underline-offset-2 transition-colors hover:bg-white/10 hover:text-white"
+          className="-my-0.5 shrink-0 rounded-full px-2.5 py-0.5 font-semibold text-brand-200 underline-offset-2 transition-colors hover:bg-white/10 hover:text-white"
         >
           {toast.action.label}
         </button>

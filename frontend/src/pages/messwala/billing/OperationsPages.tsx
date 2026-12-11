@@ -13,6 +13,7 @@ import { billingPaths } from "../../../features/billing/paths";
 import { ADJUSTMENT_LABEL, ADJUSTMENT_RULE, BillingGate, Failed, formatDay, formatMonth } from "../../../features/billing/ui";
 import { useAllMealTypes } from "../../../features/publishing/publishing.queries";
 import { AdjustmentList, SubscriptionHistory } from "./AccountsPages";
+import { DateInput } from "../../../components/ui/DateInput";
 
 // ── Subscriptions ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -27,7 +28,7 @@ function Subscriptions({ messId }: { messId: string }) {
   const filterId = useId();
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Billing" title="Subscriptions" description="Which plan each student is on, and since when. Assign, change or end a plan from the student's account." />
+      <PageHeader eyebrow="Billing" title="Subscriptions" />
       <div className={`${cardClass} p-4`}>
         <label htmlFor={filterId} className={labelClass}>
           Show
@@ -42,9 +43,9 @@ function Subscriptions({ messId }: { messId: string }) {
       ) : subs.isError ? (
         <Failed title="Could not load subscriptions" error={subs.error} retry={() => void subs.refetch()} />
       ) : subs.data.subscriptions.length === 0 ? (
-        <EmptyState title="No subscriptions">Assign a plan from a student&apos;s account.</EmptyState>
+        <EmptyState title="No subscriptions" />
       ) : (
-        <ul aria-label="Subscriptions" className="divide-y divide-line rounded-lg border border-line bg-white px-4 shadow-card">
+        <ul aria-label="Subscriptions" className="divide-y divide-line rounded-xl border border-line bg-white px-4 shadow-card">
           {groupByStudent(subs.data.subscriptions).map(([memberId, list]) => (
             <li key={memberId} className="py-2">
               <Link to={billingPaths.account(messId, memberId)} className={linkClass}>
@@ -103,7 +104,6 @@ function Adjustments({ messId, mayManage }: { messId: string; mayManage: boolean
       <PageHeader
         eyebrow="Billing"
         title="Meal adjustments"
-        description="Skips, extra items, fewer items, extra meals and guest meals. Credits and charges are posted when the month closes; the server applies the cutoff."
         actions={
           mayManage ? (
             <Button variant="primary" onClick={() => setRecording(true)} disabled={!clock.data || !accounts.data}>
@@ -128,7 +128,7 @@ function Adjustments({ messId, mayManage }: { messId: string; mayManage: boolean
           <label htmlFor={monthId} className={labelClass}>
             Month
           </label>
-          <input id={monthId} type="month" value={month} onChange={(e) => e.target.value && setParams({ month: e.target.value })} className={`${inputClass} w-auto`} />
+          <DateInput id={monthId} type="month" value={month} onChange={(e) => e.target.value && setParams({ month: e.target.value })} className={`${inputClass} w-auto`} />
         </div>
       </div>
       {clock.isPending || (Boolean(month) && list.isPending) ? (
@@ -136,7 +136,7 @@ function Adjustments({ messId, mayManage }: { messId: string; mayManage: boolean
       ) : clock.isError || list.isError ? (
         <Failed title="Could not load meal adjustments" error={clock.error ?? list.error} retry={() => (void clock.refetch(), void list.refetch())} />
       ) : !list.data || list.data.items.length === 0 ? (
-        <EmptyState title={`No meal adjustments in ${formatMonth(month)}`}>Record a skip, extra or guest meal when a student asks.</EmptyState>
+        <EmptyState title={`No meal adjustments in ${formatMonth(month)}`} />
       ) : (
         <div className={`${cardClass} px-4`}>
           <AdjustmentList items={list.data.items} timeZone={list.data.timeZone} onCancel={mayManage ? setCancelling : null} showStudent />

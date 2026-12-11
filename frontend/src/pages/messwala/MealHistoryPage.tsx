@@ -2,7 +2,7 @@ import { PERMISSIONS, type MealVersionResponse, type MealVersionSummary } from "
 import { useId } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { inputClass, labelClass, linkClass } from "../../components/ui/styles";
+import { backLinkClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -17,6 +17,7 @@ import { useAllMealTypes, useMealVersion, useMealVersions } from "../../features
 import { diffSummary, diffVersions, parseCompare, type ItemChange, type ItemField } from "../../features/publishing/version-diff";
 import { useMess } from "../../routes/mess-context";
 import { NotFound } from "../../routes/NotFound";
+import { ArrowLeftIcon } from "../../components/ui/icons";
 
 const link = linkClass;
 const badge = "rounded-full px-2 py-0.5 text-xs font-medium";
@@ -83,11 +84,11 @@ function History({ messId, date, mealTypeId, selected }: { messId: string; date:
   return (
     <div className="space-y-5">
       <nav aria-label="Dates" className="text-sm">
-        <Link to={menuDayPath(messId, date)} className={link}>
-          ← {formatMenuDate(date)}
+        <Link to={menuDayPath(messId, date)} className={backLinkClass} aria-label={`Back to ${formatMenuDate(date)}`} title={`Back to ${formatMenuDate(date)}`}>
+          <ArrowLeftIcon className="size-4" />
         </Link>
       </nav>
-      <PageHeader title={<>{name} · {formatMenuDate(date)}</>} description="Every published version of this meal, newest first. Versions are permanent and cannot be edited." />
+      <PageHeader title={<>{name} · {formatMenuDate(date)}</>} />
 
       {list.data.items.length === 0 ? (
         <Alert tone="info" title="Never published">
@@ -95,7 +96,7 @@ function History({ messId, date, mealTypeId, selected }: { messId: string; date:
         </Alert>
       ) : (
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-          <ol aria-label="Versions" className="divide-y divide-line self-start rounded-lg border border-line bg-white shadow-card text-sm">
+          <ol aria-label="Versions" className="divide-y divide-line self-start rounded-xl border border-line bg-white shadow-card text-sm">
             {list.data.items.map((v) => (
               <li key={v.version} className={`space-y-1 px-4 py-3 ${v.version === selected ? "bg-brand-50" : ""}`}>
                 <div className="flex flex-wrap items-center gap-2">
@@ -143,9 +144,9 @@ function VersionDetail({ messId, date, mealTypeId, version, timeZone, list }: { 
   const v = detail.data;
   const source = sourceText(v.source);
   return (
-    <article aria-labelledby="version-heading" className="space-y-3 rounded-lg border border-line bg-white shadow-card p-5 text-sm">
+    <article aria-labelledby="version-heading" className="space-y-3 rounded-xl border border-line bg-white shadow-card p-4 sm:p-5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="version-heading" className="text-lg font-semibold">
+        <h2 id="version-heading" className="text-base font-semibold">
           {v.mealTypeName} · version {v.version}
         </h2>
         {stateBadge(v.state)}
@@ -283,9 +284,9 @@ function VersionCompare(props: { messId: string; date: string; mealTypeId: strin
   }
   const d = diffVersions(older.data, newer.data);
   return (
-    <section aria-labelledby="compare-heading" className="space-y-4 rounded-lg border border-line bg-white p-5 text-sm shadow-card">
+    <section aria-labelledby="compare-heading" className="space-y-4 rounded-xl border border-line bg-white p-5 text-sm shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="compare-heading" className="text-lg font-semibold">
+        <h2 id="compare-heading" className="text-base font-semibold">
           Version {d.older.version} → version {d.newer.version}
         </h2>
         {backLink}

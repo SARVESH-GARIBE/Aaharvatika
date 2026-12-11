@@ -16,8 +16,8 @@ export const inventoryKeys = {
   movements: (messId: string, itemId: string | undefined) => [...root(messId), "movements", itemId ?? "all"] as const,
 };
 
-export const useInventory = (messId: string, archived: boolean) =>
-  useQuery({ queryKey: inventoryKeys.list(messId, archived), queryFn: ({ signal }) => listInventory(messId, archived, signal) });
+export const useInventory = (messId: string, archived: boolean, enabled = true) =>
+  useQuery({ queryKey: inventoryKeys.list(messId, archived), queryFn: ({ signal }) => listInventory(messId, archived, signal), enabled });
 
 export const useInventoryItem = (messId: string, itemId: string) =>
   useQuery({ queryKey: inventoryKeys.item(messId, itemId), queryFn: ({ signal }) => getInventoryItem(messId, itemId, signal) });

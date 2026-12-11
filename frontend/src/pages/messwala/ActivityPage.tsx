@@ -62,8 +62,8 @@ export function ActivityPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Activity" description="Who did what in this mess, newest first. Records cannot be changed or deleted." />
-      <div className="max-w-sm">
+      <PageHeader title="Activity" />
+      <div className="max-w-56">
         <Select
           label="Show"
           value={category}
@@ -82,7 +82,7 @@ export function ActivityPage() {
         <p className="text-sm text-slate-600">Nothing recorded yet.</p>
       ) : (
         <>
-          <ul aria-label="Activity" className="divide-y divide-line rounded-lg border border-line bg-white shadow-card">
+          <ul aria-label="Activity" className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
             {items.map((e) => (
               <Row key={e.id} entry={e} timeZone={timeZone} messId={messId} />
             ))}
@@ -99,21 +99,26 @@ export function ActivityPage() {
   );
 }
 
+/** One compact line: what happened, to whom, by whom, when; details on one truncated line (full text on hover). */
 function Row({ entry: e, timeZone, messId }: { entry: ActivityEntry; timeZone: string; messId: string }) {
-  const details = Object.entries(e.details);
+  const details = Object.entries(e.details).map(([k, v]) => detailText(k, v)).join(" · ");
   return (
-    <li className="space-y-1 px-4 py-3 text-sm">
-      <div className="flex flex-wrap items-baseline gap-x-3">
+    <li className="px-4 py-2.5 text-sm transition-colors hover:bg-canvas/60">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="font-semibold text-charcoal">{actionLabel(e.action)}</span>
         {e.studentId && e.studentName ? (
-          <Link to={`/m/${encodeURIComponent(messId)}/students/${encodeURIComponent(e.studentId)}`} className="text-brand-700 underline">
+          <Link to={`/m/${encodeURIComponent(messId)}/students/${encodeURIComponent(e.studentId)}`} className="font-medium text-brand-700 hover:underline">
             {e.studentName}
           </Link>
         ) : null}
-        <span className="ml-auto text-slate-600">{formatInstantIn(e.at, timeZone)}</span>
+        <span className="text-xs text-slate-500">{e.actorName ? `by ${e.actorName}` : "by the system"}</span>
+        <span className="ml-auto whitespace-nowrap text-xs tabular-nums text-slate-500">{formatInstantIn(e.at, timeZone)}</span>
       </div>
-      <p className="text-slate-600">{e.actorName ? `By ${e.actorName}` : "By the system"}</p>
-      {details.length > 0 ? <p className="text-slate-700">{details.map(([k, v]) => detailText(k, v)).join(" · ")}</p> : null}
+      {details ? (
+        <p title={details} className="mt-0.5 truncate text-xs text-slate-500">
+          {details}
+        </p>
+      ) : null}
     </li>
   );
 }

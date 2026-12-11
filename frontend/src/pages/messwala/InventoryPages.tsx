@@ -4,10 +4,10 @@ import { Link, useParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { BoxIcon } from "../../components/ui/icons";
+import { ArrowLeftIcon, BoxIcon } from "../../components/ui/icons";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
-import { linkClass } from "../../components/ui/styles";
+import { backLinkClass, linkClass } from "../../components/ui/styles";
 import { can } from "../../features/auth/permissions";
 import { amountText, IngredientDialog, MovementHistory, RecordStockDialog, StockStatus, unitLabel } from "../../features/inventory/InventoryParts";
 import { useInventory, useUpdateInventoryItem } from "../../features/inventory/inventory.queries";
@@ -44,7 +44,6 @@ function Inventory({ messId }: { messId: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Inventory"
-        description="Ingredients in stock, what was bought, used and wasted. Stock changes only when you record it."
         actions={
           <Button variant="primary" onClick={() => setDialog({ kind: "add" })}>
             Add ingredient
@@ -73,9 +72,7 @@ function Inventory({ messId }: { messId: string }) {
             Show archived ingredients
           </label>
           {list.data.items.length === 0 ? (
-            <EmptyState icon={<BoxIcon />} title="No ingredients yet" action={<Button onClick={() => setDialog({ kind: "add" })}>Add ingredient</Button>}>
-              Add the ingredients you keep in stock, then record purchases, usage and wastage.
-            </EmptyState>
+            <EmptyState icon={<BoxIcon />} title="No ingredients yet" action={<Button onClick={() => setDialog({ kind: "add" })}>Add ingredient</Button>} />
           ) : (
             <div className="overflow-x-auto rounded-xl border border-line bg-white">
               <table aria-label="Ingredients" className="w-full min-w-[36rem] text-left text-sm">
@@ -133,8 +130,8 @@ function Ingredient({ messId }: { messId: string }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const item = list.data?.items.find((i) => i.id === itemId);
   const back = (
-    <Link to=".." relative="path" className={linkClass}>
-      ← Inventory
+    <Link to=".." relative="path" className={backLinkClass} aria-label="Back to Inventory" title="Back to Inventory">
+      <ArrowLeftIcon className="size-4" />
     </Link>
   );
 

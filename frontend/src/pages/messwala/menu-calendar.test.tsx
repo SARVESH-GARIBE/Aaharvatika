@@ -17,15 +17,27 @@ function setup(memberships = [membership()], options: { meals?: Parameters<typeo
 const rowOf = async (label: RegExp) => (await screen.findByRole("rowheader", { name: label })).closest("tr") as HTMLElement;
 
 describe("the menu calendar", () => {
-  it("is reachable from the main navigation and starts at the SERVER's today, one week at a time", async () => {
-    const api = setup();
+  it("is reachable from the main navigation and shows only the SERVER's today, with publication status per meal", async () => {
+    const api = setup([membership()], {
+      meals: () => [calendarMeal({ mealTypeId: BREAKFAST, current: { version: 1, state: "PUBLISHED" } }), calendarMeal({ current: null })],
+    });
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 20, offset: 0 }));
     const { user } = renderApp(`/m/${MESS_A}/students`);
     await user.click(await screen.findByRole("link", { name: "Menus" }));
     expect(await screen.findByRole("heading", { name: "Menus", level: 1 })).toBeTruthy();
     expect(currentUrl()).toBe(calendarPage);
+    const meals = await screen.findByRole("list", { name: "Today's meals" });
+    expect(api.callsTo("GET", DAYS)[0]?.query).toEqual({ from: TODAY, to: TODAY });
+    expect(screen.getByRole("heading", { name: /Mon.*7 Dec/, level: 2 })).toBeTruthy();
+    expect(within(meals).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["BreakfastPublished", "LunchNot published"]);
+    expect(screen.queryByRole("table")).toBeNull(); // other dates are not shown by default
+    const actions = screen.getByRole("navigation", { name: "Publishing" });
+    expect(within(actions).getByRole("link", { name: "Link" }).getAttribute("href")).toBe(`/m/${MESS_A}/menus/share`);
+
+    await user.click(screen.getByRole("button", { name: "See other days" }));
+    await waitFor(() => expect(currentUrl()).toBe(`${calendarPage}?from=${TODAY}`));
     await screen.findByRole("table", { name: "Menus by date and meal type" });
-    expect(api.callsTo("GET", DAYS)[0]?.query).toEqual({ from: TODAY, to: "2026-12-13" });
+    expect(api.callsTo("GET", DAYS).at(-1)?.query).toEqual({ from: TODAY, to: "2026-12-13" });
     expect(screen.getAllByRole("row")).toHaveLength(8); // header + 7 days
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Date", "Breakfast", "Lunch"]);
   });
@@ -45,7 +57,7 @@ describe("the menu calendar", () => {
               ]
             : [calendarMeal({ mealTypeId: BREAKFAST, phase: "OPEN", locksAt: `${date}T01:30:00.000Z`, served: false, pendingChanges: false }), calendarMeal({ phase: "ENDED", pendingChanges: false })],
     });
-    renderApp(calendarPage);
+    renderApp(`${calendarPage}?from=${TODAY}`);
     const today = await rowOf(/Mon.*7 Dec/);
     expect(today.textContent).toContain("Today");
     const [todayBreakfast, todayLunch] = within(today).getAllByRole("cell");
@@ -62,7 +74,7 @@ describe("the menu calendar", () => {
 
   it("moves by week, back to today, and shows four weeks on request; the range lives in the address", async () => {
     const api = setup();
-    const { user } = renderApp(calendarPage);
+    const { user } = renderApp(`${calendarPage}?from=${TODAY}`);
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: "Next week" }));
     await waitFor(() => expect(currentUrl()).toBe(`${calendarPage}?from=2026-12-14`));
@@ -84,7 +96,7 @@ describe("the menu calendar", () => {
   it("opens a date's day page", async () => {
     const api = setup();
     api.on("GET", DAY_API(), ok(dayView()));
-    const { user } = renderApp(calendarPage);
+    const { user } = renderApp(`${calendarPage}?from=${TODAY}`);
     await user.click(within(await rowOf(/Tue.*8 Dec/)).getByRole("link"));
     await waitFor(() => expect(currentUrl()).toBe(dayPage()));
     expect(await screen.findByRole("heading", { name: "Lunch", level: 2 })).toBeTruthy();
@@ -107,7 +119,7 @@ describe("the menu calendar", () => {
 
   it("explains when there is no default template, and when there are no meal types", async () => {
     setup([membership()], { view: { template: null } });
-    renderApp(calendarPage);
+    renderApp(`${calendarPage}?from=${TODAY}`);
     expect(await screen.findByText("No default template")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Choose a default template" })).toBeTruthy();
   });
@@ -126,7 +138,7 @@ describe("the menu calendar", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Could not load menus");
     api.on("GET", DAYS, (call) => ok(calendarView(call.query["from"] ?? "", call.query["to"] ?? "")));
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Today's meals" })).toBeTruthy();
   });
 
   it("is not offered to kitchen staff, and asks nothing of the server for them", async () => {
@@ -152,7 +164,7 @@ describe("the menu calendar", () => {
     renderApp(`/m/${MESS_A}/menus/templates`);
     await screen.findByText("No templates yet");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Menus" }).className).not.toContain("bg-brand-600");
-    expect(within(nav).getByRole("link", { name: "Menu templates" }).className).toContain("bg-brand-600");
+    expect(within(nav).getByRole("link", { name: "Menus" }).className).not.toContain("bg-brand-50");
+    expect(within(nav).getByRole("link", { name: "Menu templates" }).className).toContain("bg-brand-50");
   });
 });

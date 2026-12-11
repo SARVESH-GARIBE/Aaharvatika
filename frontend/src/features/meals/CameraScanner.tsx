@@ -124,7 +124,7 @@ export function CameraScanner({ onCode, paused }: { onCode: (code: string) => vo
       </Button>
       {problem ? <p className="text-sm text-red-800">{problem}</p> : null}
       {open ? (
-        <div className="overflow-hidden rounded-lg border border-line bg-black">
+        <div className="overflow-hidden rounded-xl border border-line bg-black">
           <video ref={video} muted playsInline aria-label="Camera view" className="mx-auto max-h-80 w-full object-contain" />
         </div>
       ) : null}

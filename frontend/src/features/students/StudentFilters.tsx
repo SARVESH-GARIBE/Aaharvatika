@@ -41,7 +41,7 @@ export function StudentFilters({ state, onChange }: Props) {
   }, [state.q]);
 
   return (
-    <div className="space-y-4 rounded-lg border border-line bg-white p-4 shadow-card">
+    <div className="space-y-4 rounded-xl border border-line bg-white p-4 shadow-card">
       <div className="relative">
         <SearchGlyph />
         <label htmlFor="student-search" className="sr-only">
@@ -60,7 +60,7 @@ export function StudentFilters({ state, onChange }: Props) {
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-        <div role="group" aria-label="Show students" className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-1 ring-1 ring-inset ring-line sm:flex sm:rounded-full">
+        <div role="group" aria-label="Show students" className="grid grid-cols-2 gap-1 rounded-3xl bg-canvas p-1 ring-1 ring-inset ring-line sm:flex sm:rounded-full">
           {STATUS_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -68,7 +68,7 @@ export function StudentFilters({ state, onChange }: Props) {
               aria-pressed={state.status === option.value}
               // Only active students can be "without a subscription": another status drops that filter.
               onClick={() => onChange(option.value === "active" ? { status: option.value } : { status: option.value, subscription: null })}
-              className={`min-h-9 whitespace-nowrap rounded-md px-3.5 text-sm sm:flex-none sm:rounded-full font-medium transition-colors duration-150 sm:flex-none ${
+              className={`min-h-9 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors duration-150 sm:flex-none ${
                 state.status === option.value ? "bg-white text-brand-700 shadow-card ring-1 ring-brand-100" : "text-slate-600 hover:text-charcoal"
               }`}
             >

@@ -15,7 +15,7 @@ import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { PageHeader } from "../../../components/ui/PageHeader";
 import { ListSkeleton } from "../../../components/ui/Skeleton";
-import { inputClass, labelClass, linkClass } from "../../../components/ui/styles";
+import { backLinkClass, inputClass, labelClass, linkClass } from "../../../components/ui/styles";
 import { useToast } from "../../../components/ui/Toast";
 import * as billingApi from "../../../features/billing/billing.api";
 import { useBillingMutation, useItems, usePlan, usePlanBreakdown, usePlans, usePolicy } from "../../../features/billing/billing.queries";
@@ -23,6 +23,8 @@ import { formatBps, formatPaise, paiseToInput, parseRupees } from "../../../feat
 import { billingPaths } from "../../../features/billing/paths";
 import { BillingGate, ErrorNote, Failed, Field, FormDialog, Section, Select, TextInput, WEEKDAY_NAMES, formatDay, formatMonth, weekdaysLabel } from "../../../features/billing/ui";
 import { useAllMealTypes } from "../../../features/publishing/publishing.queries";
+import { DateInput } from "../../../components/ui/DateInput";
+import { ArrowLeftIcon } from "../../../components/ui/icons";
 
 type MealRow = { mealTypeId: string; name: string; included: boolean; rate: string; weekdays: number[] };
 
@@ -42,11 +44,10 @@ function Plans({ messId, mayManage }: { messId: string; mayManage: boolean }) {
       <PageHeader
         eyebrow="Billing"
         title="Plans & items"
-        description="A plan has a monthly price and, per meal, a rate (the base of skip and closure credits) and its weekdays. Prices are versioned: existing subscriptions keep the version they joined."
         actions={
           <>
             <Link to={billingPaths.items(messId)} className={linkClass}>
-              Items →
+              Items
             </Link>
             {mayManage ? (
               <Button variant="primary" onClick={() => setCreating(true)}>
@@ -65,11 +66,11 @@ function Plans({ messId, mayManage }: { messId: string; mayManage: boolean }) {
       ) : plans.isError ? (
         <Failed title="Could not load plans" error={plans.error} retry={() => void plans.refetch()} />
       ) : plans.data.plans.length === 0 ? (
-        <EmptyState title="No plans yet">Create a plan, for example “Lunch and dinner, every day”.</EmptyState>
+        <EmptyState title="No plans yet" />
       ) : (
         <ul aria-label="Plans" className="grid gap-3 md:grid-cols-2">
           {plans.data.plans.map((p) => (
-            <li key={p.id} className="rounded-lg border border-line bg-white p-4 shadow-card">
+            <li key={p.id} className="rounded-xl border border-line bg-white p-4 shadow-card">
               <div className="flex flex-wrap items-center gap-2">
                 <Link to={billingPaths.plan(messId, p.id)} className={`${linkClass} text-base`}>
                   {p.name}
@@ -214,8 +215,8 @@ function PlanDetail({ messId, planId, mayManage }: { messId: string; planId: str
   return (
     <div className="space-y-5">
       <nav aria-label="Billing" className="text-sm">
-        <Link to={billingPaths.plans(messId)} className={linkClass}>
-          ← Plans & items
+        <Link to={billingPaths.plans(messId)} className={backLinkClass} aria-label="Back to Plans & items" title="Back to Plans & items">
+          <ArrowLeftIcon className="size-4" />
         </Link>
       </nav>
       <PageHeader
@@ -249,7 +250,7 @@ function PlanDetail({ messId, planId, mayManage }: { messId: string; planId: str
       <Section title={`Fee in ${shownMonth ? formatMonth(shownMonth) : "a month"}`}>
         <label className="mb-3 block max-w-xs text-sm">
           Month
-          <input type="month" value={shownMonth} onChange={(e) => setMonth(e.target.value)} className={`${inputClass} mt-1`} />
+          <DateInput type="month" value={shownMonth} onChange={(e) => setMonth(e.target.value)} className={`${inputClass} mt-1`} />
         </label>
         {breakdown.isPending ? (
           <ListSkeleton label="Loading the breakdown…" rows={1} />
@@ -308,14 +309,13 @@ function Items({ messId, mayManage }: { messId: string; mayManage: boolean }) {
   return (
     <div className="space-y-5">
       <nav aria-label="Billing" className="text-sm">
-        <Link to={billingPaths.plans(messId)} className={linkClass}>
-          ← Plans
+        <Link to={billingPaths.plans(messId)} className={backLinkClass} aria-label="Back to Plans" title="Back to Plans">
+          <ArrowLeftIcon className="size-4" />
         </Link>
       </nav>
       <PageHeader
         eyebrow="Billing"
         title="Items"
-        description="Portion items (e.g. roti) are charged per extra unit and may credit fewer units. Meal items price extra and guest meals."
         actions={
           mayManage ? (
             <Button variant="primary" onClick={() => setEditing("new")}>
@@ -334,9 +334,9 @@ function Items({ messId, mayManage }: { messId: string; mayManage: boolean }) {
       ) : items.isError ? (
         <Failed title="Could not load items" error={items.error} retry={() => void items.refetch()} />
       ) : items.data.items.length === 0 ? (
-        <EmptyState title="No items yet">Create one, for example “Roti” (portion) or “Guest thali” (meal).</EmptyState>
+        <EmptyState title="No items yet" />
       ) : (
-        <ul aria-label="Items" className="divide-y divide-line rounded-lg border border-line bg-white shadow-card">
+        <ul aria-label="Items" className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
           {items.data.items.map((i) => (
             <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
               <span className="font-semibold">{i.name}</span>
@@ -472,7 +472,6 @@ function Policy({ messId, mayManage }: { messId: string; mayManage: boolean }) {
       <PageHeader
         eyebrow="Billing"
         title="Billing policy"
-        description="The rules billing follows. A new policy takes effect from the 1st of a month whose billing cycle has not opened; open months keep the policy they opened with."
         actions={
           mayManage ? (
             <Button variant="primary" onClick={() => setEditing(true)}>

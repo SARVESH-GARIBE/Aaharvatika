@@ -33,6 +33,12 @@ export function mockApi(initial: Route[] = []) {
   const routes: Route[] = [
     // The top-bar bell of every staff screen (empty); tests about notifications override it.
     { method: "GET", path: /^\/(messes\/[^/]+|kitchen)\/notifications$/, respond: () => ok({ items: [], unread: 0, nextCursor: null }) },
+    // The mess profile (its city) read by Mess setup; tests about the city override it.
+    {
+      method: "GET",
+      path: /^\/messes\/[^/]+$/,
+      respond: (call) => ok({ id: call.path.split("/")[2], name: "Mess", status: "ACTIVE", timeZone: "Asia/Kolkata", city: null, createdAt: "2026-12-01T00:00:00.000Z" }),
+    },
     ...initial,
   ];
   const calls: RecordedCall[] = [];

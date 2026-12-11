@@ -19,7 +19,8 @@ import { useMess } from "../../routes/mess-context";
 import { NotFound } from "../../routes/NotFound";
 import { useUnsavedChanges } from "../../routes/unsaved-changes";
 import { ArchiveTemplateDialog, TemplateBadges, templatePath, templatesPath } from "./TemplatesPage";
-import { controlBase } from "../../components/ui/styles";
+import { backLinkClass, controlBase } from "../../components/ui/styles";
+import { ArrowLeftIcon } from "../../components/ui/icons";
 
 const field = `mt-1.5 ${controlBase}`;
 
@@ -189,14 +190,14 @@ function Editor({ messId, templateId }: { messId: string; templateId: string }) 
           event.preventDefault();
           confirmLeave(() => void navigate(templatesPath(messId)));
         }}
-        className="text-sm font-medium text-brand-700 underline-offset-4 transition-colors hover:text-brand-800 hover:underline"
+        className={backLinkClass} aria-label="Back to All templates" title="Back to All templates"
       >
-        ← All templates
+        <ArrowLeftIcon className="size-4" />
       </Link>
 
       <header className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold sm:text-[1.65rem]">{base.name}</h1>
+          <h1 className="text-xl font-semibold sm:text-2xl">{base.name}</h1>
           <TemplateBadges template={base} />
         </div>
         <p className="text-xs text-slate-600">
@@ -244,7 +245,7 @@ function Editor({ messId, templateId }: { messId: string; templateId: string }) 
         </Alert>
       ) : null}
 
-      <section aria-labelledby="details-heading" className="grid gap-4 rounded-lg border border-line bg-white shadow-card p-5 sm:grid-cols-2">
+      <section aria-labelledby="details-heading" className="grid gap-4 rounded-xl border border-line bg-white shadow-card p-4 sm:p-5 sm:grid-cols-2">
         <h2 id="details-heading" className="sr-only">
           Details
         </h2>
@@ -303,18 +304,15 @@ function Editor({ messId, templateId }: { messId: string; templateId: string }) 
             {...(archived ? {} : { onEdit: (weekday: number, type: GridMealType) => setEditing({ weekday, type }) })}
           />
         )}
-        <p className="text-xs text-slate-600">
-          Saving a template does not change anything already published, and cannot change a meal that is already final.
-        </p>
       </section>
 
       {kept.length > 0 ? (
-        <section aria-labelledby="archived-types-heading" className="rounded-lg border border-dashed border-line-strong bg-white/60 p-5">
+        <section aria-labelledby="archived-types-heading" className="rounded-xl border border-dashed border-line-strong bg-white/60 p-5">
           <h2 id="archived-types-heading" className="text-base font-semibold">
             Meals for archived meal types
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Kept as they were, but not editable and never published. Restore the meal type to plan these again.
+            Read-only. Restore the meal type to plan these again.
           </p>
           <ul className="mt-2 space-y-1 text-sm">
             {kept.map((m) => (

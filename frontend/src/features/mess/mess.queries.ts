@@ -38,6 +38,7 @@ export function useSetupActions(messId: string) {
   };
   const mealTypes = refresh(messKeys.mealTypes(messId));
   return {
+    setCity: useMutation({ mutationFn: (city: string) => messApi.setCity(messId, city), onSuccess: refresh(messKeys.mess(messId)) }),
     setTimeZone: useMutation({ mutationFn: (tz: string) => messApi.setTimeZone(messId, tz), onSuccess: refresh(messKeys.mess(messId), messKeys.mealTypes(messId), ME_KEY) }),
     createMealType: useMutation({ mutationFn: (name: string) => messApi.createMealType(messId, name), onSuccess: mealTypes }),
     renameMealType: useMutation({ mutationFn: (v: { id: string; name: string }) => messApi.renameMealType(messId, v.id, v.name), onSuccess: mealTypes }),

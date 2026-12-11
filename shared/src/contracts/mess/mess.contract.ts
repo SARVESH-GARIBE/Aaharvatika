@@ -22,11 +22,69 @@ export const timeZoneSchema = z
   .max(64)
   .regex(/^(UTC|[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)+)$/, "Enter an IANA time zone such as Asia/Kolkata");
 
+/** Messes operate in Maharashtra only: the city is chosen from this list (all of it is Asia/Kolkata time). */
+export const MAHARASHTRA_CITIES = [
+  "Ahmednagar",
+  "Akola",
+  "Amravati",
+  "Aurangabad",
+  "Baramati",
+  "Beed",
+  "Bhandara",
+  "Bhiwandi",
+  "Buldhana",
+  "Chandrapur",
+  "Dhule",
+  "Gadchiroli",
+  "Gondia",
+  "Hingoli",
+  "Ichalkaranji",
+  "Jalgaon",
+  "Jalna",
+  "Kalyan-Dombivli",
+  "Karad",
+  "Kolhapur",
+  "Latur",
+  "Lonavala",
+  "Malegaon",
+  "Mira-Bhayandar",
+  "Mumbai",
+  "Nagpur",
+  "Nanded",
+  "Nandurbar",
+  "Nashik",
+  "Navi Mumbai",
+  "Osmanabad",
+  "Palghar",
+  "Panvel",
+  "Parbhani",
+  "Pimpri-Chinchwad",
+  "Pune",
+  "Ratnagiri",
+  "Sangli",
+  "Satara",
+  "Sindhudurg",
+  "Solapur",
+  "Thane",
+  "Vasai-Virar",
+  "Wardha",
+  "Washim",
+  "Yavatmal",
+] as const;
+export type MaharashtraCity = (typeof MAHARASHTRA_CITIES)[number];
+
+export const citySchema = z.enum(MAHARASHTRA_CITIES, { message: "Choose a city in Maharashtra" });
+
 export const createMessRequestSchema = z.object({
   name: z.string().trim().min(1, "Mess name is required").max(120),
   /** The zone the mess's service times are written in. Optional: defaults to Asia/Kolkata. Fixed afterwards. */
   timeZone: timeZoneSchema.optional(),
+  /** Optional so older clients keep working; the panel always sends it. */
+  city: citySchema.optional(),
 });
+
+export const setMessCityRequestSchema = z.object({ city: citySchema });
+export type SetMessCityRequest = z.infer<typeof setMessCityRequestSchema>;
 export type CreateMessRequest = z.infer<typeof createMessRequestSchema>;
 
 /** Staff sign in to a panel, so they are added by the email of their existing account. */
@@ -78,6 +136,8 @@ export interface MessResponse {
   name: string;
   status: "PENDING" | "ACTIVE" | "SUSPENDED";
   timeZone: string;
+  /** One of MAHARASHTRA_CITIES, or null when none has been chosen yet. */
+  city: string | null;
   createdAt: string;
 }
 

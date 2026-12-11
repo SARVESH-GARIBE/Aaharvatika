@@ -20,14 +20,14 @@ export function PublishedMenuDay({ day, businessDate, timeZone, serviceTimes = f
   return (
     <section aria-labelledby={headingId} className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id={headingId} className="text-lg font-semibold">
+        <h2 id={headingId} className="text-base font-semibold">
           {formatMenuDate(day.date)}
         </h2>
         {label ? <Badge tone="dark">{label}</Badge> : null}
       </div>
       {day.closure ? <p className="rounded-md border border-warning-200 bg-warning-50 px-4 py-2.5 text-sm text-warning-900">{closureText(day.closure)}</p> : null}
       {day.meals.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line-strong bg-white/70 px-4 py-5 text-sm text-slate-600">Nothing has been published for this day yet.</p>
+        <p className="rounded-xl border border-dashed border-line-strong bg-white/70 px-4 py-5 text-sm text-slate-600">Nothing has been published for this day yet.</p>
       ) : (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {day.meals.map((meal) => (
@@ -47,12 +47,11 @@ function MealCard({ meal, date, timeZone, closed, serviceTimes }: { meal: Publis
       as="li"
       aria-label={`${meal.name}, ${formatMenuDate(date, "short")}`}
       src={mealImage(meal.key)}
-      hoverZoom
       imgFilter={status.tone === "ended" ? "grayscale-[50%]" : ""}
       className="flex min-h-[22rem] flex-col gap-3 p-3"
     >
       <div className={`${glassDark} flex flex-wrap items-center justify-between gap-2 px-4 py-3`}>
-        <h3 className="text-lg font-semibold text-white">{meal.name}</h3>
+        <h3 className="text-base font-semibold text-white">{meal.name}</h3>
         <Badge tone={closed ? "warning" : TONE[status.tone]}>{status.text}</Badge>
       </div>
       {/* Compact white glass, the same as the day editor's meal cards. */}

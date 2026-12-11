@@ -20,7 +20,7 @@ interface Props {
  */
 export function WeekGrid({ mealTypes, cells, invalid = [], onEdit }: Props) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-white shadow-card">
+    <div className="overflow-x-auto rounded-xl border border-line bg-white shadow-card">
       <table className="w-full min-w-[36rem] border-collapse text-sm">
         <caption className="sr-only">Weekly plan: weekdays by meal type</caption>
         <thead>

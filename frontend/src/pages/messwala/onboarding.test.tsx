@@ -35,11 +35,15 @@ describe("signup and a new mess", () => {
     expect(await screen.findByText("No mess yet")).toBeTruthy();
     await u.click(screen.getByRole("link", { name: "Create your mess" }));
     await u.type(await screen.findByLabelText("Mess name"), "Sai Tiffins");
-    expect((screen.getByLabelText("Time zone") as HTMLSelectElement).value).toBe("Asia/Kolkata");
+    await u.click(screen.getByRole("button", { name: "Create mess" }));
+    expect(screen.getByText("Choose the city")).toBeTruthy(); // required, and only Maharashtra cities are offered
+    expect(api.callsTo("POST", "/messes")).toHaveLength(0);
+    expect(within(screen.getByLabelText("City")).queryByRole("option", { name: "Bengaluru" })).toBeNull();
+    await u.selectOptions(screen.getByLabelText("City"), "Pune");
     await u.click(screen.getByRole("button", { name: "Create mess" }));
     await waitFor(() => expect(currentUrl()).toBe(`/m/${NEW_MESS}/setup`));
     expect(await screen.findByText("Waiting for approval")).toBeTruthy();
-    expect(api.callsTo("POST", "/messes")[0]?.body).toEqual({ name: "Sai Tiffins", timeZone: "Asia/Kolkata" });
+    expect(api.callsTo("POST", "/messes")[0]?.body).toEqual({ name: "Sai Tiffins", city: "Pune" });
   });
 
   it("an email already registered is explained, not raw server text", async () => {
@@ -80,7 +84,7 @@ describe("mess setup", () => {
     return api;
   }
 
-  it("shows meals with their times; the time zone is fixed once times exist; sets service times and explains refusals", async () => {
+  it("shows meals with their times; sets service times and explains refusals", async () => {
     const api = setup();
     api.on("PUT", /\/meal-types\/.*\/service-window$/, fail(409, "SERVICE_WINDOW_EFFECTIVE_DATE"));
     const { user } = renderApp(`/m/${MESS_A}/setup`);
@@ -88,8 +92,7 @@ describe("mess setup", () => {
     expect(list.textContent).toMatch(/Lunch12:00–14:30/);
     expect(list.textContent).toMatch(/BreakfastNo service time/);
     expect(list.textContent).toMatch(/Dinner.*Archived/);
-    expect((screen.getByLabelText("Mess time zone") as HTMLSelectElement).disabled).toBe(true);
-    expect(screen.getByText(/Fixed: this mess already has service times/)).toBeTruthy();
+    expect(screen.queryByLabelText(/time zone/i)).toBeNull(); // the city replaces the time zone
     expect(screen.getByText(/Set the service times of Breakfast/)).toBeTruthy();
 
     await user.click(within(list).getAllByRole("button", { name: "Set times…" })[0] as HTMLElement);
@@ -103,6 +106,19 @@ describe("mess setup", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save times" }));
     expect(await within(dialog).findByText(/would affect a meal whose menu is already locked/)).toBeTruthy();
     expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({ startsAt: "08:00", endsAt: "09:30", effectiveFrom: "2026-12-08" });
+  });
+
+  it("saves the mess's Maharashtra city", async () => {
+    const api = setup();
+    api.on("PUT", `/messes/${MESS_A}/city`, (call) => ok({ id: MESS_A, name: "Annapurna Mess", status: "ACTIVE", timeZone: "Asia/Kolkata", city: (call.body as { city: string }).city, createdAt: "x" }));
+    const { user } = renderApp(`/m/${MESS_A}/setup`);
+    const city = (await screen.findByLabelText("City")) as HTMLSelectElement;
+    expect(city.value).toBe("");
+    expect((screen.getByRole("button", { name: "Save city" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.selectOptions(city, "Nagpur");
+    await user.click(screen.getByRole("button", { name: "Save city" }));
+    expect(await screen.findByText("City set to Nagpur.")).toBeTruthy();
+    expect(api.callsTo("PUT", `/messes/${MESS_A}/city`)[0]?.body).toEqual({ city: "Nagpur" });
   });
 
   it("adds and archives meal types", async () => {
@@ -160,11 +176,11 @@ describe("staff", () => {
     expect(api.callsTo("POST", `/messes/${MESS_A}/members`)[0]?.body).toEqual({ email: "cook@example.com", role: "KITCHEN_STAFF" });
     await user.click(within(add).getByRole("button", { name: "Cancel" }));
 
-    await user.click(within(list).getAllByRole("button", { name: "Deactivate…" })[1] as HTMLElement);
-    const confirm = await screen.findByRole("dialog", { name: "Deactivate Kiran?" });
+    await user.click(within(list).getAllByRole("button", { name: "Disable" })[1] as HTMLElement);
+    const confirm = await screen.findByRole("dialog", { name: "Disable Kiran?" });
     expect(confirm.textContent).toContain("The membership and its history are kept");
-    await user.click(within(confirm).getByRole("button", { name: "Deactivate" }));
-    expect(await screen.findByText("Membership deactivated.")).toBeTruthy();
+    await user.click(within(confirm).getByRole("button", { name: "Disable" }));
+    expect(await screen.findByText("Staff member disabled.")).toBeTruthy();
   });
 
   it("is not offered to kitchen staff", async () => {

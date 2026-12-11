@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Alert } from "../../components/ui/Alert";
-import { Button } from "../../components/ui/Button";
+import { Button, CancelButton } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { versionChoices } from "./day-state";
 import { inputClass } from "../../components/ui/styles";
@@ -60,10 +60,8 @@ export function CopyVersionDialog({ mealName, current, replacesOverride, pending
             {error.requestId ? <span className="mt-1 block text-xs opacity-75">Reference: {error.requestId}</span> : null}
           </Alert>
         ) : null}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button onClick={onClose} disabled={pending}>
-            Cancel
-          </Button>
+        <div className="flex items-center justify-end gap-2">
+          <CancelButton onClick={onClose} disabled={pending} />
           <Button type="submit" variant="primary" loading={pending}>
             Use this version
           </Button>

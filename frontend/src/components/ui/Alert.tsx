@@ -16,7 +16,7 @@ const ICONS: Record<Tone, typeof InfoIcon> = { error: AlertIcon, warning: Warnin
 export function Alert({ tone = "info", title, children, className = "" }: { tone?: Tone; title?: string; children?: ReactNode; className?: string }) {
   const Icon = ICONS[tone];
   return (
-    <div role={tone === "error" ? "alert" : "status"} className={`flex gap-3 rounded-lg border px-4 py-3.5 text-sm ${TONES[tone].box} ${className}`}>
+    <div role={tone === "error" ? "alert" : "status"} className={`flex animate-fade-in gap-3 rounded-xl border px-4 py-3 text-sm ${TONES[tone].box} ${className}`}>
       <Icon className={`mt-px size-5 shrink-0 ${TONES[tone].icon}`} />
       <div className="min-w-0 flex-1">
         {title ? <p className="font-semibold">{title}</p> : null}

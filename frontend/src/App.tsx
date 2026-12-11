@@ -8,9 +8,6 @@ import { MesswalaLayout } from "./layouts/MesswalaLayout/MesswalaLayout";
 import { KitchenMenuPage } from "./pages/kitchen/KitchenMenuPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NewMessPage, SignupPage } from "./pages/OnboardingPages";
-import { MenuCalendarPage } from "./pages/messwala/MenuCalendarPage";
-import { MenuDayPage } from "./pages/messwala/MenuDayPage";
-import { StudentDetailPage } from "./pages/messwala/StudentDetailPage";
 import { StudentsPage } from "./pages/messwala/StudentsPage";
 import { HomeRedirect } from "./routes/HomeRedirect";
 import { NotFound } from "./routes/NotFound";
@@ -19,6 +16,9 @@ import { RequireMess } from "./routes/RequireMess";
 
 
 // Screens off the first-load path are fetched when first opened (route-level code splitting).
+const StudentDetailPage = lazyPage(() => import("./pages/messwala/StudentDetailPage"), "StudentDetailPage");
+const MenuDayPage = lazyPage(() => import("./pages/messwala/MenuDayPage"), "MenuDayPage");
+const MenuCalendarPage = lazyPage(() => import("./pages/messwala/MenuCalendarPage"), "MenuCalendarPage");
 const ClosuresPage = lazyPage(() => import("./pages/messwala/ClosuresPage"), "ClosuresPage");
 const WhatsAppPage = lazyPage(() => import("./pages/messwala/WhatsAppPage"), "WhatsAppPage");
 const ShortagesPage = lazyPage(() => import("./pages/messwala/ShortagesPage"), "ShortagesPage");

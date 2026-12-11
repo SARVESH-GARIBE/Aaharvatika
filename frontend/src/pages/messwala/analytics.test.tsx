@@ -45,7 +45,6 @@ describe("business analytics", () => {
     expect(received.textContent).toMatch(/₹2,500\.00.*\+25% vs previous/);
     expect(screen.getByText("Outstanding dues", { selector: "p" }).parentElement!.textContent).toMatch(/₹4,500\.00.*2 students owe/);
     expect(screen.getByText("Active students", { selector: "p" }).parentElement!.textContent).toMatch(/14.*12 on a meal plan today/);
-    expect(screen.getByText(/Compared with 5 Dec – 7 Dec/)).toBeTruthy();
 
     const csv = screen.getByRole("link", { name: "Download CSV" });
     expect(csv.getAttribute("href")).toBe(`/api/v1${API}.csv?from=2026-12-08&to=2026-12-10&granularity=day`);
@@ -71,15 +70,17 @@ describe("business analytics", () => {
     await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/collections?date=2026-12-08`));
   });
 
-  it("changes the period from presets and grouping; the address keeps it", async () => {
+  it("changes the period with the 7 Days / 1 Month / 12 Months presets; the address keeps it", async () => {
     const api = signedIn();
     api.on("GET", API, (call) => ok(response({ range: { from: call.query.from ?? "2026-12-08", to: call.query.to ?? "2026-12-10", days: 3, granularity: (call.query.granularity as "day") ?? "day" } })));
     const { user } = renderApp(`/m/${MESS_A}/analytics`);
-    await user.click(await screen.findByRole("button", { name: "90 days" }));
-    await waitFor(() => expect(api.callsTo("GET", API).some((c) => c.query.from === "2026-09-12" && c.query.to === "2026-12-10")).toBe(true));
-    expect(currentUrl()).toBe(`/m/${MESS_A}/analytics?from=2026-09-12&to=2026-12-10`);
-    await user.selectOptions(await screen.findByLabelText("Group by"), "week");
-    await waitFor(() => expect(api.callsTo("GET", API).some((c) => c.query.granularity === "week")).toBe(true));
+    const period = await screen.findByRole("group", { name: "Period" });
+    expect(within(period).getAllByRole("button").map((b) => b.textContent)).toEqual(["7 Days", "1 Month", "12 Months"]);
+    await user.click(within(period).getByRole("button", { name: "1 Month" }));
+    await waitFor(() => expect(api.callsTo("GET", API).some((c) => c.query.from === "2026-11-11" && c.query.to === "2026-12-10")).toBe(true));
+    expect(currentUrl()).toBe(`/m/${MESS_A}/analytics?from=2026-11-11&to=2026-12-10`);
+    await user.click(within(screen.getByRole("group", { name: "Period" })).getByRole("button", { name: "12 Months" }));
+    await waitFor(() => expect(api.callsTo("GET", API).some((c) => c.query.from === "2025-12-11" && c.query.granularity === "month")).toBe(true));
   });
 
   it("is honest about missing history: no-data columns, no comparison", async () => {
@@ -90,8 +91,7 @@ describe("business analytics", () => {
       ok(response({ historySince: "2026-12-09", previous: { from: "2026-12-05", to: "2026-12-07", available: false, partial: false }, previousTotals: null, growth: { billed: null, received: null, mealsServed: null, newStudents: null }, buckets: [bucket("2026-12-08", { hasData: false }), bucket("2026-12-09"), bucket("2026-12-10")] })),
     );
     renderApp(`/m/${MESS_A}/analytics`);
-    expect(await screen.findByText(/No earlier period to compare with/)).toBeTruthy();
-    expect(screen.getByText(/earlier dates show “no data”, not zero/)).toBeTruthy();
+    await screen.findByText("Billed (net)", { selector: "p" });
     const none = screen.getAllByRole("button", { name: /Tue, 8 Dec, 2026: no data/ });
     expect(none.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
     expect(screen.getAllByText("No earlier period").length).toBeGreaterThan(0);

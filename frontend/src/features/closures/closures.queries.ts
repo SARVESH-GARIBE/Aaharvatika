@@ -6,7 +6,7 @@ export const closureKeys = {
   list: (messId: string) => ["mess", messId, "closures"] as const,
 };
 
-export const useClosures = (messId: string) => useQuery({ queryKey: closureKeys.list(messId), queryFn: ({ signal }) => closuresApi.listClosures(messId, signal) });
+export const useClosures = (messId: string, enabled = true) => useQuery({ queryKey: closureKeys.list(messId), queryFn: ({ signal }) => closuresApi.listClosures(messId, signal), enabled });
 
 /**
  * A closure changes what is published, served and billed: refresh every cached read of this mess (menus, published

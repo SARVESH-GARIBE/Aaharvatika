@@ -57,7 +57,7 @@ export function LoginPage() {
       <div className="flex flex-1 items-center justify-center py-8 lg:justify-start lg:pl-[6vw]">
         <form onSubmit={submit} noValidate className={`${glassLight} w-full max-w-sm space-y-5 p-7 sm:p-8`}>
           <div>
-            <h1 className="text-2xl font-semibold">Aaharvatika</h1>
+            <h1 className="text-xl font-semibold sm:text-2xl">Aaharvatika</h1>
             <p className="mt-1 text-sm text-slate-700">Sign in to the Messwala Panel or the Kitchen</p>
           </div>
 

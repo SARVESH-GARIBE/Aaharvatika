@@ -77,14 +77,12 @@ function Closures({ messId }: { messId: string }) {
   const activeTypes = (types.data?.items ?? []).filter((t) => !t.archived);
   const today = list.data?.businessDate ?? "";
   const upcoming = (list.data?.closures ?? []).filter((c) => c.date >= today);
-  const past = (list.data?.closures ?? []).filter((c) => c.date < today).reverse();
 
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Mess"
         title="Closures and holidays"
-        description="Close the mess for a whole day or for selected meals. Closed meals are not published, no meal pass is issued for them, and the kitchen sees them as closed."
         actions={
           <>
             <Button onClick={() => (actions.createWeeklyOff.reset(), setDialog({ kind: "weekly" }))}>Add weekly off</Button>
@@ -110,7 +108,7 @@ function Closures({ messId }: { messId: string }) {
             {list.data.weeklyOffs.length === 0 ? (
               <EmptyState title="No weekly offs" />
             ) : (
-              <ul aria-label="Weekly offs" className="divide-y divide-line rounded-lg border border-line bg-white">
+              <ul aria-label="Weekly offs" className="divide-y divide-line rounded-xl border border-line bg-white">
                 {list.data.weeklyOffs.map((w) => {
                   const ended = w.effectiveUntil !== null;
                   return (
@@ -135,9 +133,6 @@ function Closures({ messId }: { messId: string }) {
                 })}
               </ul>
             )}
-          </Section>
-          <Section title="Past 31 days">
-            <ClosureList items={past} empty="No closures in the past 31 days." onLift={(c) => (actions.lift.reset(), setDialog({ kind: "lift", closure: c }))} today={today} />
           </Section>
         </>
       )}
@@ -191,7 +186,7 @@ function Closures({ messId }: { messId: string }) {
 function ClosureList({ items, empty, onLift, today }: { items: MealClosureView[]; empty: string; onLift: (c: MealClosureView) => void; today: string }) {
   if (items.length === 0) return <EmptyState title={empty} />;
   return (
-    <ul aria-label="Closures" className="divide-y divide-line rounded-lg border border-line bg-white">
+    <ul aria-label="Closures" className="divide-y divide-line rounded-xl border border-line bg-white">
       {items.map((c) => (
         <li key={c.id} aria-label={`${formatMenuDate(c.date, "short")}, ${c.mealName ?? "whole day"}`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-sm">
           <span className="font-semibold">{formatMenuDate(c.date, "short")}</span>

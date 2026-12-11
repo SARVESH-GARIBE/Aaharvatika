@@ -136,6 +136,8 @@ model Mess {
   status         MessStatus @default(PENDING)
   /// IANA time zone used to compute the mess's business date.
   timeZone       String     @default("Asia/Kolkata") @map("time_zone") @db.VarChar(64)
+  /// The Maharashtra city the mess is in (one of MAHARASHTRA_CITIES); null until chosen.
+  city           String?    @db.VarChar(64)
   /// Public read-only published-menu link token (random, rotatable); null = link off.
   menuShareToken String?    @unique @map("menu_share_token") @db.VarChar(32)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)

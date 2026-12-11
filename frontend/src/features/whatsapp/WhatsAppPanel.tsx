@@ -1,3 +1,4 @@
+import { cardClass } from "../../components/ui/styles";
 import { useState } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -22,12 +23,14 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
   const code = actions.invite.data;
 
   return (
-    <section aria-labelledby="whatsapp-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
+    <section aria-labelledby="whatsapp-heading" className={`${cardClass} p-4`}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 id="whatsapp-heading" className="text-base font-semibold">
+        <h2 id="whatsapp-heading" className="text-sm font-semibold">
           WhatsApp
         </h2>
         {query.data ? <Badge tone={STATE[query.data.state].tone}>{STATE[query.data.state].label}</Badge> : null}
+        {query.data?.state === "CONFIRMED" && query.data.confirmedAt ? <span className="text-xs text-slate-600">{`since ${formatDateTime(query.data.confirmedAt)}`}</span> : null}
+        {query.data?.state === "OPTED_OUT" && query.data.optedOutAt ? <span className="text-xs text-slate-600">{`since ${formatDateTime(query.data.optedOutAt)}`}</span> : null}
       </div>
 
       {query.isPending ? <p className="text-sm text-slate-600">Loading WhatsApp…</p> : null}
@@ -41,15 +44,8 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
       ) : null}
 
       {query.data ? (
-        <div className="space-y-4">
-          <p className="text-sm text-slate-700">{STATE[query.data.state].text}</p>
-          {!query.data.deliveryEnabled ? (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              WhatsApp is not connected yet: messages wait in the queue and nothing reaches students.
-            </p>
-          ) : null}
-          {query.data.state === "CONFIRMED" && query.data.confirmedAt ? <p className="text-sm text-slate-600">{`Opted in on ${formatDateTime(query.data.confirmedAt)}.`}</p> : null}
-          {query.data.state === "OPTED_OUT" && query.data.optedOutAt ? <p className="text-sm text-slate-600">{`Opted out on ${formatDateTime(query.data.optedOutAt)}.`}</p> : null}
+        <div className="space-y-3">
+          {!query.data.deliveryEnabled ? <p className="text-xs text-amber-800">WhatsApp is not connected yet: messages are queued.</p> : null}
 
           {code ? (
             <div role="status" className="rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm">
@@ -60,11 +56,11 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
               <p>{`From their enrolled number, they send “${code.instruction}” to the mess WhatsApp number. The code works until ${formatDateTime(code.expiresAt)}.`}</p>
             </div>
           ) : query.data.invite ? (
-            <p className="text-sm text-slate-600">{`A code was given on ${formatDateTime(query.data.invite.createdAt)}; it works until ${formatDateTime(query.data.invite.expiresAt)}.`}</p>
+            <p className="text-xs text-slate-600">{`Code works until ${formatDateTime(query.data.invite.expiresAt)}.`}</p>
           ) : null}
 
           {canManage && query.data.state !== "INACTIVE" ? (
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-wrap gap-2">
               {query.data.state !== "CONFIRMED" ? (
                 <Button variant="primary" disabled={actions.invite.isPending} onClick={() => actions.invite.mutate()}>
                   {query.data.state === "NOT_INVITED" ? "Create opt-in code" : "Create a new code"}
@@ -86,8 +82,8 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
 
           {query.data.consents.length > 0 ? (
             <div>
-              <h3 className="mb-1 text-sm font-semibold">Consent history</h3>
-              <ul aria-label="WhatsApp consent history" className="space-y-1 text-sm text-slate-700">
+              <h3 className="mb-1 text-xs font-semibold text-slate-600">Consent history</h3>
+              <ul aria-label="WhatsApp consent history" className="space-y-0.5 text-xs text-slate-700">
                 {query.data.consents.map((c, i) => (
                   <li key={`${c.at}-${i}`}>
                     {c.kind === "OPT_IN" ? "Opted in" : "Opted out"}
@@ -100,7 +96,7 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
           ) : null}
 
           <div>
-            <h3 className="mb-1 text-sm font-semibold">Recent messages</h3>
+            <h3 className="mb-1 text-xs font-semibold text-slate-600">Recent messages</h3>
             <WhatsAppMessageList messages={query.data.messages} label="WhatsApp messages" />
           </div>
         </div>

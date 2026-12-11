@@ -3,7 +3,30 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { BellIcon, BoxIcon, CalendarIcon, ChartIcon, ClipboardCheckIcon, CloseIcon, GridIcon, LogoMark, LogoutIcon, MenuIcon, ReceiptIcon, UsersIcon, WalletIcon, WarningIcon } from "../../components/ui/icons";
+import {
+  ActivityIcon,
+  BookIcon,
+  BoxIcon,
+  CalendarIcon,
+  ChartIcon,
+  ChatIcon,
+  CheckCircleIcon,
+  CloseIcon,
+  HomeIcon,
+  LayersIcon,
+  LogoMark,
+  LogoutIcon,
+  MenuIcon,
+  ReceiptIcon,
+  RefreshIcon,
+  SettingsIcon,
+  ShieldIcon,
+  SlidersIcon,
+  TagIcon,
+  UsersIcon,
+  WalletIcon,
+  WarningIcon,
+} from "../../components/ui/icons";
 import { Link } from "react-router";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
@@ -16,11 +39,12 @@ import { MessSwitcher } from "./MessSwitcher";
 
 const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", STUDENT: "Student" } as const;
 
-/** The navigation item style: white on charcoal, terracotta when active. */
-export const NAV_ACTIVE = "bg-brand-600 text-white shadow-card";
+/** The navigation item style: quiet text, a soft terracotta tint when active. */
+export const NAV_ACTIVE = "bg-brand-50 font-semibold text-brand-700 [&>svg]:text-brand-600";
+const ICON = "size-[1.15rem] shrink-0";
 const navItem = (active: boolean) =>
-  `group flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors duration-150 ${
-    active ? NAV_ACTIVE : "text-white/75 hover:bg-white/8 hover:text-white"
+  `flex min-h-9 items-center gap-3 rounded-xl px-3 text-sm transition-colors duration-150 ${
+    active ? NAV_ACTIVE : "font-medium text-slate-600 hover:bg-charcoal/[0.04] hover:text-charcoal [&>svg]:text-slate-400 hover:[&>svg]:text-slate-600"
   }`;
 
 /** The Messwala Panel frame: which mess, where to go, who is signed in. */
@@ -93,66 +117,35 @@ export function MesswalaLayout() {
 
         <aside
           id="app-sidebar"
-          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-charcoal text-white [&_:focus-visible]:outline-white transition-transform duration-200 ease-out lg:visible lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-white transition-transform duration-200 ease-out lg:visible lg:translate-x-0 ${
             navOpen ? "visible translate-x-0 shadow-dialog" : "invisible -translate-x-full"
           }`}
         >
-          <div className="flex h-16 items-center gap-3 px-5">
-            <LogoMark />
-            <div className="leading-tight">
-              <span className="block text-base font-semibold tracking-tight">Aaharvatika</span>
-              <span className="block text-xs text-white/70">Messwala Panel</span>
-            </div>
-            <button type="button" aria-label="Close menu" onClick={() => setNavOpen(false)} className="ml-auto grid size-9 place-items-center rounded-md text-white/70 hover:bg-white/10 hover:text-white lg:hidden">
+          <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+            <LogoMark className="size-8" />
+            <span className="text-[0.95rem] font-semibold tracking-tight text-charcoal">Aaharvatika</span>
+            <button type="button" aria-label="Close menu" onClick={() => setNavOpen(false)} className="ml-auto grid size-9 place-items-center rounded-full text-slate-500 transition-colors hover:bg-charcoal/5 hover:text-charcoal lg:hidden">
               <CloseIcon />
             </button>
           </div>
 
-          <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
+          <nav aria-label="Main" className="flex-1 space-y-4 overflow-y-auto px-3 pb-4 pt-2">
             {can(membership.role, PERMISSIONS.MEALS_VIEW) ? (
-              <NavGroup label="Daily">
+              <NavGroup>
                 <GuardedNavLink to={`${base}/today`} className={({ isActive }) => navItem(isActive)}>
-                  <ClipboardCheckIcon className="size-5 shrink-0" />
+                  <HomeIcon className={ICON} />
                   Today
                 </GuardedNavLink>
-              </NavGroup>
-            ) : null}
-            {can(membership.role, PERMISSIONS.MENUS_MANAGE) || can(membership.role, PERMISSIONS.MEMBERS_MANAGE) ? (
-              <NavGroup label="Mess">
-                {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
-                  <GuardedNavLink to={`${base}/setup`} className={({ isActive }) => navItem(isActive)}>
-                    <GridIcon className="size-5 shrink-0" />
-                    Mess setup
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
-                  <GuardedNavLink to={`${base}/closures`} className={({ isActive }) => navItem(isActive)}>
-                    <CalendarIcon className="size-5 shrink-0" />
-                    Closures and holidays
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.MEMBERS_MANAGE) ? (
-                  <GuardedNavLink to={`${base}/staff`} className={({ isActive }) => navItem(isActive)}>
-                    <UsersIcon className="size-5 shrink-0" />
-                    Staff
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.AUDIT_VIEW) ? (
-                  <GuardedNavLink to={`${base}/activity`} className={({ isActive }) => navItem(isActive)}>
-                    <ClipboardCheckIcon className="size-5 shrink-0" />
-                    Activity
-                  </GuardedNavLink>
-                ) : null}
               </NavGroup>
             ) : null}
             {can(membership.role, PERMISSIONS.STUDENTS_VIEW) ? (
               <NavGroup label="People">
                 <GuardedNavLink to={`${base}/students`} className={({ isActive }) => navItem(isActive)}>
-                  <UsersIcon className="size-5 shrink-0" />
+                  <UsersIcon className={ICON} />
                   Students
                 </GuardedNavLink>
                 <GuardedNavLink to={`${base}/whatsapp`} className={({ isActive }) => navItem(isActive)}>
-                  <BellIcon className="size-5 shrink-0" />
+                  <ChatIcon className={ICON} />
                   WhatsApp
                 </GuardedNavLink>
               </NavGroup>
@@ -160,118 +153,129 @@ export function MesswalaLayout() {
             {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
               <NavGroup label="Menus">
                 <GuardedNavLink to={`${base}/menus`} end className={({ isActive }) => navItem(isActive || inMenus)}>
-                  <CalendarIcon className="size-5 shrink-0" />
+                  <CalendarIcon className={ICON} />
                   Menus
                 </GuardedNavLink>
                 <GuardedNavLink to={`${base}/menu`} className={({ isActive }) => navItem(isActive)}>
-                  <ClipboardCheckIcon className="size-5 shrink-0" />
+                  <BookIcon className={ICON} />
                   Published menu
                 </GuardedNavLink>
                 <GuardedNavLink to={`${base}/menus/templates`} className={({ isActive }) => navItem(isActive)}>
-                  <GridIcon className="size-5 shrink-0" />
+                  <LayersIcon className={ICON} />
                   Menu templates
                 </GuardedNavLink>
               </NavGroup>
             ) : null}
-            {can(membership.role, PERMISSIONS.MEALS_VIEW) ? (
+            {can(membership.role, PERMISSIONS.MEALS_VIEW) || can(membership.role, PERMISSIONS.INVENTORY_MANAGE) ? (
               <NavGroup label="Meals">
-                <GuardedNavLink to={`${base}/collections`} className={({ isActive }) => navItem(isActive)}>
-                  <ClipboardCheckIcon className="size-5 shrink-0" />
-                  Meal collections
-                </GuardedNavLink>
+                {can(membership.role, PERMISSIONS.MEALS_VIEW) ? (
+                  <GuardedNavLink to={`${base}/collections`} className={({ isActive }) => navItem(isActive)}>
+                    <CheckCircleIcon className={ICON} />
+                    Meal collections
+                  </GuardedNavLink>
+                ) : null}
                 {can(membership.role, PERMISSIONS.SHORTAGES_AUTHORIZE) ? (
                   <GuardedNavLink to={`${base}/shortages`} className={({ isActive }) => navItem(isActive)}>
-                    <WarningIcon className="size-5 shrink-0" />
+                    <WarningIcon className={ICON} />
                     Shortages
                   </GuardedNavLink>
                 ) : null}
-              </NavGroup>
-            ) : null}
-            {can(membership.role, PERMISSIONS.INVENTORY_MANAGE) ? (
-              <NavGroup label="Stock">
-                <GuardedNavLink to={`${base}/inventory`} className={({ isActive }) => navItem(isActive)}>
-                  <BoxIcon className="size-5 shrink-0" />
-                  Inventory
-                </GuardedNavLink>
+                {can(membership.role, PERMISSIONS.INVENTORY_MANAGE) ? (
+                  <GuardedNavLink to={`${base}/inventory`} className={({ isActive }) => navItem(isActive)}>
+                    <BoxIcon className={ICON} />
+                    Inventory
+                  </GuardedNavLink>
+                ) : null}
               </NavGroup>
             ) : null}
             {can(membership.role, PERMISSIONS.BILLING_VIEW) ? (
               <NavGroup label="Billing">
                 <GuardedNavLink to={`${base}/billing`} end className={({ isActive }) => navItem(isActive)}>
-                  <WalletIcon className="size-5 shrink-0" />
+                  <WalletIcon className={ICON} />
                   Billing overview
                 </GuardedNavLink>
-                <GuardedNavLink to={`${base}/analytics`} className={({ isActive }) => navItem(isActive)}>
-                  <ChartIcon className="size-5 shrink-0" />
-                  Analytics
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/reports`} className={({ isActive }) => navItem(isActive)}>
-                  <ReceiptIcon className="size-5 shrink-0" />
-                  Monthly report
-                </GuardedNavLink>
                 <GuardedNavLink to={`${base}/billing/accounts`} className={({ isActive }) => navItem(isActive)}>
-                  <UsersIcon className="size-5 shrink-0" />
+                  <UsersIcon className={ICON} />
                   Student accounts
                 </GuardedNavLink>
+                <GuardedNavLink to={`${base}/billing/subscriptions`} className={({ isActive }) => navItem(isActive)}>
+                  <CalendarIcon className={ICON} />
+                  Subscriptions
+                </GuardedNavLink>
                 <GuardedNavLink to={`${base}/billing/adjustments`} className={({ isActive }) => navItem(isActive)}>
-                  <ClipboardCheckIcon className="size-5 shrink-0" />
+                  <SlidersIcon className={ICON} />
                   Meal adjustments
                 </GuardedNavLink>
                 <GuardedNavLink to={`${base}/billing/cycles`} className={({ isActive }) => navItem(isActive || pathname.startsWith(`${base}/billing/statements`))}>
-                  <ReceiptIcon className="size-5 shrink-0" />
+                  <RefreshIcon className={ICON} />
                   Billing cycles
                 </GuardedNavLink>
-                <GuardedNavLink to={`${base}/billing/subscriptions`} className={({ isActive }) => navItem(isActive)}>
-                  <CalendarIcon className="size-5 shrink-0" />
-                  Subscriptions
-                </GuardedNavLink>
                 <GuardedNavLink to={`${base}/billing/plans`} className={({ isActive }) => navItem(isActive || pathname.startsWith(`${base}/billing/items`))}>
-                  <GridIcon className="size-5 shrink-0" />
+                  <TagIcon className={ICON} />
                   Plans &amp; items
                 </GuardedNavLink>
                 <GuardedNavLink to={`${base}/billing/policy`} className={({ isActive }) => navItem(isActive)}>
-                  <ReceiptIcon className="size-5 shrink-0" />
+                  <ShieldIcon className={ICON} />
                   Billing policy
                 </GuardedNavLink>
               </NavGroup>
             ) : null}
+            {can(membership.role, PERMISSIONS.BILLING_VIEW) ? (
+              <NavGroup label="Insights">
+                <GuardedNavLink to={`${base}/analytics`} className={({ isActive }) => navItem(isActive)}>
+                  <ChartIcon className={ICON} />
+                  Analytics
+                </GuardedNavLink>
+                <GuardedNavLink to={`${base}/reports`} className={({ isActive }) => navItem(isActive)}>
+                  <ReceiptIcon className={ICON} />
+                  Monthly report
+                </GuardedNavLink>
+              </NavGroup>
+            ) : null}
+            {can(membership.role, PERMISSIONS.MENUS_MANAGE) || can(membership.role, PERMISSIONS.MEMBERS_MANAGE) ? (
+              <NavGroup label="Mess">
+                {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
+                  <GuardedNavLink to={`${base}/setup`} className={({ isActive }) => navItem(isActive)}>
+                    <SettingsIcon className={ICON} />
+                    Mess setup
+                  </GuardedNavLink>
+                ) : null}
+                {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
+                  <GuardedNavLink to={`${base}/closures`} className={({ isActive }) => navItem(isActive)}>
+                    <CalendarIcon className={ICON} />
+                    Closures and holidays
+                  </GuardedNavLink>
+                ) : null}
+                {can(membership.role, PERMISSIONS.MEMBERS_MANAGE) ? (
+                  <GuardedNavLink to={`${base}/staff`} className={({ isActive }) => navItem(isActive)}>
+                    <UsersIcon className={ICON} />
+                    Staff
+                  </GuardedNavLink>
+                ) : null}
+                {can(membership.role, PERMISSIONS.AUDIT_VIEW) ? (
+                  <GuardedNavLink to={`${base}/activity`} className={({ isActive }) => navItem(isActive)}>
+                    <ActivityIcon className={ICON} />
+                    Activity
+                  </GuardedNavLink>
+                ) : null}
+              </NavGroup>
+            ) : null}
           </nav>
 
-          <div className="border-t border-white/10 px-5 py-4 text-xs text-white/65">Students use WhatsApp: there is no student sign-in.</div>
-        </aside>
-
-        <header className="sticky top-0 z-20 border-b border-line bg-white/85 backdrop-blur supports-[backdrop-filter]:bg-white/75">
-          <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-x-2 px-3 py-2 sm:gap-x-3 sm:px-6">
-            <button
-              type="button"
-              aria-label="Open menu"
-              aria-controls="app-sidebar"
-              aria-expanded={navOpen}
-              onClick={() => setNavOpen(true)}
-              className="grid size-10 place-items-center rounded-md text-charcoal hover:bg-charcoal/5 lg:hidden"
-            >
-              <MenuIcon />
-            </button>
-
-            <MessSwitcher />
-
-            <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-              {/* A suspended mess refuses every request, so there is nothing to show. */}
-              {membership.messStatus === "SUSPENDED" ? null : (
-                <NotificationBell key={membership.messId} messId={membership.messId} centreHref={`/m/${membership.messId}/notifications`} />
-              )}
-              <div className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-1 sm:pr-3">
-                <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700 ring-1 ring-brand-100">
-                  {initials(name)}
-                </span>
-                <span className="hidden leading-tight sm:block">
-                  <span className="block text-sm font-medium text-charcoal">{name}</span>
-                  <span className="block text-xs text-slate-600">{ROLE_LABEL[membership.role]}</span>
-                </span>
-              </div>
+          {/* The signed-in account: compact, with sign-out beside it. */}
+          <div className="shrink-0 border-t border-line p-3">
+            <div className="flex items-center gap-2.5 rounded-xl bg-canvas px-2.5 py-2">
+              <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white">
+                {initials(name)}
+              </span>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block truncate text-sm font-medium text-charcoal">{name}</span>
+                <span className="block truncate text-xs text-slate-500">{ROLE_LABEL[membership.role]}</span>
+              </span>
               <button
                 type="button"
                 aria-label="Sign out"
+                title="Sign out"
                 disabled={logout.isPending}
                 aria-busy={logout.isPending || undefined}
                 onClick={() =>
@@ -280,25 +284,45 @@ export function MesswalaLayout() {
                     onError: () => toast.show("error", "Could not reach the server. You may still be signed in on the server."),
                   })
                 }
-                className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-charcoal/5 hover:text-charcoal disabled:opacity-55"
+                className="grid size-9 shrink-0 place-items-center rounded-full text-slate-500 transition-colors duration-150 hover:bg-white hover:text-red-700 hover:shadow-card disabled:opacity-55"
               >
-                <LogoutIcon className="size-5" />
-                <span aria-hidden="true" className="hidden sm:inline">
-                  Sign out
-                </span>
+                <LogoutIcon className="size-[1.15rem]" />
               </button>
+            </div>
+          </div>
+        </aside>
+
+        <header className="sticky top-0 z-20 border-b border-line bg-white/85 backdrop-blur supports-[backdrop-filter]:bg-white/75">
+          <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-x-2 px-3 py-2 sm:gap-x-3 sm:px-6">
+            <button
+              type="button"
+              aria-label="Open menu"
+              aria-controls="app-sidebar"
+              aria-expanded={navOpen}
+              onClick={() => setNavOpen(true)}
+              className="grid size-10 shrink-0 place-items-center rounded-full text-charcoal transition-colors hover:bg-charcoal/5 lg:hidden"
+            >
+              <MenuIcon />
+            </button>
+
+            <MessSwitcher />
+
+            <div className="ml-auto flex items-center gap-1.5">
+              {/* A suspended mess refuses every request, so there is nothing to show. */}
+              {membership.messStatus === "SUSPENDED" ? null : (
+                <NotificationBell key={membership.messId} messId={membership.messId} centreHref={`/m/${membership.messId}/notifications`} />
+              )}
             </div>
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none sm:px-6 sm:py-8">
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-5 outline-none sm:px-6 sm:py-6">
           {membership.messStatus === "PENDING" && !pathname.startsWith(`${base}/setup`) ? (
             <Alert tone="warning" title="This mess is waiting for approval" className="mb-5">
-              Setup is open: meal times, menus, staff and billing plans.{" "}
+              Students can be added after approval.{" "}
               <Link to={`${base}/setup`} className="font-medium underline">
-                Finish the mess setup
+                Finish setup
               </Link>
-              . Students can be added once the Aaharvatika operator approves the mess.
             </Alert>
           ) : null}
           <div ref={content}>
@@ -316,10 +340,10 @@ export function MesswalaLayout() {
   );
 }
 
-function NavGroup({ label, children }: { label: string; children: ReactNode }) {
+function NavGroup({ label, children }: { label?: string; children: ReactNode }) {
   return (
-    <div className="space-y-1">
-      <p className="px-3 pb-1 text-[0.7rem] font-semibold uppercase tracking-wider text-white/65">{label}</p>
+    <div className="space-y-0.5">
+      {label ? <p className="px-3 pb-1 text-[0.6875rem] font-medium uppercase tracking-wider text-slate-400">{label}</p> : null}
       {children}
     </div>
   );

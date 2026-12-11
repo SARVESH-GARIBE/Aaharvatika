@@ -65,7 +65,6 @@ export function TemplatesPage() {
     <div className="space-y-5">
       <PageHeader
         title="Menu templates"
-        description="Weekly plans you can use when publishing menus. Editing a template never changes a published menu."
         actions={
           !suspended ? (
             <Button variant="primary" onClick={() => setDialog({ kind: "create" })}>
@@ -104,7 +103,6 @@ export function TemplatesPage() {
                     as="li"
                     key={t.id}
                     src={templateCover(t.id)}
-                    hoverZoom
                     imgFilter={t.archived ? "grayscale" : ""}
                     className="flex min-h-[19rem] flex-col justify-end p-3"
                   >
@@ -156,9 +154,7 @@ export function TemplatesPage() {
                     New template
                   </Button>
                 }
-              >
-                Create a weekly plan: for each day, what is served at each meal.
-              </EmptyState>
+               />
             )}
             {templates.isFetching && !templates.isPending ? <p className="mt-2 text-xs text-slate-600">Updating…</p> : null}
           </section>

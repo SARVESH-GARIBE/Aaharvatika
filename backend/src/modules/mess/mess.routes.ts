@@ -6,6 +6,7 @@ import {
   memberParamsSchema,
   PERMISSIONS,
   reactivateMemberRequestSchema,
+  setMessCityRequestSchema,
 } from "@aaharvatika/shared";
 import { Router, type Request } from "express";
 import type { PrismaClient } from "../../config/database.js";
@@ -32,6 +33,7 @@ const SETUP = { allowPending: true } as const;
 /**
  * POST   /                              create a mess (creator becomes MESSWALA)  → 201
  * GET    /:messId                       mess details          [mess:view]      → 200
+ * PUT    /:messId/city                  { city } (Maharashtra) [menus:manage]    → 200
  * GET    /:messId/members               member list           [members:view]   → 200
  * POST   /:messId/members               add staff (email) or
  *                                       student (phone)       [members:manage] → 201
@@ -51,6 +53,11 @@ export function messRouter(prisma: PrismaClient, messService: MessService): Rout
 
   router.get("/:messId", requireMessAccess(prisma, PERMISSIONS.MESS_VIEW, SETUP), async (req, res) => {
     res.json(await messService.getMess(tenantOf(req)));
+  });
+
+  router.put("/:messId/city", requireMessAccess(prisma, PERMISSIONS.MENUS_MANAGE, SETUP), async (req, res) => {
+    const input = validate(setMessCityRequestSchema, req.body);
+    res.json(await messService.setCity(tenantOf(req), input, actorOf(req)));
   });
 
   router.get("/:messId/members", requireMessAccess(prisma, PERMISSIONS.MEMBERS_VIEW, SETUP), async (req, res) => {
