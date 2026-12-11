@@ -56,6 +56,7 @@ model User {
   mealCollectionsScanned MealCollection[]
   mealCollectionVoids    MealCollectionVoid[]
   assistantUsage         AssistantUsage[]
+  attendanceMarked       StaffAttendance[]
 
   billingPoliciesSet       BillingPolicy[]
   billingPlanVersions      BillingPlanVersion[]
@@ -190,6 +191,7 @@ model Mess {
   inventoryItems              InventoryItem[]
   stockMovements              StockMovement[]
   assistantUsage              AssistantUsage[]
+  staffAttendance             StaffAttendance[]
 
   @@map("messes")
 }
@@ -241,6 +243,7 @@ model MessMember {
   whatsappInvites   WhatsAppInvite[]
   whatsappConsents  WhatsAppConsent[]
   whatsappMessages  WhatsAppMessage[]
+  staffAttendance   StaffAttendance[]
 
   // One membership per person per mess is a PARTIAL unique index in the migration
   // (mess_members_one_current, WHERE wrong_number_at IS NULL), which Prisma cannot declare.
@@ -1738,4 +1741,33 @@ model AssistantUsage {
   @@id([userId, messId, day])
   @@index([messId, day])
   @@map("assistant_usage")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  ON_LEAVE
+}
+
+/// One kitchen staff member's attendance on one mess date. Marked once; changed only by an audited correction
+/// (the audit log keeps before and after). Never deleted.
+model StaffAttendance {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  messId     String           @map("mess_id") @db.Uuid
+  memberId   String           @map("member_id") @db.Uuid
+  date       DateTime         @db.Date
+  status     AttendanceStatus
+  markedById String           @map("marked_by_id") @db.Uuid
+  /// Set by the last audited correction; null = as first marked.
+  correctedAt DateTime?       @map("corrected_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess     Mess       @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member   MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  markedBy User       @relation(fields: [markedById], references: [id], onDelete: Restrict)
+
+  @@unique([messId, memberId, date])
+  @@index([messId, date])
+  @@map("staff_attendance")
 }

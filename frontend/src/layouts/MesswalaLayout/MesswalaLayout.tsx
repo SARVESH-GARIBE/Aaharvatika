@@ -181,6 +181,12 @@ export function MesswalaLayout() {
                     Shortages
                   </GuardedNavLink>
                 ) : null}
+                {can(membership.role, PERMISSIONS.ATTENDANCE_MANAGE) ? (
+                  <GuardedNavLink to={`${base}/attendance`} className={({ isActive }) => navItem(isActive)}>
+                    <CheckCircleIcon className={ICON} />
+                    Attendance
+                  </GuardedNavLink>
+                ) : null}
                 {can(membership.role, PERMISSIONS.INVENTORY_MANAGE) ? (
                   <GuardedNavLink to={`${base}/inventory`} className={({ isActive }) => navItem(isActive)}>
                     <BoxIcon className={ICON} />

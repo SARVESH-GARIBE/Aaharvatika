@@ -57,6 +57,8 @@ import { createPublicationService } from "./modules/menus/publication.service.js
 import { createPublishedMenuService } from "./modules/menus/published-menu.service.js";
 import { createTemplateService } from "./modules/menus/template.service.js";
 import { studentRouter } from "./modules/students/student.routes.js";
+import { attendanceRouter } from "./modules/attendance/attendance.routes.js";
+import { createAttendanceService } from "./modules/attendance/attendance.service.js";
 import { assistantRouter } from "./modules/assistant/assistant.routes.js";
 import { createAssistantService } from "./modules/assistant/assistant.service.js";
 import type { AssistantModel } from "./modules/assistant/gemini.client.js";
@@ -173,6 +175,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
+  app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
   const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);
   app.use("/api/v1/messes", assistantRouter(prisma, assistantService, "mess", config.assistantRateLimit));
   app.use("/api/v1/kitchen", assistantRouter(prisma, assistantService, "kitchen", config.assistantRateLimit));

@@ -27,6 +27,7 @@ const ReportsPage = lazyPage(() => import("./pages/messwala/ReportsPage"), "Repo
 const AnalyticsPage = lazyPage(() => import("./pages/messwala/AnalyticsPage"), "AnalyticsPage");
 const NotificationsPage = lazyPage(() => import("./pages/messwala/NotificationsPage"), "NotificationsPage");
 const KitchenNotificationsPage = lazyPage(() => import("./pages/kitchen/KitchenNotificationsPage"), "KitchenNotificationsPage");
+const AttendancePage = lazyPage(() => import("./pages/messwala/AttendancePage"), "AttendancePage");
 const loadInventoryPage = () => import("./pages/messwala/InventoryPages");
 const InventoryPage = lazyPage(loadInventoryPage, "InventoryPage");
 const InventoryItemPage = lazyPage(loadInventoryPage, "InventoryItemPage");
@@ -99,6 +100,7 @@ export function AppRoutes() {
               <Route path="closures" element={<ClosuresPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
               <Route path="menu" element={<PublishedMenuPage />} />
+              <Route path="attendance" element={<AttendancePage />} />
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="inventory/:itemId" element={<InventoryItemPage />} />
               <Route path="menus" element={<MenuCalendarPage />} />
