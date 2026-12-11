@@ -10,7 +10,12 @@ const B = membership({ messId: MESS_B, messName: "Bhojan Mess" });
 const C = membership({ messId: MESS_C, messName: "Chitra Mess", messStatus: "PENDING" });
 const K = membership({ messId: MESS_K, messName: "Kitchen Mess", role: "KITCHEN_STAFF" });
 const switcher = () => screen.getByRole("combobox", { name: "Mess" }) as HTMLSelectElement;
-const optionLabels = () => within(switcher()).getAllByRole("option").map((o) => o.textContent);
+/** The messes on offer (the "+ Add mess" entry at the end is checked on its own). */
+const optionLabels = () =>
+  within(switcher())
+    .getAllByRole("option")
+    .map((o) => o.textContent)
+    .filter((t) => t !== "+ Add mess");
 
 function withLists(api: ReturnType<typeof signedIn>) {
   api.on("GET", LIST(MESS_A), ok(listOf([student({ name: "Ravi of Annapurna" })])));
@@ -19,13 +24,17 @@ function withLists(api: ReturnType<typeof signedIn>) {
 }
 
 describe("mess switcher: what it shows", () => {
-  it("names the mess being managed, without a dropdown, when there is only one", async () => {
+  it("shows just the mess name as a dropdown, even with one mess, ending with \"+ Add mess\"", async () => {
     withLists(signedIn([A]));
-    renderApp(`/m/${MESS_A}/students`);
-    const header = await screen.findByRole("banner");
-    expect(within(header).getByText("Annapurna Mess")).toBeTruthy();
-    expect(within(header).getByText("Mess")).toBeTruthy();
-    expect(within(header).queryByRole("combobox")).toBeNull();
+    const { user } = renderApp(`/m/${MESS_A}/students`);
+    await screen.findByText("Ravi of Annapurna");
+    const options = within(switcher()).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["Annapurna Mess", "+ Add mess"]);
+    expect(switcher().value).toBe(MESS_A);
+    expect(within(screen.getByRole("banner")).getByText("Mess").className).toContain("sr-only"); // no visible "Mess" label
+
+    await user.selectOptions(switcher(), "+ Add mess");
+    await waitFor(() => expect(currentUrl()).toBe("/new-mess"));
   });
 
   it("offers only the messes the user manages as a messwala, in name order, with the current one selected", async () => {
@@ -234,6 +243,6 @@ describe("mess switcher: staying correct", () => {
     withLists(signedIn([A, B]));
     renderApp(`/m/${MESS_A}/students`);
     await screen.findByText("Ravi of Annapurna");
-    expect(within(screen.getByRole("banner")).getByText("Asha")).toBeTruthy();
+    expect(within(screen.getByRole("complementary")).getByText("Asha")).toBeTruthy();
   });
 });

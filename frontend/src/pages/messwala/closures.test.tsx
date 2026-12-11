@@ -55,13 +55,15 @@ function setup() {
 }
 
 describe("closures and holidays", () => {
-  it("lists upcoming and past closures and weekly offs, with kind, scope and who recorded them", async () => {
+  it("lists upcoming closures and weekly offs, with kind, scope and who recorded them (no past-31-days list)", async () => {
     setup();
     renderApp(PAGE);
     expect(await screen.findByRole("heading", { name: "Closures and holidays" })).toBeTruthy();
     const lists = await screen.findAllByRole("list", { name: "Closures" });
+    expect(lists).toHaveLength(1);
     expect(lists[0]!.textContent).toMatch(/Whole day.*Holiday.*Christmas/);
-    expect(lists[1]!.textContent).toMatch(/Lunch.*Emergency.*Recorded later.*Gas leak/);
+    expect(screen.queryByText(/Gas leak/)).toBeNull(); // a past closure
+    expect(screen.queryByRole("heading", { name: /Past 31 days/ })).toBeNull();
     expect(screen.getByRole("list", { name: "Weekly offs" }).textContent).toMatch(/Every Sunday.*Whole day.*Sunday off/);
     // Never a phone number or member list.
     expect(document.body.textContent).not.toMatch(/\+91/);

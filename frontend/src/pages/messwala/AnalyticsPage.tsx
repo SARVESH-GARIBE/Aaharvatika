@@ -1,16 +1,16 @@
-import { ANALYTICS_GRANULARITIES, ANALYTICS_LIMITS, PERMISSIONS, type AnalyticsBucket, type AnalyticsGranularity, type AnalyticsResponse } from "@aaharvatika/shared";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { ANALYTICS_GRANULARITIES, PERMISSIONS, type AnalyticsBucket, type AnalyticsGranularity, type AnalyticsResponse } from "@aaharvatika/shared";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
-import { buttonClass, inputClass, linkClass } from "../../components/ui/styles";
+import { buttonClass, linkClass } from "../../components/ui/styles";
 import { analyticsCsvUrl } from "../../features/analytics/analytics.api";
 import { useAnalytics } from "../../features/analytics/analytics.queries";
 import { ColumnChart, type ChartSeries } from "../../features/analytics/ColumnChart";
-import { compactRupees, countText, growthText, longBucketLabel, rangeText, shiftDay, shortBucketLabel } from "../../features/analytics/format";
+import { compactRupees, countText, growthText, longBucketLabel, shiftDay, shortBucketLabel } from "../../features/analytics/format";
 import { can } from "../../features/auth/permissions";
 import { formatPaise } from "../../features/billing/money";
 import { Amount, Section, StatCard } from "../../features/billing/ui";
@@ -66,20 +66,20 @@ function Analytics({ messId }: { messId: string }) {
 
   const a = query.data;
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
-        eyebrow="Billing"
-        title="Business analytics"
-        description="Billed is what students were charged; received is cash. They are shown side by side and never added together."
+        title="Analytics"
         actions={
           a ? (
-            <a href={analyticsCsvUrl(messId, { from: a.range.from, to: a.range.to, granularity: a.range.granularity })} className={buttonClass("secondary")} download>
-              Download CSV
-            </a>
+            <>
+              <Presets a={a} onChange={set} />
+              <a href={analyticsCsvUrl(messId, { from: a.range.from, to: a.range.to, granularity: a.range.granularity })} className={buttonClass("secondary", "sm")} download>
+                Download CSV
+              </a>
+            </>
           ) : null
         }
       />
-      {a ? <Filters a={a} onChange={set} /> : null}
 
       {query.isPending ? (
         <ListSkeleton label="Loading analytics…" rows={4} />
@@ -89,14 +89,16 @@ function Analytics({ messId }: { messId: string }) {
           <Button onClick={() => void query.refetch()}>Try again</Button>
         </div>
       ) : a ? (
-        <div className={`space-y-5 transition-opacity ${query.isFetching ? "opacity-60" : ""}`} aria-busy={query.isFetching}>
+        <div className={`space-y-4 transition-opacity ${query.isFetching ? "opacity-60" : ""}`} aria-busy={query.isFetching}>
           {query.isError ? <Alert tone="error">{describeError(query.error).message}</Alert> : null}
-          <Notes a={a} />
           <Kpis a={a} messId={messId} />
-          <Charts a={a} messId={messId} selected={selected} onSelect={(k) => setSelected((s) => (s === k ? null : k))} />
-          <div className="grid gap-5 lg:grid-cols-2">
+          <Charts a={a} selected={selected} onSelect={(k) => setSelected((s) => (s === k ? null : k))} />
+          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
             <MealPerformance a={a} />
             <Balances a={a} messId={messId} />
+            <Section title="Breakdown">
+              {bucket(a, selected) ? <BucketDetail a={a} b={bucket(a, selected)!} messId={messId} /> : <p className="text-sm text-slate-500">Select a column for details.</p>}
+            </Section>
           </div>
         </div>
       ) : null}
@@ -104,95 +106,34 @@ function Analytics({ messId }: { messId: string }) {
   );
 }
 
-const PRESETS: Array<{ label: string; days: number | "month" }> = [
-  { label: "7 days", days: 7 },
-  { label: "30 days", days: 30 },
-  { label: "90 days", days: 90 },
-  { label: "This month", days: "month" },
-  { label: "12 months", days: 365 },
+const bucket = (a: AnalyticsResponse, key: string | null) => a.buckets.find((b) => b.key === key) ?? null;
+
+/** The three periods, each ending on the mess's today (the server's business date). */
+const PRESETS: Array<{ label: string; days: number; by?: AnalyticsGranularity }> = [
+  { label: "7 Days", days: 7 },
+  { label: "1 Month", days: 30 },
+  { label: "12 Months", days: 365, by: "month" },
 ];
 
-/** One row above everything it scopes: presets first, then a custom range and grouping. */
-function Filters({ a, onChange }: { a: AnalyticsResponse; onChange: (n: { from?: string; to?: string; by?: AnalyticsGranularity }) => void }) {
-  const id = useId();
+function Presets({ a, onChange }: { a: AnalyticsResponse; onChange: (n: { from?: string; to?: string; by?: AnalyticsGranularity }) => void }) {
   const today = a.businessDate;
-  const presetFrom = (p: (typeof PRESETS)[number]) => (p.days === "month" ? `${today.slice(0, 7)}-01` : shiftDay(today, -(p.days - 1)));
-  const [from, setFrom] = useState(a.range.from);
-  const [to, setTo] = useState(a.range.to);
-  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
   return (
-    <div role="group" aria-label="Period" className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-white p-2 shadow-card">
-      <div className="flex flex-wrap gap-1">
-        {PRESETS.map((p) => {
-          const on = a.range.to === today && a.range.from === presetFrom(p);
-          return (
-            <Button
-              key={p.label}
-              size="sm"
-              variant={on ? "primary" : "ghost"}
-              aria-pressed={on}
-              onClick={() => {
-                const f = presetFrom(p);
-                setFrom(f);
-                setTo(today);
-                onChange({ from: f, to: today });
-              }}
-            >
-              {p.label}
-            </Button>
-          );
-        })}
-      </div>
-      <form
-        className="ml-auto flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onChange({ from, to });
-        }}
-      >
-        <label className="text-xs text-slate-600" htmlFor={`${id}-f`}>
-          From
-          <input id={`${id}-f`} type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} className={`${inputClass} mt-0.5 block min-h-9 py-0`} />
-        </label>
-        <label className="text-xs text-slate-600" htmlFor={`${id}-t`}>
-          To
-          <input id={`${id}-t`} type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} className={`${inputClass} mt-0.5 block min-h-9 py-0`} />
-        </label>
-        <Button size="sm" type="submit" disabled={!DATE_RE.test(from) || !DATE_RE.test(to) || from > to || days > ANALYTICS_LIMITS.maxDays}>
-          Apply
-        </Button>
-      </form>
-      <label className="text-xs text-slate-600" htmlFor={`${id}-g`}>
-        Group by
-        <select
-          id={`${id}-g`}
-          value={a.range.granularity}
-          onChange={(e) => onChange({ from: a.range.from, to: a.range.to, by: e.target.value as AnalyticsGranularity })}
-          className={`${inputClass} mt-0.5 block min-h-9 w-auto py-0 pr-8`}
-        >
-          <option value="day" disabled={a.range.days > ANALYTICS_LIMITS.maxDailyDays}>
-            Day
-          </option>
-          <option value="week">Week</option>
-          <option value="month">Month</option>
-        </select>
-      </label>
-    </div>
-  );
-}
-
-/** Honest limits of the data, stated once. */
-function Notes({ a }: { a: AnalyticsResponse }) {
-  const before = a.range.from < a.historySince;
-  const open = a.buckets.some((b) => b.cycleState === "OPEN");
-  return (
-    <div className="space-y-1 text-sm text-slate-600">
-      <p>
-        {rangeText(a.range.from, a.range.to)} ({a.range.days} {a.range.days === 1 ? "day" : "days"}, mess time {a.timeZone}).{" "}
-        {a.previous.available ? `Compared with ${rangeText(a.previous.from, a.previous.to)}${a.previous.partial ? " (only partly covered: the mess started during it)" : ""}.` : "No earlier period to compare with: the mess had not started."}
-      </p>
-      {before ? <p>The mess started on {rangeText(a.historySince, a.historySince)}; earlier dates show “no data”, not zero.</p> : null}
-      {open ? <p>Months whose billing cycle is still open are provisional: more charges and credits can still be posted to them.</p> : null}
+    <div role="group" aria-label="Period" className="inline-flex rounded-full border border-line bg-white p-0.5 shadow-card">
+      {PRESETS.map((p) => {
+        const from = shiftDay(today, -(p.days - 1));
+        const on = a.range.to === today && a.range.from === from;
+        return (
+          <button
+            key={p.label}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange({ from, to: today, ...(p.by ? { by: p.by } : {}) })}
+            className={`min-h-8 whitespace-nowrap rounded-full px-3 text-[0.8125rem] font-medium transition-colors duration-150 ${on ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-canvas hover:text-charcoal"}`}
+          >
+            {p.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -212,7 +153,7 @@ function Kpis({ a, messId }: { a: AnalyticsResponse; messId: string }) {
   const t = a.totals;
   const av = a.previous.available;
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
       <StatCard label="Billed (net)" hint={<Delta pct={a.growth.billed} available={av} />}>
         <Amount paise={t.billedPaise} />
       </StatCard>
@@ -235,7 +176,7 @@ function Kpis({ a, messId }: { a: AnalyticsResponse; messId: string }) {
   );
 }
 
-function Charts({ a, messId, selected, onSelect }: { a: AnalyticsResponse; messId: string; selected: string | null; onSelect: (k: string) => void }) {
+function Charts({ a, selected, onSelect }: { a: AnalyticsResponse; selected: string | null; onSelect: (k: string) => void }) {
   const g = a.range.granularity;
   const labels = { shortLabel: (b: AnalyticsBucket) => shortBucketLabel(b, g), longLabel: (b: AnalyticsBucket) => longBucketLabel(b, g), selected, onSelect };
   const money: ChartSeries[] = useMemo(
@@ -245,27 +186,16 @@ function Charts({ a, messId, selected, onSelect }: { a: AnalyticsResponse; messI
     ],
     [],
   );
-  const bucket = a.buckets.find((b) => b.key === selected) ?? null;
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <div className="space-y-5">
-        <Section title="Money">
-          <ColumnChart title="Billed vs received" buckets={a.buckets} series={money} format={formatPaise} axisFormat={compactRupees} {...labels} />
-          <p className="mt-2 text-xs text-slate-600">
-            Billed is dated when a charge or credit is posted: plan fees are posted when a billing month opens, so billed moves in steps. Received is cash on the day it was recorded; reversed payments are not counted.
-          </p>
-        </Section>
-        <div className="grid gap-5 md:grid-cols-2">
-          <Section title="Meals">
-            <ColumnChart title="Meals served" buckets={a.buckets} series={[{ key: "served", label: "Meals served", color: BILLED, value: (b) => b.mealsServed }]} format={countText} axisFormat={countText} {...labels} />
-          </Section>
-          <Section title="Students">
-            <ColumnChart title="New students" buckets={a.buckets} series={[{ key: "new", label: "New students", color: BILLED, value: (b) => b.newStudents }]} format={countText} axisFormat={countText} {...labels} />
-          </Section>
-        </div>
-      </div>
-      <Section title="Breakdown">
-        {bucket ? <BucketDetail a={a} b={bucket} messId={messId} /> : <p className="text-sm text-slate-600">Select a column in any chart to see that {g}’s breakdown.</p>}
+    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      <Section title="Money">
+        <ColumnChart title="Billed vs received" buckets={a.buckets} series={money} format={formatPaise} axisFormat={compactRupees} {...labels} />
+      </Section>
+      <Section title="Meals">
+        <ColumnChart title="Meals served" buckets={a.buckets} series={[{ key: "served", label: "Meals served", color: BILLED, value: (b) => b.mealsServed }]} format={countText} axisFormat={countText} {...labels} />
+      </Section>
+      <Section title="Students">
+        <ColumnChart title="New students" buckets={a.buckets} series={[{ key: "new", label: "New students", color: BILLED, value: (b) => b.newStudents }]} format={countText} axisFormat={countText} {...labels} />
       </Section>
     </div>
   );
@@ -371,7 +301,6 @@ function MealPerformance({ a }: { a: AnalyticsResponse }) {
               })}
             </tbody>
           </table>
-          <p className="mt-2 text-xs text-slate-600">“—” means there is no earlier figure to compare with.</p>
         </div>
       )}
     </Section>
@@ -393,9 +322,9 @@ function Balances({ a, messId }: { a: AnalyticsResponse; messId: string }) {
         Due <Amount paise={s.duePaise} /> · in credit <Amount paise={s.creditPaise} />
       </p>
       {s.topOwing.length === 0 ? (
-        <EmptyState title="No dues">Every student account is settled or in credit.</EmptyState>
+        <EmptyState title="No dues" />
       ) : (
-        <ul aria-label="Largest dues" className="mt-3 divide-y divide-line rounded-lg border border-line">
+        <ul aria-label="Largest dues" className="mt-3 divide-y divide-line rounded-xl border border-line">
           {s.topOwing.map((x) => (
             <li key={x.memberId} className="flex items-center gap-3 px-3 py-2 text-sm">
               <Link to={`/m/${messId}/billing/accounts/${x.memberId}`} className={`${linkClass} font-semibold`}>

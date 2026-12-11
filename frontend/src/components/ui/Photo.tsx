@@ -50,7 +50,7 @@ export function Photo({ src, aspect = "aspect-[4/3]", className = "", placeholde
           draggable={false}
           onLoad={() => setState("loaded")}
           onError={() => setState("failed")}
-          className={`absolute inset-0 size-full object-cover transition-[opacity,transform] duration-300 ${state === "loaded" ? "opacity-100" : "opacity-0"} ${imgClassName}`}
+          className={`absolute inset-0 size-full object-cover transition-opacity duration-300 ${state === "loaded" ? "opacity-100" : "opacity-0"} ${imgClassName}`}
         />
       ) : null}
     </div>

@@ -53,7 +53,7 @@ function setup() {
 }
 
 describe("the messwala's published menu", () => {
-  it("shows this week from the server's today: dates, meal times, items, notes, custom meals and closures, read-only", async () => {
+  it("shows this week from the server's today: today in full, the other days as published or not, read-only", async () => {
     const api = setup();
     renderApp(PAGE);
     expect(await screen.findByRole("heading", { name: "Published menu", level: 1 })).toBeTruthy();
@@ -63,8 +63,12 @@ describe("the messwala's published menu", () => {
     expect(lunch.textContent).toContain("Serves 12:00–14:30");
     expect(lunch.textContent).toContain("May still change until 11:30");
     expect(screen.getByRole("listitem", { name: /^Evening snacks, / }).textContent).toContain("Samosa");
-    expect(screen.getByText(/Guru Nanak Jayanti/)).toBeTruthy();
-    expect(screen.getAllByText("Nothing has been published for this day yet.")).toHaveLength(5);
+    // The rest of the week: only the date and whether each meal is published (a closure says closed).
+    const rest = within(screen.getByRole("list", { name: "This week" })).getAllByRole("listitem");
+    expect(rest).toHaveLength(6);
+    expect(rest[0]?.textContent).toMatch(/Tue.*8 Dec.*Breakfast: Closed.*Lunch: Closed/);
+    expect(rest[1]?.textContent).toMatch(/Wed.*9 Dec.*Breakfast: Not published.*Lunch: Not published/);
+    expect(screen.queryByText(/Guru Nanak Jayanti/)).toBeNull();
 
     // One read of the published menus, for TODAY's week; nothing from the draft side.
     expect(api.callsTo("GET", PUBLISHED).map((c) => c.query)).toEqual([{ from: TODAY, to: shift(TODAY, 6) }]);
@@ -76,18 +80,25 @@ describe("the messwala's published menu", () => {
     expect(within(main).getByRole("link", { name: "Edit in the menu calendar" }).getAttribute("href")).toBe(`/m/${MESS_A}/menus?from=${TODAY}`);
   });
 
-  it("moves week by week and back to this week", async () => {
+  it("\"See menus\" shows every day of a week in full, any week by date, and comes back to this week", async () => {
     const api = setup();
     const { user } = renderApp(PAGE);
     await screen.findAllByRole("listitem", { name: /^Lunch, / });
-    await user.click(screen.getByRole("button", { name: "Next week" }));
+    expect(screen.queryByRole("button", { name: /Previous week|Next week/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "See menus" }));
+    await waitFor(() => expect(currentUrl()).toBe(`${PAGE}?view=all`));
+    expect(await screen.findByText(/Guru Nanak Jayanti/)).toBeTruthy();
+    expect(screen.getAllByText("Nothing has been published for this day yet.")).toHaveLength(5);
+
+    await user.click(screen.getByRole("button", { name: "Choose date" }));
+    const calendar = screen.getByRole("dialog", { name: "Choose date" });
+    await user.click(within(calendar).getByRole("button", { name: /^Monday, 14 December 2026/ }));
     await waitFor(() => expect(currentUrl()).toBe(`${PAGE}?from=${shift(TODAY, 7)}`));
     await waitFor(() => expect(api.callsTo("GET", PUBLISHED).at(-1)?.query).toEqual({ from: shift(TODAY, 7), to: shift(TODAY, 13) }));
-    await user.click(screen.getByRole("button", { name: "Previous week" }));
-    await user.click(screen.getByRole("button", { name: "Previous week" }));
-    await waitFor(() => expect(currentUrl()).toBe(`${PAGE}?from=${shift(TODAY, -7)}`));
+
     await user.click(screen.getByRole("button", { name: "This week" }));
     await waitFor(() => expect(currentUrl()).toBe(PAGE));
+    expect(await screen.findByRole("list", { name: "This week" })).toBeTruthy();
   });
 
   it("is for the messwala of an approved mess; kitchen staff never reach it", async () => {

@@ -2,7 +2,7 @@ import { enrollStudentRequestSchema, type StudentDetailResponse, type StudentRes
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import { Button } from "../../components/ui/Button";
+import { Button, CancelButton } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { mapEnrollError, type EnrollFailure } from "./enroll-errors";
 import { useStudentActions } from "./students.queries";
@@ -162,10 +162,8 @@ export function EnrollStudentDialog({ messId, replaces, onClose, onEnrolled }: P
           </Alert>
         ) : null}
 
-        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-          <Button onClick={onClose} disabled={enroll.isPending}>
-            Cancel
-          </Button>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <CancelButton onClick={onClose} disabled={enroll.isPending} />
           <Button type="submit" variant="primary" loading={enroll.isPending} disabled={askToAcknowledge === true && !acknowledge}>
             {replaces ? "Enroll correct number" : "Add student"}
           </Button>

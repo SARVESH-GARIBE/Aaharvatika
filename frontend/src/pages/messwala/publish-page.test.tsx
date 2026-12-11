@@ -332,7 +332,7 @@ describe("publishing: mess status, roles and navigation", () => {
     expect(currentUrl()).toBe(publishPage);
     expect(screen.getByRole("button", { name: PUBLISH_LABEL })).toBeTruthy();
 
-    await user.click(screen.getByRole("link", { name: "← Menu calendar" }));
+    await user.click(screen.getByRole("link", { name: "Back to Menu calendar" }));
     expect(screen.getByRole("dialog", { name: "Leave without saving?" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -354,7 +354,7 @@ describe("publishing: mess status, roles and navigation", () => {
     renderApp(publishPage);
     await screen.findByRole("heading", { name: "Publish menus" });
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Menus" }).className).toContain("bg-brand-600");
-    expect(within(nav).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-600");
+    expect(within(nav).getByRole("link", { name: "Menus" }).className).toContain("bg-brand-50");
+    expect(within(nav).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-50");
   });
 });

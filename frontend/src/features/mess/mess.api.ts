@@ -21,6 +21,7 @@ const e = encodeURIComponent;
 
 export const createMess = (body: CreateMessRequest) => api<MessResponse>("/messes", { method: "POST", body });
 export const getMess = (messId: string, signal?: AbortSignal) => api<MessResponse>(m(messId), sig(signal));
+export const setCity = (messId: string, city: string) => api<MessResponse>(`${m(messId)}/city`, { method: "PUT", body: { city } });
 export const setTimeZone = (messId: string, timeZone: string) => api<MessTimeZoneResponse>(`${m(messId)}/time-zone`, { method: "PUT", body: { timeZone } });
 
 // Meal types and service windows (menus:manage; work while the mess is PENDING).

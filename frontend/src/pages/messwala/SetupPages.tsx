@@ -1,4 +1,6 @@
+import { IMAGES } from "../../lib/images";
 import {
+  MAHARASHTRA_CITIES,
   MAX_IMPORT_ROWS,
   PERMISSIONS,
   serviceWindowRequestSchema,
@@ -17,18 +19,17 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
-import { cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
+import { backLinkClass, cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { FormDialog, Section, Select, TextInput } from "../../features/billing/ui";
 import { parseStudentCsv, STUDENT_CSV_TEMPLATE } from "../../features/mess/csv";
-import { useMembers, useMenuSettings, useSetupActions, useStaffActions, useStudentSetupActions } from "../../features/mess/mess.queries";
+import { useMembers, useMenuSettings, useMessProfile, useSetupActions, useStaffActions, useStudentSetupActions } from "../../features/mess/mess.queries";
 import { useAllMealTypes } from "../../features/publishing/publishing.queries";
-import { ArrowDownIcon, ArrowUpIcon } from "../../components/ui/icons";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon } from "../../components/ui/icons";
 import { useTemplates } from "../../features/templates/templates.queries";
 import { describeError } from "../../lib/errors";
 import { useMess } from "../../routes/mess-context";
-import { timeZoneOptions } from "../OnboardingPages";
 
 function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;
@@ -68,15 +69,57 @@ export function MessSetupPage() {
   return <Setup messId={membership.messId} status={membership.messStatus} messName={membership.messName} />;
 }
 
+/** The mess's Maharashtra city: chosen from the fixed list, saved on its own. */
+function CityPicker({ messId }: { messId: string }) {
+  const profile = useMessProfile(messId);
+  const actions = useSetupActions(messId);
+  const toast = useToast();
+  const [city, setCity] = useState<string | null>(null);
+  const cityId = useId();
+  if (profile.isPending) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (profile.isError) return <ErrorNote error={profile.error} />;
+  const saved = profile.data.city;
+  const value = city ?? saved ?? "";
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-56">
+          <label htmlFor={cityId} className={labelClass}>
+            City
+          </label>
+          <select id={cityId} value={value} onChange={(e) => setCity(e.target.value)} className={inputClass}>
+            {saved === null ? (
+              <option value="" disabled>
+                Choose a city
+              </option>
+            ) : null}
+            {MAHARASHTRA_CITIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Button
+          loading={actions.setCity.isPending}
+          disabled={value === "" || value === saved}
+          onClick={() => actions.setCity.mutate(value, { onSuccess: () => (setCity(null), toast.show("success", `City set to ${value}.`)) })}
+        >
+          Save city
+        </Button>
+      </div>
+      <ErrorNote error={actions.setCity.error} />
+    </>
+  );
+}
+
 function Setup({ messId, status, messName }: { messId: string; status: "PENDING" | "ACTIVE" | "SUSPENDED"; messName: string }) {
   const types = useAllMealTypes(messId);
   const actions = useSetupActions(messId);
   const toast = useToast();
-  const [zone, setZone] = useState<string | null>(null);
   const [newType, setNewType] = useState("");
   const [timing, setTiming] = useState<MealTypeResponse | null>(null);
   const [renaming, setRenaming] = useState<MealTypeResponse | null>(null);
-  const zoneId = useId();
 
   if (types.isPending) return <ListSkeleton label="Loading the mess setup…" rows={3} />;
   if (types.isError) {
@@ -90,8 +133,6 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
     );
   }
   const t = types.data;
-  const zoneValue = zone ?? t.timeZone;
-  const windowsExist = t.items.some((i) => i.currentWindow || i.upcomingWindows.length > 0);
   // The order meals are shown in everywhere (menus, kitchen, Today). Only active types are ordered.
   const active = t.items.filter((i) => !i.archived);
   const move = (id: string, by: -1 | 1) => {
@@ -106,7 +147,7 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Mess" title="Mess setup" description={`${messName}: time zone, meals and their service times, and the default menu template.`} />
+      <PageHeader eyebrow="Mess" title="Mess setup" description={messName} />
 
       {status === "PENDING" ? (
         <Alert tone="warning" title="Waiting for approval">
@@ -117,34 +158,8 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
         <Alert tone="success" title="This mess is approved and active" />
       )}
 
-      <Section title="Time zone">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-64">
-            <label htmlFor={zoneId} className={labelClass}>
-              Mess time zone
-            </label>
-            <select id={zoneId} value={zoneValue} onChange={(e) => setZone(e.target.value)} className={inputClass} disabled={windowsExist}>
-              {[t.timeZone, ...timeZoneOptions().filter((z) => z !== t.timeZone)].map((z) => (
-                <option key={z} value={z}>
-                  {z}
-                </option>
-              ))}
-            </select>
-          </div>
-          {!windowsExist ? (
-            <Button
-              loading={actions.setTimeZone.isPending}
-              disabled={zoneValue === t.timeZone}
-              onClick={() => actions.setTimeZone.mutate(zoneValue, { onSuccess: () => (setZone(null), toast.show("success", `Time zone set to ${zoneValue}.`)) })}
-            >
-              Save time zone
-            </Button>
-          ) : null}
-        </div>
-        <p className="mt-2 text-xs text-slate-600">
-          {windowsExist ? "Fixed: this mess already has service times or menus, which are written in this zone." : "Set it before the first service times: it cannot change afterwards."}
-        </p>
-        <ErrorNote error={actions.setTimeZone.error} />
+      <Section title="Location">
+        <CityPicker messId={messId} />
       </Section>
 
       <Section title="Meals and service times">
@@ -263,7 +278,7 @@ function ServiceWindowDialog({ meal, businessDate, pending, error, onClose, onSa
         <TextInput label="Starts at" placeholder="12:00" value={startsAt} onChange={setStartsAt} hint="24-hour, HH:MM" />
         <TextInput label="Ends at" placeholder="14:30" value={endsAt} onChange={setEndsAt} />
       </div>
-      <TextInput label="From" type="date" value={effectiveFrom} onChange={setEffectiveFrom} hint="New times apply from this date. Days already started, and meals whose menu is locked, keep their times." error={fieldError} />
+      <TextInput label="From" type="date" value={effectiveFrom} onChange={setEffectiveFrom} hint="Started days and locked meals keep their times." error={fieldError} />
     </FormDialog>
   );
 }
@@ -272,7 +287,7 @@ function RenameMealTypeDialog({ meal, pending, error, onClose, onSave }: { meal:
   const [name, setName] = useState(meal.name);
   return (
     <FormDialog title={`Rename ${meal.name}`} onClose={onClose} pending={pending} error={error} submitLabel="Rename" onSubmit={() => name.trim() && onSave(name.trim())}>
-      <TextInput label="Name" value={name} onChange={setName} hint="Published menus keep the name they were published with." />
+      <TextInput label="Name" value={name} onChange={setName}  />
     </FormDialog>
   );
 }
@@ -350,7 +365,6 @@ function Staff({ messId }: { messId: string }) {
       <PageHeader
         eyebrow="Mess"
         title="Staff"
-        description="Messwalas run the mess. Kitchen staff see published menus and scan meal passes; they never see students' phone numbers or the student list."
         actions={
           <Button variant="primary" onClick={() => (actions.add.reset(), setDialog({ kind: "add" }))}>
             Add staff
@@ -365,15 +379,15 @@ function Staff({ messId }: { messId: string }) {
           <Button onClick={() => void members.refetch()}>Try again</Button>
         </>
       ) : staff.length === 0 ? (
-        <EmptyState title="No staff yet" />
+        <EmptyState title="No staff yet" image={IMAGES.emptyStates.emptyPlate} />
       ) : (
-        <ul aria-label="Staff" className="divide-y divide-line rounded-lg border border-line bg-white shadow-card">
+        <ul aria-label="Staff" className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
           {staff.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-sm">
               <span className="font-semibold">{s.name}</span>
               <span className="text-slate-600">{s.email}</span>
               <Badge tone={s.role === "MESSWALA" ? "brand" : "info"}>{ROLE_LABEL[s.role as StaffRole]}</Badge>
-              {s.deactivatedAt ? <Badge tone="neutral">Deactivated</Badge> : null}
+              {s.deactivatedAt ? <Badge tone="neutral">Disabled</Badge> : null}
               <span className="ml-auto flex flex-wrap gap-2">
                 {s.deactivatedAt ? (
                   <Button size="xs" onClick={() => (actions.reactivate.reset(), setDialog({ kind: "reactivate", member: s }))}>
@@ -382,10 +396,10 @@ function Staff({ messId }: { messId: string }) {
                 ) : (
                   <>
                     <Button size="xs" onClick={() => (actions.changeRole.reset(), setDialog({ kind: "role", member: s }))}>
-                      Change role…
+                      Role
                     </Button>
                     <Button size="xs" variant="ghost" onClick={() => (actions.deactivate.reset(), setDialog({ kind: "deactivate", member: s }))}>
-                      Deactivate…
+                      Disable
                     </Button>
                   </>
                 )}
@@ -419,13 +433,13 @@ function Staff({ messId }: { messId: string }) {
       ) : null}
       {dialog?.kind === "deactivate" ? (
         <ConfirmDialog
-          title={`Deactivate ${dialog.member.name}?`}
-          confirmLabel="Deactivate"
+          title={`Disable ${dialog.member.name}?`}
+          confirmLabel="Disable"
           tone="danger"
           pending={actions.deactivate.isPending}
           error={actions.deactivate.error}
           onCancel={() => setDialog(null)}
-          onConfirm={() => actions.deactivate.mutate(dialog.member.id, { onSuccess: () => done("Membership deactivated.") })}
+          onConfirm={() => actions.deactivate.mutate(dialog.member.id, { onSuccess: () => done("Staff member disabled.") })}
         >
           <p>They lose access to this mess at once. The membership and its history are kept, and it can be reactivated later.</p>
         </ConfirmDialog>
@@ -552,11 +566,11 @@ function Import({ messId }: { messId: string }) {
   return (
     <div className="space-y-5">
       <nav aria-label="Students" className="text-sm">
-        <Link to={`/m/${encodeURIComponent(messId)}/students`} className={linkClass}>
-          ← All students
+        <Link to={`/m/${encodeURIComponent(messId)}/students`} className={backLinkClass} aria-label="Back to All students" title="Back to All students">
+          <ArrowLeftIcon className="size-4" />
         </Link>
       </nav>
-      <PageHeader eyebrow="Students" title="Import students from a CSV file" description="One row per student: name and Indian mobile number. Rows are checked one by one; a bad row never stops the others, and nobody is enrolled twice." />
+      <PageHeader eyebrow="Students" title="Import students from a CSV file" description="One row per student: name and Indian mobile number." />
       <div className={`${cardClass} space-y-4 p-5`}>
         <p className="text-sm">
           <a href={template} download="aaharvatika-students-template.csv" className={linkClass}>

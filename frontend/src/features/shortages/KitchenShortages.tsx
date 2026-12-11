@@ -24,7 +24,7 @@ export function KitchenShortages({ meals }: { meals: TodayMealView[] }) {
   const reportable = meals.filter((m) => m.menu && !m.closure && m.service && m.service.phase !== "ENDED");
 
   return (
-    <section aria-labelledby="shortage-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
+    <section aria-labelledby="shortage-heading" className="rounded-xl border border-line bg-white shadow-card p-4 sm:p-5">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 id="shortage-heading" className="text-base font-semibold">
           Shortages
@@ -40,7 +40,6 @@ export function KitchenShortages({ meals }: { meals: TodayMealView[] }) {
           Report shortage
         </Button>
       </div>
-      <p className="text-sm text-slate-600">The messwala decides whether students who have not collected yet are told on WhatsApp.</p>
       {list.isError ? <p className="mt-2 text-sm text-red-800">{describeError(list.error).message}</p> : null}
       {list.data && list.data.items.length > 0 ? (
         <ul aria-label="Reported today" className="mt-3 divide-y divide-line">

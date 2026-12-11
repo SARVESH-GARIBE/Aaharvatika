@@ -2,7 +2,8 @@ import { PERMISSIONS, type LedgerEntryType, type MealAdjustmentKind } from "@aah
 import { useId, type ReactNode } from "react";
 import { Alert } from "../../components/ui/Alert";
 import { Badge, type BadgeTone } from "../../components/ui/Badge";
-import { Button } from "../../components/ui/Button";
+import { Button, CancelButton } from "../../components/ui/Button";
+import { DateInput } from "../../components/ui/DateInput";
 import { Modal } from "../../components/ui/Modal";
 import { cardClass, fieldErrorClass, hintClass, inputClass, labelClass, textareaClass } from "../../components/ui/styles";
 import { useMess } from "../../routes/mess-context";
@@ -124,10 +125,10 @@ export const ADJUSTMENT_RULE: Record<MealAdjustmentKind, string> = {
 
 export function StatCard({ label, children, hint, tone = "plain" }: { label: string; children: ReactNode; hint?: ReactNode; tone?: "plain" | "pending" }) {
   return (
-    <div className={`${cardClass} p-4 ${tone === "pending" ? "border-dashed bg-canvas" : ""}`}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{label}</p>
+    <div className={`${cardClass} p-4 hover:shadow-raised ${tone === "pending" ? "border-dashed bg-canvas" : ""}`}>
+      <p className="text-xs font-medium text-slate-500">{label}</p>
       <div className="mt-1.5 text-xl font-semibold text-charcoal">{children}</div>
-      {hint ? <div className="mt-1 text-xs text-slate-600">{hint}</div> : null}
+      {hint ? <div className="mt-1 text-xs text-slate-500">{hint}</div> : null}
     </div>
   );
 }
@@ -150,7 +151,7 @@ export function Section({ title, children, actions, id }: { title: string; child
 export function Field({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
     <div className={wide ? "sm:col-span-2" : ""}>
-      <dt className="text-xs font-medium uppercase tracking-wide text-slate-600">{label}</dt>
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
       <dd className="mt-0.5 break-words font-medium">{children}</dd>
     </div>
   );
@@ -204,7 +205,10 @@ export function TextInput({ label, value, onChange, hint, error, type = "text", 
 }) {
   return (
     <FormField label={label} hint={hint} error={error}>
-      {({ id, describedBy, invalid }) => (
+      {({ id, describedBy, invalid }) =>
+        type === "date" || type === "month" ? (
+          <DateInput id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={invalid} aria-describedby={describedBy} className={inputClass} />
+        ) : (
         <input
           id={id}
           type={type}
@@ -216,7 +220,8 @@ export function TextInput({ label, value, onChange, hint, error, type = "text", 
           aria-describedby={describedBy}
           className={inputClass}
         />
-      )}
+        )
+      }
     </FormField>
   );
 }
@@ -287,10 +292,8 @@ export function FormDialog({
       >
         <div className="space-y-4 text-sm text-slate-700">{children}</div>
         <ErrorNote error={error} />
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button onClick={onClose} disabled={pending}>
-            Cancel
-          </Button>
+        <div className="mt-6 flex items-center justify-end gap-2">
+          <CancelButton onClick={onClose} disabled={pending} />
           <Button type="submit" variant={tone} loading={pending} disabled={submitDisabled}>
             {submitLabel}
           </Button>

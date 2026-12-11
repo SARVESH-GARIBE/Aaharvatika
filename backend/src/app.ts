@@ -57,6 +57,12 @@ import { createPublicationService } from "./modules/menus/publication.service.js
 import { createPublishedMenuService } from "./modules/menus/published-menu.service.js";
 import { createTemplateService } from "./modules/menus/template.service.js";
 import { studentRouter } from "./modules/students/student.routes.js";
+import { attendanceRouter } from "./modules/attendance/attendance.routes.js";
+import { createAttendanceService } from "./modules/attendance/attendance.service.js";
+import { assistantRouter } from "./modules/assistant/assistant.routes.js";
+import { createAssistantService } from "./modules/assistant/assistant.service.js";
+import type { AssistantModel } from "./modules/assistant/gemini.client.js";
+import type { RateLimitRule } from "./modules/auth/rate-limits.js";
 import { whatsappRouter } from "./modules/whatsapp/whatsapp.routes.js";
 import { createWhatsAppService } from "./modules/whatsapp/whatsapp.service.js";
 import { createStudentService } from "./modules/students/student.service.js";
@@ -76,6 +82,8 @@ export interface AppConfig {
   whatsappDeliveryEnabled?: boolean;
   /** W5: the signed Meta webhook. Absent = no webhook route (providers "disabled" and "mock"). */
   whatsappWebhook?: { appSecret: string; verifyToken: string; phoneNumberId: string };
+  /** Assistant questions per user; defaults to DEFAULT_ASSISTANT_RATE_LIMIT. */
+  assistantRateLimit?: RateLimitRule;
 }
 
 export interface AppDependencies {
@@ -85,6 +93,8 @@ export interface AppDependencies {
   config: AppConfig;
   /** Live notification fan-out (PostgreSQL LISTEN). Absent: no live stream; clients refresh on focus. */
   notificationHub?: NotificationHub;
+  /** The assistant's language model (Gemini). Absent: the assistant reports itself disabled. */
+  assistantModel?: AssistantModel;
 }
 
 /** Largest JSON body accepted. Raise per-route only when a feature needs it. */
@@ -165,6 +175,10 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
+  app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
+  const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);
+  app.use("/api/v1/messes", assistantRouter(prisma, assistantService, "mess", config.assistantRateLimit));
+  app.use("/api/v1/kitchen", assistantRouter(prisma, assistantService, "kitchen", config.assistantRateLimit));
   app.use("/api/v1/messes", reportRouter(prisma, createReportService(prisma, cycleService)));
   app.use(
     "/api/v1/messes",

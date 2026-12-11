@@ -8,6 +8,7 @@ export type AuditAction =
   | "auth.login_failed"
   | "auth.logged_out"
   | "mess.created"
+  | "mess.city_changed"
   | "mess.status_changed"
   | "mess.time_zone_changed"
   | "member.added"
@@ -80,7 +81,9 @@ export type AuditAction =
   | "menu.share_link_disabled"
   | "inventory.item_created"
   | "inventory.item_updated"
-  | "inventory.stock_recorded";
+  | "inventory.stock_recorded"
+  | "attendance.marked"
+  | "attendance.corrected";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -102,7 +105,8 @@ export interface AuditEntry {
     | "weekly_off"
     | "whatsapp_invite"
     | "meal_shortage"
-    | "inventory_item";
+    | "inventory_item"
+  | "staff_attendance";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

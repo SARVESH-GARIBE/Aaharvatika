@@ -54,7 +54,7 @@ export function ShortagesPage() {
       ) : (
         <ul aria-label="Shortages" className="space-y-3">
           {list.data.items.map((s) => (
-            <li key={s.id} aria-label={describeShortage(s)} className="rounded-lg border border-line bg-white p-4 shadow-card">
+            <li key={s.id} aria-label={describeShortage(s)} className="rounded-xl border border-line bg-white p-4 shadow-card">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="flex-1 font-medium text-charcoal">{describeShortage(s)}</p>
                 <Badge tone={SHORTAGE_STATUS[s.status].tone}>{SHORTAGE_STATUS[s.status].label}</Badge>

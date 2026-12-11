@@ -11,7 +11,7 @@ import {
 import { useState, type FormEvent } from "react";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
-import { Button } from "../../components/ui/Button";
+import { Button, CancelButton } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { ApiError } from "../../lib/api-client";
 import { describeError } from "../../lib/errors";
@@ -93,9 +93,7 @@ export function IngredientDialog({ messId, item, onClose }: { messId: string; it
         />
         {save.isError ? <Alert tone="error">{describeError(save.error).message}</Alert> : null}
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
+          <CancelButton onClick={onClose} disabled={save.isPending} />
           <Button type="submit" variant="primary" loading={save.isPending}>
             {item ? "Save" : "Add ingredient"}
           </Button>
@@ -161,9 +159,7 @@ export function RecordStockDialog({ messId, item, businessDate, onClose }: { mes
           </Alert>
         ) : null}
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose} disabled={record.isPending}>
-            Cancel
-          </Button>
+          <CancelButton onClick={onClose} disabled={record.isPending} />
           <Button type="submit" variant="primary" loading={record.isPending}>
             Record
           </Button>
@@ -185,7 +181,7 @@ export function MovementHistory({ messId, itemId, title = "Stock history" }: { m
       ) : history.isError ? (
         <Alert tone="error">{describeError(history.error).message}</Alert>
       ) : rows.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line-strong bg-white/70 px-4 py-5 text-sm text-slate-600">No stock recorded yet.</p>
+        <p className="rounded-xl border border-dashed border-line-strong bg-white/70 px-4 py-5 text-sm text-slate-600">No stock recorded yet.</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-line bg-white">
           <table className="w-full min-w-[44rem] text-left text-sm">

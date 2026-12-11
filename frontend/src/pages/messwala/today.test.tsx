@@ -89,21 +89,16 @@ const owes = (n: number, name: string, balancePaise: number, memberStatus: "ACTI
 const by = { id: "", createdByName: "Owner", createdAt: `${TODAY}T05:00:00.000Z` };
 
 describe("the messwala Today dashboard", () => {
-  it("shows each meal's figures, status, portion changes and menu; closed meals are marked; attention items link to their screens", async () => {
+  it("shows compact meal cards (collected and menu status), and attention items linked to their screens", async () => {
     const api = signedIn();
-    api.on("GET", `/messes/${MESS_A}/today`, ok(today()));
+    api.on("GET", `/messes/${MESS_A}/today`, ok(today({ meals: [...today().meals, meal({ name: "Breakfast", menu: null })] })));
     money(api);
     const { user } = renderApp(`/m/${MESS_A}/today`);
     const lunch = await screen.findByRole("listitem", { name: "Lunch" });
-    expect(lunch.textContent).toMatch(/To prepare40Collected10Still to come27/);
-    expect(lunch.textContent).toContain("Provisional");
-    expect(lunch.textContent).toContain("40 on plan − 5 skipped + 2 extra meals + 3 guests");
-    expect(lunch.textContent).toContain("cutoff at 10:00"); // 04:30 UTC in Kolkata
-    expect(within(lunch).getByRole("list", { name: "Lunch portion changes" }).textContent).toBe("Roti: +6 / −2");
-    expect(lunch.textContent).toContain("Menu: Dal, Rice");
-    const dinner = screen.getByRole("listitem", { name: "Dinner" });
-    expect(dinner.textContent).toContain("Closed — nothing to prepare or collect (Gas leak).");
-    expect(dinner.textContent).not.toContain("To prepare");
+    expect(lunch.textContent).toBe("Lunch10 / 40 collectedPublished");
+    expect(screen.getByRole("listitem", { name: "Dinner" }).textContent).toBe("Dinner0 collectedClosed"); // no "/ 0"
+    expect(screen.getByRole("listitem", { name: "Breakfast" }).textContent).toContain("Not published");
+    expect(document.body.textContent).not.toMatch(/To prepare|on plan|Cooking:|portion/);
 
     const attention = screen.getByRole("list", { name: "Needs attention" });
     expect(attention.textContent).toContain("Tomorrow's menu is not published");
@@ -111,7 +106,7 @@ describe("the messwala Today dashboard", () => {
     await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/billing/cycles/c1`));
   });
 
-  it("is in the navigation; nothing to attend to is said plainly; errors are explained", async () => {
+  it("is in the navigation; says All clear; a small notice only when subscriptions are not configured", async () => {
     const api = signedIn();
     api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [], plansInUse: false })));
     money(api);
@@ -119,8 +114,9 @@ describe("the messwala Today dashboard", () => {
     const { user } = renderApp(`/m/${MESS_A}/students`);
     const nav = await screen.findByRole("navigation", { name: "Main" });
     await user.click(within(nav).getByRole("link", { name: "Today" }));
-    expect(await screen.findByText("Nothing needs attention right now.")).toBeTruthy();
-    expect(screen.getByText(/Meal plans are not in use yet/)).toBeTruthy();
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Needs attention" })).toBeNull();
+    expect(screen.getByText("Meal subscriptions are not configured yet.")).toBeTruthy();
   });
 
   it("a server error shows a message and a retry", async () => {
@@ -129,143 +125,70 @@ describe("the messwala Today dashboard", () => {
     money(api);
     renderApp(`/m/${MESS_A}/today`);
     expect(await screen.findByText("Something went wrong on the server. Please try again.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
   });
 
-  it("shows today's payments, outstanding dues with the largest balances linked to their accounts, and the next 30 days' closures", async () => {
+  it("shows money received, outstanding dues, active students and subscriptions", async () => {
     const api = signedIn();
     api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
-    const owing = dues([owes(1, "Asha", 50_000), owes(2, "Bharat", 300_000), owes(3, "Chetan", 10_000), owes(4, "Divya", 120_000, "INACTIVE"), owes(5, "Esha", 80_000), owes(6, "Farhan", 20_000)]);
     money(api, {
       pay: payments({ payments: { count: 3, amountPaise: 450_000 }, refunds: { count: 1, amountPaise: 20_000 } }),
-      owing,
+      owing: dues([owes(1, "Asha", 50_000), owes(2, "Bharat", 530_000)]),
+    });
+    api.on("GET", `/messes/${MESS_A}/billing/renewals`, ok(renewals({ summary: { activeStudents: 42, activeSubscriptions: 30, withoutSubscription: 12, withoutSubscriptionSample: [] } })));
+    renderApp(`/m/${MESS_A}/today`);
+    const stat = async (label: string) => (await screen.findByText(label)).parentElement!.textContent;
+    expect(await stat("Money received")).toMatch(/4,500.*3 payments today · ₹200(\.00)? refunded/);
+    expect(await stat("Outstanding dues")).toMatch(/5,800.*2 students owe/);
+    expect(await stat("Active students")).toMatch(/^Active students42/);
+    expect(await stat("Active subscriptions")).toMatch(/^Active subscriptions3012 without one$/);
+    expect(screen.getByRole("link", { name: "2 students owe" }).getAttribute("href")).toBe(`/m/${MESS_A}/billing/accounts`);
+    expect(screen.getByRole("link", { name: "12 without one" }).getAttribute("href")).toBe(`/m/${MESS_A}/students?subscription=none`);
+    expect(api.callsTo("GET", `/messes/${MESS_A}/billing/accounts`)[0]!.query).toEqual({ status: "due" });
+    expect(api.callsTo("GET", `/messes/${MESS_A}/billing/renewals`)).toHaveLength(1); // shared with Other updates
+  });
+
+  it("hides Other updates when there is nothing to show", async () => {
+    const api = signedIn();
+    api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
+    money(api);
+    renderApp(`/m/${MESS_A}/today`);
+    expect(await screen.findByText("Money received")).toBeTruthy();
+    await waitFor(() => expect(api.callsTo("GET", `/messes/${MESS_A}/closures`).length + api.callsTo("GET", `/messes/${MESS_A}/inventory/items`).length).toBe(2));
+    expect(screen.queryByText("Other updates")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/No dues|No renewals due|Nothing is low on stock|No closures/);
+  });
+
+  it("folds renewals, low stock and the next 30 days' closures into Other updates, each linked", async () => {
+    const api = signedIn();
+    api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
+    money(api, {
       closed: closures({
         closures: [
           { ...by, id: "past", date: "2026-12-01", mealTypeId: null, mealName: null, kind: "HOLIDAY", reason: "Old holiday", backdated: false, lifted: null },
           { ...by, id: "today", date: TODAY, mealTypeId: "d", mealName: "Dinner", kind: "EMERGENCY", reason: "Gas leak", backdated: false, lifted: null },
-          { ...by, id: "xmas", date: "2026-12-25", mealTypeId: null, mealName: null, kind: "HOLIDAY", reason: "Christmas", backdated: false, lifted: null },
           { ...by, id: "lifted", date: "2026-12-20", mealTypeId: null, mealName: null, kind: "HOLIDAY", reason: "Cancelled plan", backdated: false, lifted: { at: `${TODAY}T05:00:00.000Z`, byName: "Owner", reason: "Changed mind" } },
           { ...by, id: "far", date: "2027-02-01", mealTypeId: null, mealName: null, kind: "HOLIDAY", reason: "Too far ahead", backdated: false, lifted: null },
         ],
-        weeklyOffs: [
-          { ...by, id: "sun", weekday: 7, mealTypeId: "d", mealName: "Dinner", effectiveFrom: "2026-01-01", effectiveUntil: null, reason: "Sunday dinner off" },
-          { ...by, id: "ended", weekday: 3, mealTypeId: null, mealName: null, effectiveFrom: "2026-01-01", effectiveUntil: "2026-11-30", reason: "Old weekly off" },
-        ],
+        weeklyOffs: [{ ...by, id: "sun", weekday: 7, mealTypeId: "d", mealName: "Dinner", effectiveFrom: "2026-01-01", effectiveUntil: null, reason: "Sunday dinner off" }],
       }),
     });
-    renderApp(`/m/${MESS_A}/today`);
-    const received = (await screen.findByText("Received today")).parentElement!;
-    expect(received.textContent).toMatch(/4,500.*3 payments/);
-    expect(screen.getByText("Refunded today").parentElement!.textContent).toMatch(/200.*1 refund/);
-    expect(screen.getByText("Outstanding dues").parentElement!.textContent).toMatch(/5,800.*6 students owe/);
-
-    const list = screen.getByRole("list", { name: "Students owing" });
-    const rows = within(list).getAllByRole("listitem");
-    expect(rows.map((r) => r.textContent?.split("₹")[0])).toEqual(["Bharat", "DivyaInactive", "Esha", "Asha", "Farhan"]);
-    expect(within(list).getByRole("link", { name: "Bharat" }).getAttribute("href")).toBe(`/m/${MESS_A}/billing/accounts/m2`);
-    expect(screen.getByRole("link", { name: "See all 6 students owing" }).getAttribute("href")).toBe(`/m/${MESS_A}/billing/accounts`);
-    expect(api.callsTo("GET", `/messes/${MESS_A}/billing/accounts`)[0]!.query).toEqual({ status: "due" });
-
-    const upcoming = screen.getByRole("list", { name: "Upcoming closures" }).textContent!;
-    expect(upcoming).toContain("TodayDinnerEmergency— Gas leak");
-    expect(upcoming).toContain("Christmas");
-    expect(upcoming).toContain("Every SundayDinnerWeekly off");
-    for (const gone of ["Old holiday", "Cancelled plan", "Too far ahead", "Old weekly off"]) expect(upcoming).not.toContain(gone);
-  });
-
-  it("says plainly when nothing is owed and no closure is coming", async () => {
-    const api = signedIn();
-    api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
-    money(api);
-    renderApp(`/m/${MESS_A}/today`);
-    expect(await screen.findByText("No dues")).toBeTruthy();
-    expect(await screen.findByText("No closures in the next 30 days")).toBeTruthy();
-    expect(screen.getByText("Received today").parentElement!.textContent).toContain("0 payments");
-    expect(await screen.findByText("Nothing is low on stock")).toBeTruthy();
-    expect(await screen.findByText("No renewals due")).toBeTruthy();
-    expect(await screen.findByText("No active students yet")).toBeTruthy();
-  });
-
-  it("summarises students and subscriptions from the renewals read (one request), naming students without a subscription", async () => {
-    const api = signedIn();
-    api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
-    money(api);
-    const without = Array.from({ length: 10 }, (_, i) => ({ memberId: `w${i}`, studentName: `Student ${String(i).padStart(2, "0")}` }));
-    api.on("GET", `/messes/${MESS_A}/billing/renewals`, ok(renewals({
-      summary: { activeStudents: 42, activeSubscriptions: 30, withoutSubscription: 12, withoutSubscriptionSample: without },
-      endingSoon: [sub(1, "Priya", TODAY, 0), sub(2, "Hari", "2026-12-08", 1)],
-    })));
-    const { user } = renderApp(`/m/${MESS_A}/today`);
-    const stat = async (label: string) => (await screen.findByText(label)).parentElement!.textContent;
-    expect(await stat("Active students")).toMatch(/^Active students42View students$/);
-    expect(await stat("Active subscriptions")).toMatch(/^Active subscriptions30/);
-    expect(await stat("Without a subscription")).toMatch(/^Without a subscription12/);
-    expect(await stat("Ending in 7 days")).toMatch(/^Ending in 7 days2/);
-    expect(screen.getByRole("link", { name: "View students" }).getAttribute("href")).toBe(`/m/${MESS_A}/students`);
-    expect(screen.getByRole("link", { name: "View subscriptions" }).getAttribute("href")).toBe(`/m/${MESS_A}/billing/subscriptions`);
-    const list = screen.getByRole("list", { name: "Students without a subscription" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(10);
-    expect(screen.getByRole("link", { name: "and 2 more" }).getAttribute("href")).toBe(`/m/${MESS_A}/students?subscription=none`);
-    expect(screen.getByRole("link", { name: "View all" }).getAttribute("href")).toBe(`/m/${MESS_A}/students?subscription=none`);
-    expect(api.callsTo("GET", `/messes/${MESS_A}/billing/renewals`)).toHaveLength(1); // shared with the Renewals section
-    await user.click(within(list).getByRole("link", { name: "Student 03" }));
-    await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/students/w3`));
-  });
-
-  it("lists subscriptions ending in the next 7 days and those ended in the last 7 days unrenewed, each linked to the student's account", async () => {
-    const api = signedIn();
-    api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
-    money(api);
-    api.on("GET", `/messes/${MESS_A}/billing/renewals`, ok(renewals({
-      endingSoon: [sub(1, "Priya", TODAY, 0), sub(2, "Hari", "2026-12-08", 1), sub(3, "Ravi", "2026-12-14", 7)],
-      endedRecently: [sub(4, "Deepa", "2026-12-06", 1), sub(5, "Esha", "2026-11-30", 7)],
-    })));
-    const { user } = renderApp(`/m/${MESS_A}/today`);
-    const soon = await screen.findByRole("list", { name: "Ending in the next 7 days" });
-    expect(within(soon).getAllByRole("listitem").map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/^Priya.*Last day today$/),
-      expect.stringMatching(/^Hari.*1 day left$/),
-      expect.stringMatching(/^Ravi.*7 days left$/),
-    ]);
-    const ended = screen.getByRole("list", { name: "Ended in the last 7 days, not renewed" });
-    expect(within(ended).getAllByRole("listitem").map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/^Deepa.*Ended yesterday$/),
-      expect.stringMatching(/^Esha.*Ended 7 days ago$/),
-    ]);
-    expect(within(soon).getByRole("link", { name: "Ravi" }).getAttribute("href")).toBe(`/m/${MESS_A}/billing/accounts/m3`);
-    await user.click(within(ended).getByRole("link", { name: "Esha" }));
-    await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/billing/accounts/m5`));
-  });
-
-  it("says when one renewal list is empty but the other is not", async () => {
-    const api = signedIn();
-    api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
-    money(api);
-    api.on("GET", `/messes/${MESS_A}/billing/renewals`, ok(renewals({ endedRecently: [sub(4, "Deepa", "2026-12-06", 1)] })));
-    renderApp(`/m/${MESS_A}/today`);
-    expect(await screen.findByText("No subscription ends in this window.")).toBeTruthy();
-    expect(screen.getByRole("list", { name: "Ended in the last 7 days, not renewed" })).toBeTruthy();
-    expect(screen.queryByText("No renewals due")).toBeNull();
-  });
-
-  it("lists active ingredients at or below their low-stock level, each linked to its inventory page", async () => {
-    const api = signedIn();
-    api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
-    money(api);
-    const ing = (id: string, name: string, balance: string, lowStockLevel: string | null, low: boolean) => ({ id, name, unit: "KG", balance, lowStockLevel, low, archived: false, lastMovementAt: null });
+    api.on("GET", `/messes/${MESS_A}/billing/renewals`, ok(renewals({ endingSoon: [sub(1, "Priya", TODAY, 0)], endedRecently: [sub(5, "Esha", "2026-11-30", 7)] })));
+    const ing = (id: string, name: string, balance: string, low: boolean) => ({ id, name, unit: "KG", balance, lowStockLevel: "10", low, archived: false, lastMovementAt: null });
     const RICE = "0190beef-0000-7000-8000-000000000001";
-    api.on("GET", `/messes/${MESS_A}/inventory/items`, ok({
-      businessDate: "2026-12-07",
-      timeZone: "Asia/Kolkata",
-      items: [ing(RICE, "Basmati rice", "8.5", "10", true), ing("0190beef-0000-7000-8000-000000000002", "Toor dal", "20", "5", false), ing("0190beef-0000-7000-8000-000000000003", "Salt", "1", null, false)],
-      lowCount: 1,
-    }));
+    api.on("GET", `/messes/${MESS_A}/inventory/items`, ok({ businessDate: TODAY, timeZone: "Asia/Kolkata", items: [ing(RICE, "Basmati rice", "8.5", true), ing("0190beef-0000-7000-8000-000000000002", "Toor dal", "20", false)], lowCount: 1 }));
     const { user } = renderApp(`/m/${MESS_A}/today`);
-    const list = await screen.findByRole("list", { name: "Low stock" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-    expect(list.textContent).toContain("8.5 kg left · low at 10 kg");
-    expect(api.callsTo("GET", `/messes/${MESS_A}/inventory/items`)[0]?.query).toEqual({ archived: "exclude" });
-    await user.click(within(list).getByRole("link", { name: "Basmati rice" }));
+    expect(await screen.findByText("2 renewals · 1 low stock · 2 closures")).toBeTruthy();
+    const renewalRows = within(screen.getByRole("list", { name: "Renewals" })).getAllByRole("listitem").map((r) => r.textContent);
+    expect(renewalRows).toEqual([expect.stringMatching(/^Priya.*Last day today$/), expect.stringMatching(/^Esha.*Ended 7 days ago$/)]);
+    const low = screen.getByRole("list", { name: "Low stock" });
+    expect(low.textContent).toBe("Basmati riceLow stock8.5 kg left");
+    const upcoming = screen.getByRole("list", { name: "Upcoming closures" }).textContent!;
+    expect(upcoming).toContain("TodayDinnerEmergencyGas leak");
+    expect(upcoming).toContain("Every SundayDinnerWeekly off");
+    for (const gone of ["Old holiday", "Cancelled plan", "Too far ahead"]) expect(upcoming).not.toContain(gone);
+    await user.click(screen.getByText("Other updates"));
+    await user.click(within(low).getByRole("link", { name: "Basmati rice" }));
     await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/inventory/${RICE}`));
   });
 });
@@ -280,14 +203,14 @@ describe("the kitchen Today screen", () => {
     expect(lunch.textContent).toMatch(/To prepare40Collected10Still to come27/);
     expect(screen.queryByRole("list", { name: "Needs attention" })).toBeNull();
     await waitFor(() => expect(api.callsTo("GET", "/kitchen/shortages")).toHaveLength(1));
-    expect(api.calls.map((c) => c.path).filter((p) => p !== "/auth/me" && p !== "/kitchen/notifications") /* the bell: also a kitchen route */).toEqual(["/kitchen/today", "/kitchen/shortages"]);
+    expect(api.calls.map((c) => c.path).filter((p) => p !== "/auth/me" && p !== "/kitchen/notifications" && p !== "/kitchen/assistant") /* the bell: also a kitchen route */).toEqual(["/kitchen/today", "/kitchen/shortages"]);
     expect(document.body.innerHTML).not.toContain("/m/");
     expect(document.body.textContent).not.toMatch(/\+91|billing|dues|owing|received today|renewal|subscription|active students/i);
   });
 });
 
 describe("cooking status (S1)", () => {
-  it("the messwala sees each meal's status with when and by whom, cannot change it, and it updates live without a reload", async () => {
+  it("the messwala's dashboard refreshes live when the kitchen changes a meal, and shows no cooking controls", async () => {
     vi.stubGlobal("EventSource", FakeEventSource);
     const api = signedIn();
     let data = today({ attention: [] });
@@ -295,16 +218,14 @@ describe("cooking status (S1)", () => {
     money(api);
     api.on("GET", `/messes/${MESS_A}/notifications`, ok({ items: [], unread: 0, nextCursor: null }));
     renderApp(`/m/${MESS_A}/today`);
-    const lunch = await screen.findByRole("listitem", { name: "Lunch" });
-    expect(within(lunch).getByLabelText("Lunch cooking").textContent).toBe("Cooking:Not started");
-    expect(screen.queryByRole("group", { name: /cooking status/ })).toBeNull(); // view only
+    await screen.findByRole("listitem", { name: "Lunch" });
+    expect(screen.queryByRole("group", { name: /cooking status/ })).toBeNull();
     await waitFor(() => expect(FakeEventSource.last?.url).toBe(`/api/v1/messes/${MESS_A}/notifications/stream`));
 
-    // The kitchen marks lunch as cooking: the stream says so, and the card follows without a reload.
-    data = today({ attention: [], meals: [meal({ name: "Lunch", cooking: cookingOf("COOKING", `${TODAY}T03:45:00.000Z`) }), ...today().meals.slice(1)] });
+    data = today({ attention: [], meals: [meal({ name: "Lunch", cooking: cookingOf("COOKING", `${TODAY}T03:45:00.000Z`), counts: { ...meal({ name: "x" }).counts, collected: 11 } }), ...today().meals.slice(1)] });
     const reads = api.callsTo("GET", `/messes/${MESS_A}/today`).length;
     act(() => FakeEventSource.last!.emit("cooking", JSON.stringify({ mealTypeId: "Lunch" })));
-    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "Lunch" })).getByLabelText("Lunch cooking").textContent).toBe("Cooking:Cookingupdated 09:15 by Kitchen Kumar")); // 03:45 UTC in Kolkata
+    await waitFor(() => expect(screen.getByRole("listitem", { name: "Lunch" }).textContent).toContain("11 / 40"));
     expect(api.callsTo("GET", `/messes/${MESS_A}/today`).length).toBe(reads + 1);
   });
 

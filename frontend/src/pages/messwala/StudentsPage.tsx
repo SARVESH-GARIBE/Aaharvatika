@@ -58,7 +58,7 @@ export function StudentsPage() {
         title="Students"
         description={
           <span className="inline-block min-h-5">
-            {data ? `${data.total} ${data.total === 1 ? "student" : "students"}${hasActiveFilters(state) ? " match" : ""}` : "Everyone who eats at this mess. Students get their menus on WhatsApp."}
+            {data ? `${data.total} ${data.total === 1 ? "student" : "students"}${hasActiveFilters(state) ? " match" : ""}` : ""}
           </span>
         }
         actions={
@@ -105,13 +105,11 @@ export function StudentsPage() {
               </>
             ) : data && data.total === 0 ? (
               hasActiveFilters(state) ? (
-                <EmptyState title="No students match these filters" action={<Button onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</Button>}>
-                  Try a different search, or show all students.
-                </EmptyState>
+                <EmptyState title="No students match these filters" action={<Button onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</Button>} />
               ) : (
                 <EmptyState
                   title="No students yet"
-                  image={IMAGES.emptyStates.noStudents}
+                  image={IMAGES.emptyStates.studentsMess}
                   action={
                     canManage ? (
                       <Button variant="primary" onClick={() => setAdding(true)}>
@@ -119,9 +117,7 @@ export function StudentsPage() {
                       </Button>
                     ) : null
                   }
-                >
-                  Add your first student with their name and mobile number.
-                </EmptyState>
+                 />
               )
             ) : null}
             {students.isFetching && !students.isPending ? <p className="mt-2 text-xs text-slate-600">Updating…</p> : null}

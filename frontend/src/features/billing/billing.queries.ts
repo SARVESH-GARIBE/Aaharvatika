@@ -53,8 +53,8 @@ export const useAccount = (messId: string, memberId: string) =>
 /** Payments and refunds posted on the mess's business date (the Today dashboard). */
 export const usePaymentsToday = (messId: string) =>
   useQuery({ queryKey: billingKeys.paymentsToday(messId), queryFn: ({ signal }) => billingApi.getTodayPayments(messId, signal), refetchInterval: 60_000 });
-export const useRenewals = (messId: string) =>
-  useQuery({ queryKey: billingKeys.renewals(messId), queryFn: ({ signal }) => billingApi.getRenewals(messId, signal) });
+export const useRenewals = (messId: string, enabled = true) =>
+  useQuery({ queryKey: billingKeys.renewals(messId), queryFn: ({ signal }) => billingApi.getRenewals(messId, signal), enabled });
 export const useRecentLedger = (messId: string, limit = 10) =>
   useQuery({ queryKey: billingKeys.recent(messId, limit), queryFn: ({ signal }) => billingApi.getRecentLedger(messId, limit, signal) });
 export const useMealAdjustments = (messId: string, q: { memberId?: string | undefined; from?: string | undefined; to?: string | undefined }, enabled = true) =>

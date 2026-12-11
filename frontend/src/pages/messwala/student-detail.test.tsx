@@ -29,7 +29,6 @@ describe("student details", () => {
     renderApp(PATH);
     expect(await screen.findByRole("heading", { name: "Ravi Kumar" })).toBeTruthy();
     expect(screen.getByText("+91 98765 00001")).toBeTruthy();
-    expect(screen.getByText("The student has not confirmed this number yet.")).toBeTruthy();
     const steps = within(screen.getByRole("list", { name: "" })).getAllByRole("listitem");
     expect(steps.map((li) => li.textContent)).toEqual([
       expect.stringMatching(/^Enrolled.*by Asha/),
@@ -37,7 +36,9 @@ describe("student details", () => {
       expect.stringMatching(/^Reactivated/),
     ]);
     expect(steps[2]?.textContent).not.toContain(" by ");
-    expect(screen.getByRole("link", { name: "← All students" }).getAttribute("href")).toBe(`/m/${MESS_A}/students`);
+    expect(screen.getByRole("link", { name: "Back to All students" }).getAttribute("href")).toBe(`/m/${MESS_A}/students`);
+    expect(screen.getByRole("link", { name: "View Billing" }).getAttribute("href")).toBe(`/m/${MESS_A}/billing/accounts/${S1}`);
+    expect(screen.queryByText(/Billing: account/)).toBeNull();
   });
 
   it("says when a student has confirmed WhatsApp", async () => {
@@ -45,7 +46,6 @@ describe("student details", () => {
     renderApp(PATH);
     await screen.findByRole("heading", { name: "Ravi Kumar" });
     expect(screen.getByText("WhatsApp confirmed")).toBeTruthy();
-    expect(screen.getByText(/since/)).toBeTruthy();
   });
 
   it("shows a loading state first", async () => {
@@ -168,7 +168,7 @@ describe("reporting a wrong number and enrolling the right one", () => {
     await user.type(screen.getByLabelText("Mobile number"), "98765 00002");
     await user.click(within(form).getByRole("button", { name: "Enroll correct number" }));
 
-    expect(await screen.findByText("Replaces")).toBeTruthy();
+    expect(await screen.findByText("Replaces:")).toBeTruthy();
     expect(api.callsTo("POST", LIST)[0]?.body).toEqual({ name: "Ravi Kumar", phone: "+919876500002", replacesStudentId: S1 });
     expect(currentUrl()).toBe(`/m/${MESS_A}/students/${S2}`);
     expect(screen.getByRole("link", { name: "The record with the wrong number" }).getAttribute("href")).toBe(`/m/${MESS_A}/students/${S1}`);

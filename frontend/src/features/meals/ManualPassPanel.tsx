@@ -1,3 +1,4 @@
+import { cardClass } from "../../components/ui/styles";
 import type { ManualPassMealOption, ManualPassResponse } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -32,11 +33,10 @@ export function ManualPassPanel({ messId, studentId, studentName }: { messId: st
   const tz = options.data?.timeZone ?? "UTC";
 
   return (
-    <section aria-labelledby="meal-pass-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
-      <h2 id="meal-pass-heading" className="mb-1 text-base font-semibold">
+    <section aria-labelledby="meal-pass-heading" className={`${cardClass} p-4`}>
+      <h2 id="meal-pass-heading" className="mb-2 text-sm font-semibold">
         Meal pass
       </h2>
-      <p className="mb-3 text-sm text-slate-600">For a student without WhatsApp or without their phone. Show the QR code to the kitchen or print it. WhatsApp is not needed.</p>
 
       {options.isPending ? <p className="text-sm text-slate-600">Loading open meals…</p> : null}
       {options.isError ? (
@@ -48,9 +48,9 @@ export function ManualPassPanel({ messId, studentId, studentName }: { messId: st
         </div>
       ) : null}
 
-      {options.data && !options.data.eligible ? <p className="text-sm text-slate-700">This student is deactivated or has a wrong number, so no meal pass can be issued.</p> : null}
+      {options.data && !options.data.eligible ? <p className="text-sm text-slate-600">Not available for this student.</p> : null}
       {options.data?.eligible && options.data.meals.length === 0 ? (
-        <p className="text-sm text-slate-700">No meal is open for collection right now. Passes can be issued from 30 minutes before service until it ends.</p>
+        <p className="text-sm text-slate-600">No meal open now (from 30 min before service).</p>
       ) : null}
 
       {options.data?.eligible && options.data.meals.length > 0 ? (
@@ -109,7 +109,7 @@ export function ManualPassPanel({ messId, studentId, studentName }: { messId: st
 
 function PassCard({ pass, timeZone, onDone }: { pass: ManualPassResponse; timeZone: string; onDone: () => void }) {
   return (
-    <div role="region" aria-label="Meal pass to show" className="print-pass mt-4 rounded-lg border border-brand-200 bg-brand-50 p-4">
+    <div role="region" aria-label="Meal pass to show" className="print-pass mt-4 rounded-xl border border-brand-200 bg-brand-50 p-4">
       <div className="flex flex-col items-center gap-3 text-center">
         <p className="text-lg font-semibold text-charcoal">{pass.studentName}</p>
         <p className="text-sm text-slate-700">{`${pass.mealName} · ${formatDay(pass.date)}`}</p>

@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
-import { inputClass, labelClass, linkClass } from "../../components/ui/styles";
+import { backLinkClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { Section } from "../../features/billing/ui";
@@ -14,6 +14,7 @@ import { studentMenuUrl } from "../../features/menu-share/menu-share.api";
 import { useMenuShare, useMenuShareActions } from "../../features/menu-share/menu-share.queries";
 import { describeError } from "../../lib/errors";
 import { useMess } from "../../routes/mess-context";
+import { ArrowLeftIcon } from "../../components/ui/icons";
 
 /**
  * The messwala's student menu link: one shareable link that shows this mess's PUBLISHED menus to anyone who has
@@ -62,10 +63,9 @@ function MenuLink({ messId }: { messId: string }) {
       <PageHeader
         eyebrow="Menus"
         title="Student menu link"
-        description="Share one link so students can see this mess's published menus on their phones — no account or sign-in. It shows published menus only: never drafts, students, staff or billing."
         actions={
-          <Link to={`/m/${messId}/menus`} className={linkClass}>
-            Back to menus
+          <Link to={`/m/${messId}/menus`} className={backLinkClass} aria-label="Back to menus" title="Back to menus">
+            <ArrowLeftIcon className="size-4" />
           </Link>
         }
       />
@@ -98,7 +98,7 @@ function MenuLink({ messId }: { messId: string }) {
               Open
             </a>
           </div>
-          <p className="mt-3 text-sm text-slate-600">Anyone with this link can see your published menus. If it reaches people it should not, replace it: the old link stops working at once.</p>
+          <p className="mt-3 text-sm text-slate-600">Anyone with this link sees your published menus. Replacing it disables the old one.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button onClick={() => (actions.rotate.reset(), setDialog("rotate"))}>Replace link…</Button>
             <Button variant="danger" onClick={() => (actions.disable.reset(), setDialog("disable"))}>

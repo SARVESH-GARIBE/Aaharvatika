@@ -34,6 +34,8 @@ export function Modal({ title, onClose, busy = false, children }: ModalProps) {
     document.body.style.overflow = "hidden";
 
     function onKeyDown(event: KeyboardEvent) {
+      // Escape inside an open date picker closes only the picker.
+      if (event.key === "Escape" && (event.target as HTMLElement | null)?.closest?.("[data-popover-open]")) return;
       if (event.key === "Escape" && !busyRef.current) {
         event.stopPropagation();
         onCloseRef.current();
@@ -76,7 +78,7 @@ export function Modal({ title, onClose, busy = false, children }: ModalProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="max-h-[92vh] w-full animate-dialog-in overflow-y-auto rounded-t-xl bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-dialog outline-none sm:max-w-lg sm:rounded-xl sm:p-7"
+        className="max-h-[92vh] w-full animate-dialog-in overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-dialog outline-none sm:max-w-lg sm:rounded-2xl sm:p-6"
       >
         <div className="flex items-start gap-3">
           <h2 id={titleId} className="min-w-0 flex-1 pt-1 text-lg font-semibold leading-snug text-charcoal">
@@ -89,12 +91,12 @@ export function Modal({ title, onClose, busy = false, children }: ModalProps) {
             aria-label="Close dialog"
             disabled={busy}
             onClick={onClose}
-            className="-mr-2 -mt-1 grid size-9 shrink-0 place-items-center rounded-full text-slate-600 transition-colors hover:bg-charcoal/5 hover:text-charcoal disabled:pointer-events-none disabled:opacity-40"
+            className="-mr-2 -mt-1 grid size-9 shrink-0 place-items-center rounded-full text-slate-600 transition-colors duration-150 hover:bg-charcoal/5 hover:text-charcoal disabled:pointer-events-none disabled:opacity-40"
           >
             <CloseIcon className="size-5" />
           </button>
         </div>
-        <div className="mt-4">{children}</div>
+        <div className="mt-3">{children}</div>
       </div>
     </div>
   );

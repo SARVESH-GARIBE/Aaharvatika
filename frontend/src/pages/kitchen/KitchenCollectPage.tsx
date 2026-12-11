@@ -131,7 +131,7 @@ function ScanPanel({ timeZone }: { timeZone: string | undefined }) {
           <ScanIcon className="size-6" />
         </span>
         <div className="space-y-1">
-          <h1 id="collect-heading" className="text-2xl font-semibold sm:text-[1.65rem]">
+          <h1 id="collect-heading" className="text-xl font-semibold sm:text-2xl">
             Collect meals
           </h1>
           <p className="text-sm text-slate-600">Scan the student's meal pass. Each pass serves one meal, once.</p>
@@ -186,13 +186,13 @@ function ScanPanel({ timeZone }: { timeZone: string | undefined }) {
 
       <div role="status" aria-live="polite" aria-label="Scan result">
         {collect.isPending ? (
-          <p className="rounded-lg border border-line bg-canvas px-5 py-6 text-center text-sm text-slate-600">Checking the pass…</p>
+          <p className="rounded-xl border border-line bg-canvas px-5 py-6 text-center text-sm text-slate-600">Checking the pass…</p>
         ) : outcome ? (
           <ResultCard outcome={outcome} repeated={repeated} />
         ) : repeated ? (
-          <p className="rounded-lg border border-line bg-canvas px-5 py-6 text-center text-sm text-slate-600">That pass was just scanned, so it was not sent again.</p>
+          <p className="rounded-xl border border-line bg-canvas px-5 py-6 text-center text-sm text-slate-600">That pass was just scanned, so it was not sent again.</p>
         ) : (
-          <p className="rounded-lg border border-dashed border-line-strong px-5 py-6 text-center text-sm text-slate-500">Ready for the next pass.</p>
+          <p className="rounded-xl border border-dashed border-line-strong px-5 py-6 text-center text-sm text-slate-500">Ready for the next pass.</p>
         )}
       </div>
     </section>
@@ -208,7 +208,7 @@ const RESULT_TONES = {
 function ResultCard({ outcome, repeated }: { outcome: ScanOutcome; repeated: boolean }) {
   const tone = RESULT_TONES[outcome.tone];
   return (
-    <div data-tone={outcome.tone} className={`flex gap-4 rounded-lg border px-5 py-5 ${tone.box}`}>
+    <div data-tone={outcome.tone} className={`flex gap-4 rounded-xl border px-5 py-5 ${tone.box}`}>
       <span aria-hidden="true" className={`grid size-11 shrink-0 place-items-center rounded-full ${tone.icon}`}>
         <tone.Icon className="size-6" />
       </span>
@@ -226,7 +226,7 @@ function SummaryPanel({ summary }: { summary: ReturnType<typeof useKitchenCollec
   return (
     <section aria-labelledby="summary-heading" className={`${cardClass} space-y-4 p-5`}>
       <div className="space-y-0.5">
-        <h2 id="summary-heading" className="text-lg font-semibold">
+        <h2 id="summary-heading" className="text-base font-semibold">
           Today's collections
         </h2>
         <p className="text-xs text-slate-600">{summary.data ? `${formatMenuDate(summary.data.date)} · updates every 30 seconds` : "Counts per published meal"}</p>
@@ -243,10 +243,10 @@ function SummaryPanel({ summary }: { summary: ReturnType<typeof useKitchenCollec
           </Button>
         </div>
       ) : summary.data.meals.length === 0 ? (
-        <p className="rounded-lg bg-canvas px-4 py-5 text-center text-sm text-slate-600">No meals are published for today.</p>
+        <p className="rounded-xl bg-canvas px-4 py-5 text-center text-sm text-slate-600">No meals are published for today.</p>
       ) : (
         <>
-          <ul aria-label="Collections per meal" className="divide-y divide-line rounded-lg border border-line">
+          <ul aria-label="Collections per meal" className="divide-y divide-line rounded-xl border border-line">
             {summary.data.meals.map((m) => (
               <li
                 key={m.mealTypeId}

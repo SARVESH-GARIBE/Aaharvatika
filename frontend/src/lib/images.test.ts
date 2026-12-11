@@ -9,7 +9,7 @@ const all = Object.values(IMAGES).flatMap((group) => Object.values(group));
 
 describe("image registry", () => {
   it("every image exists in /public, is WebP, and stays small enough for operational screens", () => {
-    expect(all).toHaveLength(12);
+    expect(all).toHaveLength(14);
     for (const src of all) {
       expect(src, src).toMatch(/^\/images\/(food|website|empty-states)\/[a-z-]+\.webp$/);
       const file = `${publicDir}${src}`;

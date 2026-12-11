@@ -35,7 +35,6 @@ function Overview({ messId, mayManage }: { messId: string; mayManage: boolean })
       <PageHeader
         eyebrow="Billing"
         title="Billing overview"
-        description="Posted amounts are final and already on student accounts. Pending settlement is what closing the month would still post."
         actions={
           <>
             <Link to={billingPaths.accounts(messId)} className={buttonClass("primary", "sm")}>
@@ -102,7 +101,7 @@ function Overview({ messId, mayManage }: { messId: string; mayManage: boolean })
             title="Current billing cycle"
             actions={
               <Link to={billingPaths.cycles(messId)} className={linkClass}>
-                All cycles →
+                All cycles
               </Link>
             }
           >
@@ -144,7 +143,7 @@ function Overview({ messId, mayManage }: { messId: string; mayManage: boolean })
               title="Students with dues"
               actions={
                 <Link to={`${billingPaths.accounts(messId)}?status=due`} className={linkClass}>
-                  All →
+                  View all
                 </Link>
               }
             >
@@ -174,7 +173,7 @@ function Overview({ messId, mayManage }: { messId: string; mayManage: boolean })
               ) : recent.isError ? (
                 <Failed title="Could not load recent transactions" error={recent.error} retry={() => void recent.refetch()} />
               ) : recent.data.entries.length === 0 ? (
-                <EmptyState title="No ledger entries yet">Fees, payments and credits appear here once posted.</EmptyState>
+                <EmptyState title="No ledger entries yet" />
               ) : (
                 <ul className="divide-y divide-line text-sm">
                   {recent.data.entries.map((e) => (

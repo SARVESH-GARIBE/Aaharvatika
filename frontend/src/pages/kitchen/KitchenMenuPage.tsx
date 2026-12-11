@@ -48,14 +48,14 @@ export function KitchenMenuPage() {
   const data = menus.data;
   const summary = kitchenSummary(data);
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       {/* Full-bleed kitchen photo with the page title and today's figures floating above it. */}
-      <ImageSurface src={IMAGES.website.kitchen} position="object-[center_40%]" shade="soft" className="flex min-h-[17rem] items-end p-3 sm:min-h-[20rem] sm:p-5">
+      <ImageSurface src={IMAGES.website.kitchen} position="object-[center_40%]" shade="soft" className="flex min-h-[14rem] items-end p-3 sm:min-h-[16rem] sm:p-5">
         <div className={`${glassDark} w-full max-w-2xl space-y-4 p-5`}>
           <div className="space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-brand-200">{data.mess.name}</p>
-            <h1 className="text-2xl font-semibold text-white sm:text-[1.65rem]">Menus</h1>
-            <p className="text-sm text-white/85">What students will be served, as published by the messwala. A menu is final 30 minutes before its service starts.</p>
+            <h1 className="text-xl font-semibold text-white sm:text-2xl">Menus</h1>
+            <p className="text-sm text-white/85">Final 30 minutes before service.</p>
           </div>
           <dl className="grid grid-cols-3 gap-3 border-t border-white/15 pt-4">
             <div>

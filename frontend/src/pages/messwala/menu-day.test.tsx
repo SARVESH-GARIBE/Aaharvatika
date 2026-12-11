@@ -133,7 +133,7 @@ describe("viewing a day", () => {
     await user.click(screen.getByRole("link", { name: "Next day" }));
     await waitFor(() => expect(currentUrl()).toBe(dayPage("2026-12-09")));
     expect(await screen.findByRole("heading", { level: 1, name: /Wed.*9.*Dec/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "← Menu calendar" }).getAttribute("href")).toBe(`/m/0190aaaa-0000-7000-8000-00000000000a/menus?from=2026-12-09`);
+    expect(screen.getByRole("link", { name: "Back to Menu calendar" }).getAttribute("href")).toBe(`/m/0190aaaa-0000-7000-8000-00000000000a/menus?from=2026-12-09`);
   });
 
   it("offers a retry when loading fails", async () => {
@@ -445,7 +445,7 @@ describe("unsaved changes in the meal editor", () => {
 
     api.on("GET", /\/meal-types$/, ok({ timeZone: "Asia/Kolkata", now: "2026-12-07T05:00:00.000Z", businessDate: TODAY, items: [] }));
     api.on("GET", /\/menu-days$/, ok({ now: "2026-12-07T05:00:00.000Z", businessDate: TODAY, timeZone: "Asia/Kolkata", template: null, mealTypes: [], days: [] }));
-    await user.click(screen.getByRole("link", { name: "← Menu calendar" }));
+    await user.click(screen.getByRole("link", { name: "Back to Menu calendar" }));
     await user.click(within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Leave" }));
     await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/menus?from=${DAY}`));
   });
@@ -480,8 +480,8 @@ describe("leaving the page", () => {
     renderApp(dayPage());
     await card("Lunch");
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Menus" }).className).toContain("bg-brand-600");
-    expect(within(nav).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-600");
+    expect(within(nav).getByRole("link", { name: "Menus" }).className).toContain("bg-brand-50");
+    expect(within(nav).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-50");
   });
 });
 

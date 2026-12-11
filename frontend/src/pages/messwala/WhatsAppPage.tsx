@@ -40,7 +40,6 @@ function Delivery({ messId }: { messId: string }) {
       <PageHeader
         eyebrow="People"
         title="WhatsApp"
-        description="Opt-in confirmations and meal passes sent to students. Set up a student's WhatsApp from their page. Students who do not use WhatsApp still eat as usual."
       />
       {q.isPending ? (
         <ListSkeleton label="Loading WhatsApp messages…" rows={3} />

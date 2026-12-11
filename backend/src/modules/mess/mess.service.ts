@@ -6,6 +6,7 @@ import type {
   MessResponse,
   MessRole,
   ReactivateMemberRequest,
+  SetMessCityRequest,
 } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
@@ -52,8 +53,8 @@ function toMemberResponse(m: Prisma.MessMemberGetPayload<{ select: typeof member
   };
 }
 
-function toMessResponse(m: { id: string; name: string; status: MessResponse["status"]; timeZone: string; createdAt: Date }): MessResponse {
-  return { id: m.id, name: m.name, status: m.status, timeZone: m.timeZone, createdAt: m.createdAt.toISOString() };
+function toMessResponse(m: { id: string; name: string; status: MessResponse["status"]; timeZone: string; city: string | null; createdAt: Date }): MessResponse {
+  return { id: m.id, name: m.name, status: m.status, timeZone: m.timeZone, city: m.city, createdAt: m.createdAt.toISOString() };
 }
 
 /** Neutral name for phone-only identities. */
@@ -195,7 +196,7 @@ export function createMessService(prisma: PrismaClient) {
           }
         }
         const mess = await tx.mess.create({
-          data: { name: input.name, ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }) },
+          data: { name: input.name, ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }), ...(input.city === undefined ? {} : { city: input.city }) },
         });
         await tx.messMember.create({ data: { messId: mess.id, userId: actor.userId, role: "MESSWALA" } });
         // Every mess starts with Breakfast, Lunch and Dinner (and no service times: the messwala sets those).
@@ -216,6 +217,25 @@ export function createMessService(prisma: PrismaClient) {
     async getMess(tenant: TenantContext): Promise<MessResponse> {
       const mess = await prisma.mess.findUniqueOrThrow({ where: { id: tenant.messId } });
       return toMessResponse(mess);
+    },
+
+    /** Sets the mess's city (validated against the Maharashtra list by the contract). Unchanged → no audit record. */
+    async setCity(tenant: TenantContext, input: SetMessCityRequest, actor: Actor): Promise<MessResponse> {
+      return prisma.$transaction(async (tx) => {
+        const before = await tx.mess.findUniqueOrThrow({ where: { id: tenant.messId } });
+        if (before.city === input.city) return toMessResponse(before);
+        const mess = await tx.mess.update({ where: { id: tenant.messId }, data: { city: input.city } });
+        await recordAudit(tx, {
+          action: "mess.city_changed",
+          actorUserId: actor.userId,
+          messId: mess.id,
+          targetType: "mess",
+          targetId: mess.id,
+          metadata: { from: before.city, to: mess.city },
+          ipAddress: actor.ipAddress,
+        });
+        return toMessResponse(mess);
+      });
     },
 
     async listMembers(tenant: TenantContext, includeInactive: boolean): Promise<MemberResponse[]> {

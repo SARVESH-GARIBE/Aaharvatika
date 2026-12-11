@@ -5,10 +5,10 @@ import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { ClipboardCheckIcon } from "../../components/ui/icons";
+import { ArrowLeftIcon, ClipboardCheckIcon } from "../../components/ui/icons";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
-import { cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
+import { backLinkClass, cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { describeCollectionError } from "../../features/meals/collection-errors";
@@ -20,6 +20,7 @@ import { mealHistoryPath } from "../../features/publishing/paths";
 import { formatInstant } from "../../features/publishing/publish-state";
 import { useAllMealTypes } from "../../features/publishing/publishing.queries";
 import { useMess } from "../../routes/mess-context";
+import { DateInput } from "../../components/ui/DateInput";
 
 /** Meal collections need `meals:view` and an ACTIVE mess (the server refuses them otherwise). */
 function CollectionsGate({ children }: { children: (messId: string, mayVoid: boolean) => ReactNode }) {
@@ -102,7 +103,6 @@ function Collections({ messId }: { messId: string }) {
       <PageHeader
         eyebrow="Meals"
         title="Meal collections"
-        description="Every meal the kitchen recorded, by date. A voided collection stays in the history; it just no longer counts."
       />
       {clock.isPending ? (
         <ListSkeleton label="Loading meal collections…" rows={4} />
@@ -116,16 +116,14 @@ function Collections({ messId }: { messId: string }) {
           ) : list.isError ? (
             <Failed title="Could not load meal collections" error={list.error} retry={() => void list.refetch()} />
           ) : list.data.items.length === 0 ? (
-            <EmptyState title={`No meal collections on ${formatMenuDate(date, "short")}`} icon={<ClipboardCheckIcon className="size-6" />}>
-              Collections appear here as the kitchen scans students' meal passes.
-            </EmptyState>
+            <EmptyState title={`No meal collections on ${formatMenuDate(date, "short")}`} icon={<ClipboardCheckIcon className="size-6" />} />
           ) : (
             <section aria-label="Collections" className={`space-y-3 transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
               <p className="text-sm text-slate-600">
                 <span className="font-semibold text-charcoal">{list.data.totals.active}</span> counted ·{" "}
                 <span className="font-semibold text-charcoal">{list.data.totals.voided}</span> voided
               </p>
-              <ul className="divide-y divide-line rounded-lg border border-line bg-white shadow-card">
+              <ul className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
                 {list.data.items.map((c) => (
                   <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 text-sm">
                     <span className="w-12 font-mono tabular-nums text-slate-600">{formatTimeIn(c.collectedAt, list.data.timeZone)}</span>
@@ -169,7 +167,7 @@ function Filters({
           <Button size="icon" variant="ghost" aria-label="Previous day" onClick={() => onChange({ date: shiftDate(date, -1) })}>
             ‹
           </Button>
-          <input
+          <DateInput
             id={dateId}
             type="date"
             value={date}
@@ -222,8 +220,8 @@ function CollectionDetail({ messId, id, mayVoid }: { messId: string; id: string;
 
   const back = (
     <nav aria-label="Meal collections" className="text-sm">
-      <Link to={collectionsPath(messId, detail.data ? { date: detail.data.date } : {})} className={linkClass}>
-        ← Meal collections
+      <Link to={collectionsPath(messId, detail.data ? { date: detail.data.date } : {})} className={backLinkClass} aria-label="Back to Meal collections" title="Back to Meal collections">
+        <ArrowLeftIcon className="size-4" />
       </Link>
     </nav>
   );
@@ -259,7 +257,7 @@ function CollectionDetail({ messId, id, mayVoid }: { messId: string; id: string;
       {back}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold sm:text-[1.65rem]">{c.studentName}</h1>
+          <h1 className="text-xl font-semibold sm:text-2xl">{c.studentName}</h1>
           {collectionBadges(c)}
         </div>
         <p className="text-sm text-slate-600">
@@ -284,11 +282,10 @@ function CollectionDetail({ messId, id, mayVoid }: { messId: string; id: string;
           </Field>
           <Field label="Collection">{c.attempt === 1 ? "First collection of this meal" : `Collected again after a void (#${c.attempt})`}</Field>
         </dl>
-        <p className="mt-4 text-xs text-slate-600">A collection record is permanent. It is never edited or deleted; a mistake is corrected with a void.</p>
       </section>
 
       {c.void ? (
-        <section aria-labelledby="void-heading" className="rounded-lg border border-red-200 bg-red-50 p-5 text-red-900">
+        <section aria-labelledby="void-heading" className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-900">
           <h2 id="void-heading" className="mb-3 text-base font-semibold">
             Voided
           </h2>
@@ -307,7 +304,7 @@ function CollectionDetail({ messId, id, mayVoid }: { messId: string; id: string;
             <h2 id="void-action-heading" className="text-base font-semibold">
               Recorded by mistake?
             </h2>
-            <p className="text-sm text-slate-600">Void it with a reason. It stays in the history; the student can then collect this meal with a new pass.</p>
+            <p className="text-sm text-slate-600">Voiding needs a reason. The student can then collect this meal again.</p>
           </div>
           <Button variant="danger" onClick={() => setVoiding(true)}>
             Void collection…

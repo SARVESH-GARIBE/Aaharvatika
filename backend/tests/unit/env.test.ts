@@ -26,6 +26,7 @@ describe("parseEnv", () => {
       WHATSAPP_PROVIDER: "disabled",
       WHATSAPP_GRAPH_API_VERSION: "v23.0",
       WHATSAPP_TEMPLATE_LANGUAGE: "en",
+      GEMINI_MODEL: "gemini-3.5-flash-lite",
     });
   });
 

@@ -1,5 +1,6 @@
 import type { MonthlyReportResponse, StatementTotals } from "@aaharvatika/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { formatPaise } from "../../features/billing/money";
 import { describe, expect, it } from "vitest";
 import { membership, MESS_A, ok, signedIn } from "../../test/fake-api";
 import { renderApp } from "../../test/render";
@@ -49,7 +50,7 @@ const report = (o: Partial<MonthlyReportResponse> = {}): MonthlyReportResponse =
 });
 
 describe("monthly report", () => {
-  it("opens on the mess's month, shows meals and provisional money, links the CSV, and switches months", async () => {
+  it("opens on the mess's month with only the total bill and total collection, links the CSV, and switches months", async () => {
     const api = signedIn();
     api.on("GET", URL, (call) =>
       ok(
@@ -59,28 +60,26 @@ describe("monthly report", () => {
       ),
     );
     renderApp(`/m/${MESS_A}/reports`);
-    const table = await screen.findByRole("table", { name: "Meals served by day" });
+    const bill = (await screen.findByText("Total bill", { selector: "p" })).parentElement!;
     expect(api.callsTo("GET", URL)[0]?.query).toEqual({}); // the server picks the mess's current month
     expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("2026-12");
-    expect(within(table).getByText("113")).toBeTruthy();
-    expect(document.body.textContent).toContain("in progress: figures up to");
-    expect(screen.getByText(/Provisional: the billing month is still open/)).toBeTruthy();
-    expect(document.body.textContent).toMatch(/Payments received₹\s?2,500\.00/);
-    expect(document.body.textContent).toMatch(/Outstanding dues₹\s?3,500\.00/);
-    const accounts = screen.getByRole("table", { name: "Student accounts" });
-    expect(within(accounts).getByRole("link", { name: "Ravi" }).getAttribute("href")).toBe(`/m/${MESS_A}/billing/accounts/m2`);
+    const t = report().billing!.totals;
+    expect(bill.textContent).toContain(formatPaise(t.feesPaise + t.addonChargesPaise + t.mealCreditsPaise + t.correctionsPaise));
+    expect(screen.getByText("Total collection", { selector: "p" }).parentElement!.textContent).toMatch(/₹\s?2,500\.00/);
+    expect(screen.getByText(/Provisional/)).toBeTruthy();
+    // No date-wise or per-student breakdown on screen.
+    expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe(`/api/v1${URL}.csv?month=2026-12`);
 
     fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2026-11" } });
-    expect(await screen.findByText(/This month has no billing month/)).toBeTruthy();
-    expect(screen.getByText("No days to show yet.")).toBeTruthy();
+    expect(await screen.findByText("No billing for November 2026")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe(`/api/v1${URL}.csv?month=2026-11`);
   });
 
   it("is not available to kitchen staff", async () => {
     const api = signedIn([membership({ role: "KITCHEN_STAFF" })]);
     renderApp(`/m/${MESS_A}/reports`);
-    await waitFor(() => expect(document.body.textContent).toMatch(/cannot see reports|Kitchen/));
+    await waitFor(() => expect(document.body.textContent).toMatch(/cannot see reports|Collect meals/));
     expect(api.callsTo("GET", URL)).toHaveLength(0);
   });
 });

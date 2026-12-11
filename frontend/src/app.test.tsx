@@ -247,11 +247,12 @@ describe("tenant isolation in the browser", () => {
     expect(api.calls.some((c) => c.path.includes(MESS_B))).toBe(false);
   });
 
-  it("shows the sign-in state of the header: name and switcher only when there is a choice", async () => {
+  it("shows the current mess in the header as the mess dropdown", async () => {
     signedIn().on("GET", LIST_A, ok(listOf([])));
     renderApp(`/m/${MESS_A}/students`);
     const header = await screen.findByRole("banner");
-    expect(within(header).getByText("Annapurna Mess")).toBeTruthy();
-    expect(within(header).queryByLabelText("Mess")).toBeNull();
+    const select = within(header).getByLabelText("Mess") as HTMLSelectElement;
+    expect(select.value).toBe(MESS_A);
+    expect(within(select).getByRole("option", { name: "Annapurna Mess" })).toBeTruthy();
   });
 });

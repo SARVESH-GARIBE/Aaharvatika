@@ -35,7 +35,7 @@ describe("activity log", () => {
     const { user } = renderApp(`/m/${MESS_A}/activity`);
     const list = await screen.findByRole("list", { name: "Activity" });
     expect(list.textContent).toContain("Payment recorded");
-    expect(list.textContent).toContain("By Asha");
+    expect(list.textContent).toContain("by Asha");
     expect(list.textContent).toMatch(/Amount: ₹\s?1,500\.00 · Method: UPI/);
     expect(within(list).getByRole("link", { name: "Ravi Kumar" }).getAttribute("href")).toBe(`/m/${MESS_A}/students/${S1}`);
 
@@ -45,14 +45,14 @@ describe("activity log", () => {
 
     await user.selectOptions(screen.getByLabelText("Show"), "closures");
     expect(await screen.findByText("Closure created")).toBeTruthy();
-    expect(screen.getByText("By the system")).toBeTruthy();
+    expect(screen.getByText("by the system")).toBeTruthy();
     expect(api.callsTo("GET", URL).some((c) => c.query["category"] === "closures")).toBe(true);
   });
 
   it("is a messwala screen: kitchen staff get no link and no request is made", async () => {
     const api = signedIn([membership({ role: "KITCHEN_STAFF" })]);
     renderApp(`/m/${MESS_A}/activity`);
-    await waitFor(() => expect(document.body.textContent).toMatch(/cannot see the activity log|Kitchen/));
+    await waitFor(() => expect(document.body.textContent).toMatch(/cannot see the activity log|Collect meals/));
     expect(api.callsTo("GET", URL)).toHaveLength(0);
     expect(screen.queryByRole("link", { name: "Activity" })).toBeNull();
   });

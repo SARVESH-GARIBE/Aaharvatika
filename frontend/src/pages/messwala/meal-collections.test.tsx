@@ -111,7 +111,7 @@ describe("messwala: one collection, and voiding it", () => {
     expect(record.textContent).toContain("Recorded byKiran (kitchen)");
     expect(record.textContent).toContain("First collection of this meal");
     expect(within(record).getByRole("link", { name: "Version 2" }).getAttribute("href")).toBe(`/m/${MESS_A}/menus/history/${TODAY}/${LUNCH}/2`);
-    expect(screen.getByRole("link", { name: "← Meal collections" }).getAttribute("href")).toBe(`${collectionsPage}?date=${TODAY}`);
+    expect(screen.getByRole("link", { name: "Back to Meal collections" }).getAttribute("href")).toBe(`${collectionsPage}?date=${TODAY}`);
     expect(api.calls.some((c) => c.method !== "GET")).toBe(false);
   });
 

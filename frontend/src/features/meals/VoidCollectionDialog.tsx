@@ -1,7 +1,7 @@
 import { VOID_REASON_MAX, VOID_REASON_MIN, voidCollectionRequestSchema, type MealCollectionView } from "@aaharvatika/shared";
 import { useId, useState } from "react";
 import { Alert } from "../../components/ui/Alert";
-import { Button } from "../../components/ui/Button";
+import { Button, CancelButton } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { fieldErrorClass, hintClass, labelClass, textareaClass } from "../../components/ui/styles";
 import { ApiError } from "../../lib/api-client";
@@ -82,10 +82,8 @@ export function VoidCollectionDialog({ messId, collection, onClose, onDone }: { 
           {failure.requestId ? <span className="mt-1 block text-xs opacity-75">Reference: {failure.requestId}</span> : null}
         </Alert>
       ) : null}
-      <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button onClick={onClose} disabled={action.isPending}>
-          Cancel
-        </Button>
+      <div className="mt-6 flex items-center justify-end gap-2">
+        <CancelButton onClick={onClose} disabled={action.isPending} />
         <Button variant="danger" loading={action.isPending} onClick={confirm}>
           Void collection
         </Button>

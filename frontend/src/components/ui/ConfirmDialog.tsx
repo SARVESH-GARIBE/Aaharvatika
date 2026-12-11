@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { describeError, type DescribedError } from "../../lib/errors";
 import { Alert } from "./Alert";
-import { Button } from "./Button";
+import { Button, CancelButton } from "./Button";
 import { Modal } from "./Modal";
 
 interface ConfirmDialogProps {
@@ -29,10 +29,8 @@ export function ConfirmDialog({ title, confirmLabel, tone = "primary", pending, 
           {failure.requestId ? <span className="mt-1 block text-xs opacity-75">Reference: {failure.requestId}</span> : null}
         </Alert>
       ) : null}
-      <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button onClick={onCancel} disabled={pending}>
-          Cancel
-        </Button>
+      <div className="mt-5 flex items-center justify-end gap-2">
+        <CancelButton onClick={onCancel} disabled={pending} />
         <Button variant={tone} loading={pending} onClick={onConfirm} data-autofocus>
           {confirmLabel}
         </Button>

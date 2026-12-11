@@ -33,7 +33,7 @@ export function PublicMenuPage() {
         <LogoMark className="size-9" />
         <div className="min-w-0">
           <p className="truncate text-xs font-semibold uppercase tracking-wider text-brand-700">{menu.data?.mess.name ?? "Aaharvatika"}</p>
-          <h1 className="text-2xl font-semibold text-charcoal">Menu</h1>
+          <h1 className="text-xl font-semibold sm:text-2xl text-charcoal">Menu</h1>
         </div>
       </header>
 
@@ -54,7 +54,7 @@ export function PublicMenuPage() {
         )
       ) : (
         <>
-          <nav aria-label="Weeks" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white p-2 shadow-card">
+          <nav aria-label="Weeks" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-2 shadow-card">
             <Button size="sm" variant="ghost" disabled={menu.data.range.from <= menu.data.range.earliest} onClick={() => go(shift(menu.data.range.from, -7))}>
               Previous week
             </Button>
@@ -68,7 +68,6 @@ export function PublicMenuPage() {
               {formatMenuDate(menu.data.range.from, "short")} – {formatMenuDate(menu.data.range.to, "short")} · times in the mess's time zone
             </p>
           </nav>
-          <p className="text-sm text-slate-600">Only published menus are shown. A menu is final 30 minutes before its service starts.</p>
           {menu.data.days.map((day) => (
             <PublishedMenuDay key={day.date} day={day} businessDate={menu.data.businessDate} timeZone={menu.data.timeZone} />
           ))}

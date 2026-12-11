@@ -80,6 +80,30 @@ describe("signup and a new mess", () => {
     expect((await as(owner).post(`${students(id)}/import`, { rows: [{ line: 2, name: "Ravi", phone: national(1) }] })).body.error.code).toBe("MESS_NOT_ACTIVE");
     expect((await as(owner).post("/api/v1/messes", { name: "Second", status: "ACTIVE" })).body.status).toBe("PENDING");
   });
+
+  it("a mess is in a Maharashtra city: set at creation or in setup, audited, and anything else is refused", async () => {
+    const owner = await person("Citizen");
+    const created = await as(owner).post("/api/v1/messes", { name: "Pune Mess", city: "Pune" });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ city: "Pune", timeZone: "Asia/Kolkata" });
+    const id = created.body.id as string;
+    expect((await as(owner).post("/api/v1/messes", { name: "Elsewhere", city: "Bengaluru" })).status).toBe(400);
+    expect((await as(owner).get(`/api/v1/messes/${messA}`)).status).toBe(404); // not a member of mess A
+
+    const moved = await as(owner).put(`/api/v1/messes/${id}/city`, { city: "Nagpur" });
+    expect(moved.status).toBe(200);
+    expect(moved.body.city).toBe("Nagpur");
+    expect((await as(owner).get(`/api/v1/messes/${id}`)).body.city).toBe("Nagpur");
+    expect((await as(owner).put(`/api/v1/messes/${id}/city`, { city: "Goa" })).status).toBe(400);
+    expect((await as(owner).put(`/api/v1/messes/${id}/city`, { city: "Nagpur" })).status).toBe(200); // unchanged: no new record
+    const audits = await prisma.auditLog.findMany({ where: { messId: id, action: "mess.city_changed" } });
+    expect(audits.map((a) => a.metadata)).toEqual([{ from: "Pune", to: "Nagpur" }]);
+
+    // Messwala-only and tenant-scoped: kitchen staff and another mess's messwala cannot change it.
+    expect((await as(kitchen).put(`/api/v1/messes/${messA}/city`, { city: "Pune" })).status).toBe(403);
+    expect((await as(bossB).put(`/api/v1/messes/${messA}/city`, { city: "Pune" })).status).toBe(404);
+    expect((await as(boss).get(`/api/v1/messes/${messA}`)).body.city).toBeNull();
+  });
 });
 
 describe("student name correction", () => {

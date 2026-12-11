@@ -1,9 +1,10 @@
 import { PERMISSIONS, type MenuCalendarMealView, type MenuCalendarResponse } from "@aaharvatika/shared";
 import { Link, useSearchParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
+import { Badge, type BadgeTone } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { buttonClass, inputClass, linkClass } from "../../components/ui/styles";
+import { buttonClass, cardClass, inputClass, linkClass } from "../../components/ui/styles";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { can } from "../../features/auth/permissions";
 import { describeDayError } from "../../features/menu-days/day-errors";
@@ -37,11 +38,15 @@ function Calendar({ messId }: { messId: string }) {
   const fromParam = params.get("from");
   const explicitFrom = fromParam && isMenuDate(fromParam) ? fromParam : null;
   const span = Number(params.get("days")) === 28 ? 28 : 7;
-  // With no date in the address the calendar starts at the server's "today" (never the browser clock).
+  // Today's menu alone by default; the calendar of other days once a range is in the address ("See other days").
+  const browsing = fromParam !== null || params.has("days");
+  // With no date in the address the page starts at the server's "today" (never the browser clock).
   const clock = useActiveMealTypes(messId, explicitFrom === null);
   const from = explicitFrom ?? clock.data?.businessDate ?? null;
-  const range = from ? { from, to: shiftDate(from, span - 1) } : null;
+  const range = from ? { from, to: shiftDate(from, browsing ? span - 1 : 0) } : null;
   const calendar = useMenuCalendar(messId, range);
+  // Publishing and withdrawal start from the week ahead when only today is shown.
+  const actionRange = range ? (browsing ? range : { from: range.from, to: shiftDate(range.from, 6) }) : null;
 
   const go = (next: { from?: string | null; days?: number }) => {
     const p = new URLSearchParams(params);
@@ -66,27 +71,26 @@ function Calendar({ messId }: { messId: string }) {
     <div className="space-y-5">
       <PageHeader
         title="Menus"
-        description="Each day follows the default template unless you change it for that day. Open a date to change its meals."
         actions={
           <nav aria-label="Publishing" className="flex flex-wrap gap-2">
-            <Link to={`/m/${messId}/menus/share`} className={buttonClass("ghost")}>
-              Student link
+            <Link to={`/m/${messId}/menus/share`} title="Student menu link" className={buttonClass("secondary", "sm")}>
+              Link
             </Link>
-            <Link to={publicationsPath(messId)} className={buttonClass("ghost")}>
+            <Link to={publicationsPath(messId)} className={buttonClass("secondary", "sm")}>
               History
             </Link>
-            <Link to={withdrawPath(messId, range?.from, range?.to)} className={buttonClass("secondary")}>
+            <Link to={withdrawPath(messId, actionRange?.from, actionRange?.to)} className={buttonClass("secondary", "sm")}>
               Withdraw
             </Link>
-            <Link to={publishPath(messId, range?.from, range?.to)} className={buttonClass("primary")}>
+            <Link to={publishPath(messId, actionRange?.from, actionRange?.to)} className={buttonClass("primary", "sm")}>
               Publish menus
             </Link>
           </nav>
         }
       />
 
-      {range ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white p-2 shadow-card">
+      {browsing && range ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-2 shadow-card">
           <Button size="sm" variant="ghost" onClick={() => go({ from: shiftDate(range.from, -span) })}>{span === 7 ? "Previous week" : "Previous 4 weeks"}</Button>
           <Button size="sm" onClick={() => go({ from: null })}>
             Today
@@ -94,7 +98,7 @@ function Calendar({ messId }: { messId: string }) {
           <Button size="sm" variant="ghost" onClick={() => go({ from: shiftDate(range.from, span) })}>{span === 7 ? "Next week" : "Next 4 weeks"}</Button>
           <label className="ml-auto flex items-center gap-2 pr-1 text-sm text-slate-600">
             Show
-            <select value={span} onChange={(event) => go({ days: Number(event.target.value) })} className={`${inputClass} min-h-9 w-auto py-0 pr-8`}>
+            <select value={span} onChange={(event) => go({ days: Number(event.target.value) })} className={`${inputClass} min-h-9 w-auto py-0`}>
               {SPANS.map((s) => (
                 <option key={s} value={s}>
                   {s === 7 ? "1 week" : "4 weeks"}
@@ -113,11 +117,61 @@ function Calendar({ messId }: { messId: string }) {
           <Button onClick={retry}>Try again</Button>
         </div>
       ) : !calendar.data ? (
-        <ListSkeleton label="Loading menus…" rows={4} />
-      ) : (
+        <ListSkeleton label="Loading menus…" rows={browsing ? 4 : 1} />
+      ) : browsing ? (
         <CalendarTable messId={messId} data={calendar.data} />
+      ) : (
+        <TodayMenu messId={messId} data={calendar.data} onBrowse={(today) => go({ from: today })} />
       )}
     </div>
+  );
+}
+
+/** Published, withdrawn or not yet published: the one fact the Menus page shows per meal. */
+export function publicationStatus(meal: MenuCalendarMealView): { text: string; tone: BadgeTone } {
+  if (!meal.current) return { text: "Not published", tone: "neutral" };
+  return meal.current.state === "WITHDRAWN" ? { text: "Withdrawn", tone: "danger" } : { text: "Published", tone: "success" };
+}
+
+/** Today only: the date and whether each meal is published, with a way to the other days. */
+function TodayMenu({ messId, data, onBrowse }: { messId: string; data: MenuCalendarResponse; onBrowse: (today: string) => void }) {
+  if (data.mealTypes.length === 0) {
+    return (
+      <Alert tone="info" title="No meal types">
+        This mess has no active meal types, so there is nothing to plan.
+      </Alert>
+    );
+  }
+  const day = data.days[0];
+  const names = new Map(data.mealTypes.map((t) => [t.id, t.name]));
+  return (
+    <section aria-labelledby="today-menu-heading" className={`${cardClass} p-4 sm:p-5`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="today-menu-heading" className="text-base font-semibold">
+          {day ? (
+            <Link to={menuDayPath(messId, day.date)} className="transition-colors hover:text-brand-700">
+              {formatMenuDate(day.date)}
+            </Link>
+          ) : null}
+        </h2>
+        <Button size="sm" onClick={() => onBrowse(data.businessDate)}>
+          See other days
+        </Button>
+      </div>
+      {day ? (
+        <ul aria-label="Today's meals" className="mt-3 divide-y divide-line">
+          {day.meals.map((meal) => {
+            const status = publicationStatus(meal);
+            return (
+              <li key={meal.mealTypeId} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                <span className="font-medium">{names.get(meal.mealTypeId) ?? "Meal"}</span>
+                <Badge tone={status.tone}>{status.text}</Badge>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </section>
   );
 }
 
@@ -131,11 +185,7 @@ function CalendarTable({ messId, data }: { messId: string; data: MenuCalendarRes
   }
   return (
     <div className="space-y-3">
-      {data.template ? (
-        <p className="text-sm text-slate-600">
-          Default template: <span className="font-medium">{data.template.name}</span> (version {data.template.revision})
-        </p>
-      ) : (
+      {data.template ? null : (
         <Alert tone="info" title="No default template">
           Days show only the changes made for them.{" "}
           <Link to={templatesPath(messId)} className={linkClass}>
@@ -143,7 +193,7 @@ function CalendarTable({ messId, data }: { messId: string; data: MenuCalendarRes
           </Link>
         </Alert>
       )}
-      <div className="overflow-x-auto rounded-lg border border-line bg-white shadow-card">
+      <div className="overflow-x-auto rounded-xl border border-line bg-white shadow-card">
         <table className="w-full min-w-[40rem] text-left text-sm">
           <caption className="sr-only">Menus by date and meal type</caption>
           <thead className="bg-canvas/70 text-xs uppercase tracking-wider text-slate-600">

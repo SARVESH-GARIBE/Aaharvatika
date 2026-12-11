@@ -70,7 +70,7 @@ describe("the Kitchen Staff Interface: published menus", () => {
     expect(await screen.findByRole("heading", { name: "Menus", level: 1 })).toBeTruthy();
     expect(screen.getByText("Kitchen Mess")).toBeTruthy();
     const paths = api.calls.map((c) => c.path);
-    expect(new Set(paths)).toEqual(new Set(["/auth/me", KITCHEN_API, "/kitchen/notifications"]));
+    expect(new Set(paths)).toEqual(new Set(["/auth/me", KITCHEN_API, "/kitchen/notifications", "/kitchen/assistant"]));
     expect(api.callsTo("GET", KITCHEN_API)[0]?.query).toEqual({}); // the server decides the mess and the dates
     expect(JSON.stringify(api.calls)).not.toContain(MESS_K);
   });

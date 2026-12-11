@@ -52,6 +52,7 @@ export const PERMISSIONS = {
   INVENTORY_MANAGE: "inventory:manage",
   /** KITCHEN: set the cooking status (not started / cooking / ready) of today's meals. The messwala sees it on Today. */
   COOKING_UPDATE: "cooking:update",
+  ATTENDANCE_MANAGE: "attendance:manage",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -76,6 +77,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.SHORTAGES_AUTHORIZE,
     PERMISSIONS.AUDIT_VIEW,
     PERMISSIONS.INVENTORY_MANAGE,
+    PERMISSIONS.ATTENDANCE_MANAGE,
   ],
   KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT, PERMISSIONS.COOKING_UPDATE],
   STUDENT: [],

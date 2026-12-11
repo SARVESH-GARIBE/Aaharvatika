@@ -1,7 +1,7 @@
 import { createTemplateRequestSchema, MENU_LIMITS, type TemplateResponse, type TemplateSummaryResponse } from "@aaharvatika/shared";
 import { useRef, useState, type FormEvent } from "react";
 import { Alert } from "../../components/ui/Alert";
-import { Button } from "../../components/ui/Button";
+import { Button, CancelButton } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { describeTemplateError, isNameTaken } from "./template-errors";
 import { useTemplateActions } from "./templates.queries";
@@ -125,7 +125,6 @@ export function CreateTemplateDialog({ messId, templates, copyFrom, onClose, onC
               </option>
             ))}
           </select>
-          <p className="mt-1 text-xs text-slate-600">A copy takes the whole weekly plan. The two templates are independent afterwards.</p>
         </div>
 
         {failure ? (
@@ -135,10 +134,8 @@ export function CreateTemplateDialog({ messId, templates, copyFrom, onClose, onC
           </Alert>
         ) : null}
 
-        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-          <Button onClick={onClose} disabled={create.isPending}>
-            Cancel
-          </Button>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <CancelButton onClick={onClose} disabled={create.isPending} />
           <Button type="submit" variant="primary" loading={create.isPending}>
             Create template
           </Button>

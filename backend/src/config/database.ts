@@ -43,6 +43,9 @@ export function createPrismaClient(options: DatabaseOptions): PrismaClient {
     connectionString: options.connectionString,
     connectionTimeoutMillis: options.connectionTimeoutMillis ?? 5_000,
     max: options.maxConnections ?? 10,
+    // Keep warm connections for 5 minutes (pg's default is 10 s): each new one to a hosted database costs a
+    // TCP + TLS + auth handshake plus SET TIME ZONE, which made the first request after a short pause slow.
+    idleTimeoutMillis: 5 * 60_000,
     verify: enforceSessionTimeZone,
   });
   const adapter = new PrismaPg(pool, {

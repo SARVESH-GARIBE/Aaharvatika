@@ -7,7 +7,7 @@ import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { PageHeader } from "../../../components/ui/PageHeader";
 import { ListSkeleton } from "../../../components/ui/Skeleton";
-import { cardClass, inputClass, labelClass, linkClass } from "../../../components/ui/styles";
+import { backLinkClass, cardClass, inputClass, labelClass, linkClass } from "../../../components/ui/styles";
 import { useToast } from "../../../components/ui/Toast";
 import { CancelAdjustmentDialog, RecordAdjustmentDialog } from "../../../features/billing/AdjustmentDialogs";
 import { useAccount, useAccounts, useItems, useMealAdjustments, usePlans, useSubscriptions } from "../../../features/billing/billing.queries";
@@ -17,6 +17,7 @@ import { billingPaths } from "../../../features/billing/paths";
 import { AssignPlanDialog, ChangePlanDialog, EndSubscriptionDialog, ItemChangeDialog } from "../../../features/billing/SubscriptionDialogs";
 import { ADJUSTMENT_LABEL, Amount, Balance, BillingGate, ENTRY_LABEL, Failed, Section, StatCard, formatDay } from "../../../features/billing/ui";
 import { useAllMealTypes } from "../../../features/publishing/publishing.queries";
+import { ArrowLeftIcon } from "../../../components/ui/icons";
 
 const FILTERS = [
   { value: "all", label: "All students" },
@@ -49,7 +50,7 @@ function Accounts({ messId }: { messId: string }) {
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Billing" title="Student accounts" description="Each student's balance comes from their ledger: positive is due, negative is credit paid in advance." />
+      <PageHeader eyebrow="Billing" title="Student accounts" description="Positive is due, negative is credit." />
       <div className={`${cardClass} flex flex-wrap items-end gap-4 p-4`}>
         <div className="min-w-56 flex-1">
           <label htmlFor={searchId} className={labelClass}>
@@ -91,9 +92,9 @@ function Accounts({ messId }: { messId: string }) {
             <span className="font-semibold text-charcoal">{formatPaise(list.data.totals.creditPaise)}</span>
           </p>
           {shown.length === 0 ? (
-            <EmptyState title={search ? "No student matches that search" : "No student accounts here"}>Students appear here once enrolled.</EmptyState>
+            <EmptyState title={search ? "No student matches that search" : "No student accounts here"} />
           ) : (
-            <ul aria-label="Student accounts" className={`divide-y divide-line rounded-lg border border-line bg-white shadow-card transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
+            <ul aria-label="Student accounts" className={`divide-y divide-line rounded-xl border border-line bg-white shadow-card transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
               {shown.map((a) => (
                 <li key={a.memberId} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                   <Link to={billingPaths.account(messId, a.memberId)} className={`${linkClass} min-w-0 flex-1`}>
@@ -155,8 +156,8 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
 
   const back = (
     <nav aria-label="Billing" className="text-sm">
-      <Link to={billingPaths.accounts(messId)} className={linkClass}>
-        ← Student accounts
+      <Link to={billingPaths.accounts(messId)} className={backLinkClass} aria-label="Back to Student accounts" title="Back to Student accounts">
+        <ArrowLeftIcon className="size-4" />
       </Link>
     </nav>
   );

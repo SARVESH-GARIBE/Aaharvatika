@@ -28,3 +28,5 @@ export * from "./contracts/reports/reports.contract.js";
 export * from "./contracts/analytics/analytics.contract.js";
 export * from "./contracts/notifications/notifications.contract.js";
 export * from "./contracts/inventory/inventory.contract.js";
+export * from "./contracts/assistant/assistant.contract.js";
+export * from "./contracts/attendance/attendance.contract.js";

@@ -16,8 +16,8 @@ export function KitchenTodayPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold">Today</h1>
-        <p className="text-sm text-slate-600">{today.data ? `${formatMenuDate(today.data.date)} · updates every minute` : "What to prepare and serve today."}</p>
+        <h1 className="text-xl font-semibold sm:text-2xl">Today</h1>
+        <p className="text-sm text-slate-600">{today.data ? `${formatMenuDate(today.data.date)} · updates every minute` : ""}</p>
       </div>
       {today.isPending ? (
         <ListSkeleton label="Loading today…" rows={3} />

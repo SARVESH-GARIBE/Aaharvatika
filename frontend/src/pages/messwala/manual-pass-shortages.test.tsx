@@ -52,7 +52,7 @@ describe("manual meal pass on the student page", () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
     const { user } = renderApp(`/m/${MESS_A}/students/${S1}`);
     const panel = await screen.findByRole("region", { name: "Meal pass" });
-    expect(await within(panel).findByText(/WhatsApp is not needed/)).toBeTruthy();
+    expect(await within(panel).findByRole("heading", { name: "Meal pass" })).toBeTruthy();
     await user.click(await within(panel).findByRole("button", { name: "Show pass" }));
     const card = await within(panel).findByRole("region", { name: "Meal pass to show" });
     expect(within(card).getByRole("img", { name: "Meal pass QR code for Ravi Kumar" }).querySelector("path")?.getAttribute("d")).toMatch(/^M4 5h1v1h-1z/);
@@ -96,7 +96,7 @@ describe("manual meal pass on the student page", () => {
     student(options({ meals: [] }));
     renderApp(`/m/${MESS_A}/students/${S1}`);
     const panel = await screen.findByRole("region", { name: "Meal pass" });
-    expect(await within(panel).findByText(/No meal is open for collection right now/)).toBeTruthy();
+    expect(await within(panel).findByText(/No meal open now/)).toBeTruthy();
   });
 });
 

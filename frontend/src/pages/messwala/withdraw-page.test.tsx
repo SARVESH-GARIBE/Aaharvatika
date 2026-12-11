@@ -111,7 +111,7 @@ describe("withdrawing published menus", () => {
     expect(
       await screen.findByText("This range is longer than 31 days, so the list is not shown. Withdrawing still covers every date from Mon, 7 Dec, 2026 to Wed, 20 Jan, 2027."),
     ).toBeTruthy();
-    expect(screen.getByText(/This list can show at most 31 days; withdrawing always applies to every date in the range you choose/)).toBeTruthy();
+    expect(screen.getByText(/Shows up to 31 days; withdrawing covers the whole range/)).toBeTruthy();
     expect(api.callsTo("GET", PUBLISHED)).toHaveLength(before);
     await user.click(screen.getByRole("button", { name: "Withdraw menus…" }));
     expect(screen.getByRole("dialog", { name: "Withdraw these menus?" })).toBeTruthy();

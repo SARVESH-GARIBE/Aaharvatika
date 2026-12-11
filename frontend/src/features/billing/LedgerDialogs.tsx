@@ -278,7 +278,6 @@ export function LedgerAdjustmentDialog({ messId, memberId, studentName, onClose,
       />
       <TextInput label="Amount (₹)" inputMode="decimal" value={amount} onChange={setAmount} error={errors["amount"]} />
       <TextArea label="Reason (required)" value={reason} onChange={setReason} error={errors["reason"]} hint="Kept with the entry. 3–300 characters." />
-      <p className="text-xs text-slate-600">Use this for corrections to a closed month too: closed months are never edited.</p>
     </FormDialog>
   );
 }

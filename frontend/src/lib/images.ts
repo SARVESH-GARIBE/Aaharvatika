@@ -2,7 +2,7 @@
  * Every image the app uses, in one place. Files live in /public/images (served as-is, not bundled):
  *   food/          category photos (breakfast, thalis, dal, sabzi, …): illustrative only, never a real menu
  *   website/       sign-in hero; kitchen (kept for the future Kitchen Staff Interface, not used yet)
- *   empty-states/  illustrations for "nothing here yet"
+ *   empty-states/  pictures for "nothing here yet" (illustrations, an empty plate, students in a mess)
  * All are WebP, cropped to fixed ratios (food 4:3, website 16:9-ish, empty states 4:3).
  */
 const base = `${import.meta.env.BASE_URL}images`;
@@ -26,6 +26,10 @@ export const IMAGES = {
   emptyStates: {
     noTemplates: `${base}/empty-states/no-templates.webp`,
     noStudents: `${base}/empty-states/no-students.webp`,
+    /** Students eating in a mess hall: the Students "No students yet" state. */
+    studentsMess: `${base}/empty-states/students-mess.webp`,
+    /** An empty steel plate: the shared "nothing here yet" for staff, attendance, billing and closures. */
+    emptyPlate: `${base}/empty-states/empty-plate.webp`,
   },
 } as const;
 

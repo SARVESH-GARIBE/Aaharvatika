@@ -50,7 +50,6 @@ describe("viewing a template", () => {
     expect(screen.getByText(/Version 2/)).toBeTruthy();
     expect(screen.getByText("All changes saved")).toBeTruthy();
     expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/does not change anything already published/)).toBeTruthy();
   });
 
   it("shows only Not found for a template of another mess or one that does not exist", async () => {
@@ -330,7 +329,7 @@ describe("archived templates, archiving and copying from the editor", () => {
     setup();
     const { user } = renderApp(editorPage());
     await user.type(await screen.findByLabelText(/Description/), "x");
-    await user.click(screen.getByRole("link", { name: "← All templates" }));
+    await user.click(screen.getByRole("link", { name: "Back to All templates" }));
     const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
     expect(currentUrl()).toBe(editorPage());
     await user.click(within(dialog).getByRole("button", { name: "Leave" }));

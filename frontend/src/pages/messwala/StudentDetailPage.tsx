@@ -18,17 +18,19 @@ import { FormDialog, TextInput } from "../../features/billing/ui";
 import { renameStudentRequestSchema } from "@aaharvatika/shared";
 import { ApiError } from "../../lib/api-client";
 import { describeError } from "../../lib/errors";
-import { formatDate, formatDateTime, formatPhone } from "../../lib/format";
+import { formatDate, formatPhone } from "../../lib/format";
 import { useMess } from "../../routes/mess-context";
 import { NotFound } from "../../routes/NotFound";
+import { backLinkClass, buttonClass, cardClass } from "../../components/ui/styles";
+import { ArrowLeftIcon } from "../../components/ui/icons";
 
 type Dialog = "deactivate" | "reactivate" | "wrong-number" | "replace" | "rename" | null;
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Meta({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid gap-1 py-2 sm:grid-cols-[10rem_1fr]">
-      <dt className="text-sm text-slate-600">{label}</dt>
-      <dd className="text-sm text-charcoal">{children}</dd>
+    <div className="flex gap-1">
+      <dt>{label}:</dt>
+      <dd className="text-charcoal">{children}</dd>
     </div>
   );
 }
@@ -44,6 +46,7 @@ export function StudentDetailPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
 
   const canManage = can(role, PERMISSIONS.STUDENTS_MANAGE);
+  const canBilling = can(role, PERMISSIONS.BILLING_VIEW);
   const studentsPath = `/m/${encodeURIComponent(messId)}/students`;
   const detailPath = (id: string) => `${studentsPath}/${encodeURIComponent(id)}`;
 
@@ -71,19 +74,35 @@ export function StudentDetailPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <Link to={studentsPath} className="text-sm font-medium text-brand-700 underline-offset-4 transition-colors hover:text-brand-800 hover:underline">
-        ← All students
+    <div className="space-y-4">
+      <Link to={studentsPath} className={backLinkClass} aria-label="Back to All students" title="Back to All students">
+        <ArrowLeftIcon className="size-4" />
       </Link>
 
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold sm:text-[1.65rem]">{s.name}</h1>
-        <StudentStatusBadge status={s.status} />
+      <header className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-semibold sm:text-2xl">{s.name}</h1>
+          <StudentStatusBadge status={s.status} />
+          <WhatsAppBadge confirmed={s.whatsappConfirmed} />
+        </div>
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+          <Meta label="Mobile number">{formatPhone(s.phone)}</Meta>
+          <Meta label="Enrolled">{formatDate(s.enrolledAt)}</Meta>
+          {s.deactivatedAt && s.status !== "WRONG_NUMBER" ? <Meta label="Deactivated">{formatDate(s.deactivatedAt)}</Meta> : null}
+          {s.wrongNumberAt ? <Meta label="Reported wrong">{formatDate(s.wrongNumberAt)}</Meta> : null}
+          {s.replacesStudentId ? (
+            <Meta label="Replaces">
+              <Link to={detailPath(s.replacesStudentId)} className="text-brand-700 underline">
+                The record with the wrong number
+              </Link>
+            </Meta>
+          ) : null}
+        </dl>
       </header>
 
       {s.status === "WRONG_NUMBER" ? (
         <Alert tone="warning" title="This number was reported as wrong">
-          <p>The record is kept, with its history, but it can no longer be used or reactivated.</p>
+          <p>The record is kept but cannot be reactivated.</p>
           {s.replacedByStudentId ? (
             <p className="mt-2">
               <Link to={detailPath(s.replacedByStudentId)} className="underline">
@@ -98,65 +117,37 @@ export function StudentDetailPage() {
         </Alert>
       ) : null}
 
-      <section aria-labelledby="details-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
-        <h2 id="details-heading" className="mb-1 text-base font-semibold">
-          Details
-        </h2>
-        <dl className="divide-y divide-line">
-          <Row label="Mobile number">{formatPhone(s.phone)}</Row>
-          <Row label="Enrolled">{formatDate(s.enrolledAt)}</Row>
-          <Row label="WhatsApp">
-            <WhatsAppBadge confirmed={s.whatsappConfirmed} />
-            <span className="ml-2 text-slate-600">
-              {s.whatsappConfirmedAt ? `since ${formatDateTime(s.whatsappConfirmedAt)}` : "The student has not confirmed this number yet."}
-            </span>
-          </Row>
-          {s.deactivatedAt && s.status !== "WRONG_NUMBER" ? <Row label="Deactivated">{formatDateTime(s.deactivatedAt)}</Row> : null}
-          {can(role, PERMISSIONS.BILLING_VIEW) ? (
-            <Row label="Billing">
-              <Link to={`/m/${encodeURIComponent(messId)}/billing/accounts/${encodeURIComponent(s.id)}`} className="text-brand-700 underline">
-                Account, balance and meal plan
-              </Link>
-            </Row>
+      {(canManage && s.status !== "WRONG_NUMBER") || canBilling ? (
+        <div role="group" aria-label="Actions" className="flex flex-wrap gap-2">
+          {canBilling ? (
+            <Link to={`/m/${encodeURIComponent(messId)}/billing/accounts/${encodeURIComponent(s.id)}`} className={buttonClass("primary", "sm")}>
+              View Billing
+            </Link>
           ) : null}
-          {s.wrongNumberAt ? <Row label="Reported wrong">{formatDateTime(s.wrongNumberAt)}</Row> : null}
-          {s.replacesStudentId ? (
-            <Row label="Replaces">
-              <Link to={detailPath(s.replacesStudentId)} className="text-brand-700 underline">
-                The record with the wrong number
-              </Link>
-            </Row>
-          ) : null}
-        </dl>
-      </section>
-
-      {canManage && s.status !== "WRONG_NUMBER" ? (
-        <section aria-labelledby="actions-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
-          <h2 id="actions-heading" className="mb-3 text-base font-semibold">
-            Actions
-          </h2>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            {s.status === "ACTIVE" ? (
-              <Button onClick={() => setDialog("deactivate")}>Deactivate</Button>
-            ) : (
-              <Button variant="primary" onClick={() => setDialog("reactivate")}>
-                Reactivate
-              </Button>
-            )}
-            <Button onClick={() => setDialog("rename")}>Correct name</Button>
-            <Button variant="danger" onClick={() => setDialog("wrong-number")}>
-              Report wrong number
+          {!canManage || s.status === "WRONG_NUMBER" ? null : s.status === "ACTIVE" ? (
+            <Button size="sm" onClick={() => setDialog("deactivate")}>Deactivate</Button>
+          ) : (
+            <Button size="sm" variant="primary" onClick={() => setDialog("reactivate")}>
+              Reactivate
             </Button>
-          </div>
-        </section>
+          )}
+          {canManage && s.status !== "WRONG_NUMBER" ? (
+            <>
+              <Button size="sm" onClick={() => setDialog("rename")}>Correct name</Button>
+              <Button size="sm" variant="danger" onClick={() => setDialog("wrong-number")}>
+                Report wrong number
+              </Button>
+            </>
+          ) : null}
+        </div>
       ) : null}
 
       {canManage && s.status === "ACTIVE" ? <ManualPassPanel messId={messId} studentId={s.id} studentName={s.name} /> : null}
 
       <WhatsAppPanel messId={messId} studentId={s.id} studentName={s.name} canManage={canManage && s.status !== "WRONG_NUMBER"} />
 
-      <section aria-labelledby="history-heading" className="rounded-lg border border-line bg-white shadow-card p-5">
-        <h2 id="history-heading" className="mb-3 text-base font-semibold">
+      <section aria-labelledby="history-heading" className={`${cardClass} p-4`}>
+        <h2 id="history-heading" className="mb-2 text-sm font-semibold">
           History
         </h2>
         <HistoryTimeline history={s.history} />
@@ -278,7 +269,7 @@ function RenameStudentDialog({ messId, student, onClose, onDone }: { messId: str
         rename.mutate({ id: student.id, name: r.data.name }, { onSuccess: onDone });
       }}
     >
-      <TextInput label="Name" value={name} onChange={setName} error={error} hint="How this mess knows the student; shown to the kitchen at scan. The old name stays in the history." />
+      <TextInput label="Name" value={name} onChange={setName} error={error} hint="Shown to the kitchen at scan." />
     </FormDialog>
   );
 }

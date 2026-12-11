@@ -1,22 +1,15 @@
-import { createMessRequestSchema, registerRequestSchema } from "@aaharvatika/shared";
+import { createMessRequestSchema, MAHARASHTRA_CITIES, registerRequestSchema } from "@aaharvatika/shared";
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
-import { LogoMark } from "../components/ui/icons";
+import { LogoMark, UndoIcon } from "../components/ui/icons";
 import { Photo } from "../components/ui/Photo";
-import { cardClass, glassDark, glassLight, hintClass, inputClass, labelClass, linkClass } from "../components/ui/styles";
+import { backLinkClass, cardClass, glassDark, glassLight, hintClass, inputClass, labelClass, linkClass } from "../components/ui/styles";
 import { useMe, useRegister } from "../features/auth/auth.hooks";
 import { useCreateMess } from "../features/mess/mess.queries";
 import { describeError } from "../lib/errors";
 import { IMAGES } from "../lib/images";
-
-/** Common Indian and nearby zones first; every IANA zone the browser knows after them. */
-const FIRST_ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Kathmandu", "Asia/Dhaka", "Asia/Singapore", "UTC"];
-export function timeZoneOptions(): string[] {
-  const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
-  return [...FIRST_ZONES, ...all.filter((z) => !FIRST_ZONES.includes(z))];
-}
 
 function ErrorBox({ message, requestId }: { message: string; requestId?: string | undefined }) {
   return (
@@ -70,7 +63,7 @@ export function SignupPage() {
       <div className="flex flex-1 items-center justify-center py-8 lg:justify-start lg:pl-[6vw]">
         <form onSubmit={submit} noValidate className={`${glassLight} w-full max-w-sm space-y-4 p-7 sm:p-8`}>
           <div>
-            <h1 className="text-2xl font-semibold">Create an account</h1>
+            <h1 className="text-xl font-semibold sm:text-2xl">Create an account</h1>
             <p className="mt-1 text-sm text-slate-700">For messwalas and kitchen staff. Students use WhatsApp and need no account.</p>
           </div>
           {failure ? <ErrorBox message={failure.message} requestId={failure.requestId} /> : null}
@@ -126,17 +119,22 @@ function Field({ id, label, error, hint, children }: { id: string; label: string
 export function NewMessPage() {
   const create = useCreateMess();
   const navigate = useNavigate();
+  const me = useMe();
+  const managesAMess = me.data?.memberships.some((m) => m.role === "MESSWALA") ?? false;
   const [name, setName] = useState("");
-  const [timeZone, setTimeZone] = useState("Asia/Kolkata");
+  const [city, setCity] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const zones = timeZoneOptions();
+  const [cityError, setCityError] = useState<string | null>(null);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (create.isPending) return;
-    const parsed = createMessRequestSchema.safeParse({ name, timeZone });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Enter the mess name");
-    setError(null);
+    const parsed = createMessRequestSchema.safeParse({ name, city: city || undefined });
+    const nameIssue = parsed.success ? null : (parsed.error.issues.find((i) => i.path[0] === "name")?.message ?? null);
+    const cityIssue = city === "" ? "Choose the city" : parsed.success ? null : (parsed.error.issues.find((i) => i.path[0] === "city")?.message ?? null);
+    setError(nameIssue);
+    setCityError(cityIssue);
+    if (!parsed.success || cityIssue) return;
     create.mutate(parsed.data, { onSuccess: (mess) => void navigate(`/m/${encodeURIComponent(mess.id)}/setup`, { replace: true }) });
   }
   const failure = create.isError ? describeError(create.error) : null;
@@ -149,18 +147,20 @@ export function NewMessPage() {
       </div>
       <form onSubmit={submit} noValidate className={`${cardClass} space-y-4 p-6`}>
         <div>
-          <h1 className="text-2xl font-semibold">Create your mess</h1>
-          <p className="mt-1 text-sm text-slate-600">You become its messwala. The mess is reviewed and approved by the Aaharvatika operator before students can be added.</p>
+          <h1 className="text-xl font-semibold sm:text-2xl">Create your mess</h1>
         </div>
         {failure ? <ErrorBox message={failure.message} requestId={failure.requestId} /> : null}
         <Field id="mess-name" label="Mess name" error={error ?? undefined}>
           <input id="mess-name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} aria-invalid={error ? true : undefined} />
         </Field>
-        <Field id="mess-zone" label="Time zone" hint="Meal times are written in this zone. It cannot change once meal times or menus exist.">
-          <select id="mess-zone" value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className={inputClass}>
-            {zones.map((z) => (
-              <option key={z} value={z}>
-                {z}
+        <Field id="mess-city" label="City" error={cityError ?? undefined}>
+          <select id="mess-city" value={city} onChange={(e) => (setCity(e.target.value), setCityError(null))} className={inputClass} aria-invalid={cityError ? true : undefined}>
+            <option value="" disabled>
+              Choose a city
+            </option>
+            {MAHARASHTRA_CITIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
               </option>
             ))}
           </select>
@@ -168,6 +168,13 @@ export function NewMessPage() {
         <Button type="submit" variant="primary" loading={create.isPending} className="w-full">
           Create mess
         </Button>
+        {managesAMess ? (
+          <div className="flex justify-center">
+            <Link to="/" aria-label="Cancel" title="Cancel" className={backLinkClass}>
+              <UndoIcon className="size-4" />
+            </Link>
+          </div>
+        ) : null}
       </form>
     </main>
   );

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { SEARCH_DEBOUNCE_MS } from "../../features/students/StudentFilters";
 import { currentUrl, renderApp } from "../../test/render";
-import { fail, listOf, MESS_A, ok, signedIn, student, S1, S2, S9 } from "../../test/fake-api";
+import { detail, fail, listOf, MESS_A, ok, signedIn, student, S1, S2, S9 } from "../../test/fake-api";
 
 const LIST = `/messes/${MESS_A}/students`;
 const PATH = `/m/${MESS_A}/students`;
@@ -32,6 +32,7 @@ describe("student list: showing students", () => {
     expect(rows).toHaveLength(2);
     const ravi = within(rows[0] as HTMLElement);
     expect(ravi.getByRole("link", { name: "Ravi Kumar" }).getAttribute("href")).toBe(`/m/${MESS_A}/students/${S1}`);
+    expect(ravi.getByRole("link", { name: "View Ravi Kumar" }).getAttribute("href")).toBe(`/m/${MESS_A}/students/${S1}`);
     expect(ravi.getByText("+91 98765 00001")).toBeTruthy();
     expect(ravi.getByText("Active")).toBeTruthy();
     expect(ravi.getByText("WhatsApp confirmed")).toBeTruthy();
@@ -40,6 +41,16 @@ describe("student list: showing students", () => {
     expect(asha.getByText("Not confirmed")).toBeTruthy();
     expect(screen.getByText("2 students")).toBeTruthy();
     expect(screen.queryByText("Loading students…")).toBeNull();
+  });
+
+  it("the View button opens the student's details page", async () => {
+    const api = signedIn();
+    api.on("GET", `/messes/${MESS_A}/students`, ok(listOf([student()])));
+    api.on("GET", `/messes/${MESS_A}/students/${S1}`, ok(detail()));
+    const { user } = renderApp(PATH);
+    await user.click(await screen.findByRole("link", { name: "View Ravi Kumar" }));
+    await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/students/${S1}`));
+    expect(await screen.findByRole("heading", { name: "Ravi Kumar" })).toBeTruthy();
   });
 
   it("asks the server for the default view: active students, by name, first page", async () => {
