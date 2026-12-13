@@ -1,7 +1,7 @@
-import type { LoginRequest, RegisterRequest } from "@aaharvatika/shared";
+import type { LoginRequest, RegisterRequest, ResendCodeRequest, VerifyEmailRequest } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ME_KEY } from "../../lib/query-client";
-import { fetchMe, login, logout, register } from "./auth.api";
+import { fetchMe, login, logout, register, resendCode, startRegistration, verifyEmail } from "./auth.api";
 
 export function useMe() {
   return useQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 60_000 });
@@ -36,6 +36,20 @@ export function useRegister() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: RegisterRequest) => register(body),
+    onSuccess: (me) => {
+      client.clear();
+      client.setQueryData(ME_KEY, me);
+    },
+  });
+}
+
+/** Email OTP sign-up: send the code, resend it, then verify (creates the account and signs in). */
+export const useStartRegistration = () => useMutation({ mutationFn: (body: RegisterRequest) => startRegistration(body) });
+export const useResendCode = () => useMutation({ mutationFn: (body: ResendCodeRequest) => resendCode(body) });
+export function useVerifyEmail() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: VerifyEmailRequest) => verifyEmail(body),
     onSuccess: (me) => {
       client.clear();
       client.setQueryData(ME_KEY, me);

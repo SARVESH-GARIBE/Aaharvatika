@@ -1,3 +1,4 @@
+import type { EmailSender } from "../../src/modules/email/email.js";
 import type { AssistantModel } from "../../src/modules/assistant/gemini.client.js";
 import type { NotificationHub } from "../../src/modules/notifications/hub.js";
 import type { Express } from "express";
@@ -17,6 +18,8 @@ export const TEST_CONFIG: AppConfig = {
   cookieSecure: false, // supertest talks plain HTTP
   trustProxyHops: 0,
   passwordHashing: { N: 2 ** 10, r: 8, p: 1 },
+  // Most suites create accounts directly; tests/integration/email-verification.test.ts covers the OTP flow.
+  emailVerification: false,
   authRateLimits: {
     perIp: { limit: 1_000, windowMs: 60_000 },
     failedLoginsPerEmail: { limit: 1_000, windowMs: 60_000 },
@@ -37,6 +40,7 @@ export interface TestAppOptions {
   config?: Partial<AppConfig>;
   notificationHub?: NotificationHub;
   assistantModel?: AssistantModel;
+  emailSender?: EmailSender;
 }
 
 export function buildTestApp(options: TestAppOptions = {}): { app: Express; lines: () => Record<string, unknown>[]; raw: () => string } {
@@ -48,6 +52,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     config: { ...TEST_CONFIG, ...options.config },
     ...(options.notificationHub ? { notificationHub: options.notificationHub } : {}),
     ...(options.assistantModel ? { assistantModel: options.assistantModel } : {}),
+    ...(options.emailSender ? { emailSender: options.emailSender } : {}),
   });
   return { app, lines: capture.lines, raw: capture.raw };
 }

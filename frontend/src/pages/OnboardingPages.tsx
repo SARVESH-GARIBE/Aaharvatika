@@ -1,12 +1,14 @@
-import { createMessRequestSchema, MAHARASHTRA_CITIES, registerRequestSchema } from "@aaharvatika/shared";
-import { useState, type FormEvent } from "react";
+import { createMessRequestSchema, MAHARASHTRA_CITIES, registerRequestSchema, verifyEmailRequestSchema, type RegistrationStartedResponse } from "@aaharvatika/shared";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { LogoMark, UndoIcon } from "../components/ui/icons";
 import { Photo } from "../components/ui/Photo";
 import { backLinkClass, cardClass, glassDark, glassLight, hintClass, inputClass, labelClass, linkClass } from "../components/ui/styles";
-import { useMe, useRegister } from "../features/auth/auth.hooks";
+import { AuthShell } from "../features/auth/AuthShell";
+import { useMe, useResendCode, useStartRegistration, useVerifyEmail } from "../features/auth/auth.hooks";
+import { PasswordInput } from "../components/ui/PasswordInput";
 import { useCreateMess } from "../features/mess/mess.queries";
 import { describeError } from "../lib/errors";
 import { IMAGES } from "../lib/images";
@@ -26,18 +28,22 @@ function ErrorBox({ message, requestId }: { message: string; requestId?: string 
  */
 export function SignupPage() {
   const me = useMe();
-  const register = useRegister();
+  const start = useStartRegistration();
+  const resend = useResendCode();
+  const verify = useVerifyEmail();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  /** Set once a code was sent: the page then asks for the code. */
+  const [sent, setSent] = useState<RegistrationStartedResponse | null>(null);
+  const now = useNow(sent !== null);
 
   if (me.data) return <Navigate to="/" replace />;
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (register.isPending) return;
+  function submitDetails() {
     const parsed = registerRequestSchema.safeParse({ name, email, password });
     if (!parsed.success) {
       const next: Record<string, string> = {};
@@ -46,27 +52,74 @@ export function SignupPage() {
       return;
     }
     setErrors({});
-    register.mutate(parsed.data, { onSuccess: () => void navigate("/", { replace: true }) });
+    start.mutate(parsed.data, { onSuccess: (r) => (setSent(r), setCode("")) });
   }
-  const failure = register.isError ? describeError(register.error) : null;
+
+  function submitCode() {
+    const parsed = verifyEmailRequestSchema.safeParse({ email: sent?.email, code });
+    if (!parsed.success) return setErrors({ code: "Enter the 6-digit code" });
+    setErrors({});
+    verify.mutate(parsed.data, { onSuccess: () => void navigate("/", { replace: true }) });
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (start.isPending || verify.isPending) return;
+    if (sent) submitCode();
+    else submitDetails();
+  }
+
+  const failure = [start, verify, resend].find((m) => m.isError);
+  const shown = failure ? describeError(failure.error) : null;
+  const wait = sent ? Math.max(0, Math.ceil((Date.parse(sent.resendAvailableAt) - now) / 1000)) : 0;
 
   return (
-    <main className="relative isolate flex min-h-screen flex-col overflow-hidden bg-charcoal p-4 sm:p-6">
-      <Photo src={IMAGES.website.signInHero} fill tone="dark" priority className="-z-10" imgClassName="object-[72%_center]" />
-      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-black/45 via-black/15 to-transparent" />
-      <div className={`${glassDark} flex w-fit items-center gap-3 px-3.5 py-2.5`}>
-        <LogoMark className="size-9" />
-        <span className="text-base font-semibold tracking-tight text-white" aria-hidden="true">
-          Aaharvatika
-        </span>
-      </div>
-      <div className="flex flex-1 items-center justify-center py-8 lg:justify-start lg:pl-[6vw]">
-        <form onSubmit={submit} noValidate className={`${glassLight} w-full max-w-sm space-y-4 p-7 sm:p-8`}>
+    <AuthShell onSubmit={submit}>
+      {sent ? (
+        <>
           <div>
-            <h1 className="text-xl font-semibold sm:text-2xl">Create an account</h1>
-            <p className="mt-1 text-sm text-slate-700">For messwalas and kitchen staff. Students use WhatsApp and need no account.</p>
+            <h1 className="text-xl font-semibold sm:text-2xl">Check your email</h1>
+            <p className="mt-1 text-sm text-slate-700">
+              We sent a 6-digit code to <strong>{sent.email}</strong>. It expires in 10 minutes.
+            </p>
           </div>
-          {failure ? <ErrorBox message={failure.message} requestId={failure.requestId} /> : null}
+          {shown ? <ErrorBox message={shown.message} requestId={shown.requestId} /> : null}
+          <Field id="signup-code" label="Verification code" error={errors["code"]}>
+            <input
+              id="signup-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              className={`${inputClass} tracking-[0.4em]`}
+              aria-invalid={errors["code"] ? true : undefined}
+            />
+          </Field>
+          <Button type="submit" variant="primary" loading={verify.isPending} className="w-full">
+            Verify and create account
+          </Button>
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <button type="button" className={linkClass} onClick={() => (setSent(null), verify.reset(), resend.reset())}>
+              Change details
+            </button>
+            <button
+              type="button"
+              className={`${linkClass} disabled:cursor-not-allowed disabled:opacity-60`}
+              disabled={wait > 0 || resend.isPending}
+              onClick={() => resend.mutate({ email: sent.email }, { onSuccess: (r) => (setSent(r), verify.reset()) })}
+            >
+              {wait > 0 ? `Resend in ${wait}s` : "Resend code"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+            <h1 className="text-xl font-semibold sm:text-2xl">Create your account</h1>
+            <p className="mt-1 text-sm text-slate-700">Get started with Aaharvatika.</p>
+          </div>
+          {shown ? <ErrorBox message={shown.message} requestId={shown.requestId} /> : null}
           <Field id="signup-name" label="Your name" error={errors["name"]}>
             <input id="signup-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} aria-invalid={errors["name"] ? true : undefined} />
           </Field>
@@ -74,17 +127,9 @@ export function SignupPage() {
             <input id="signup-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} aria-invalid={errors["email"] ? true : undefined} />
           </Field>
           <Field id="signup-password" label="Password" error={errors["password"]} hint="At least 10 characters.">
-            <input
-              id="signup-password"
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={inputClass}
-              aria-invalid={errors["password"] ? true : undefined}
-            />
+            <PasswordInput id="signup-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={errors["password"] ? true : undefined} />
           </Field>
-          <Button type="submit" variant="primary" loading={register.isPending} className="w-full">
+          <Button type="submit" variant="primary" loading={start.isPending} className="w-full">
             Create account
           </Button>
           <p className="text-sm text-slate-700">
@@ -93,10 +138,21 @@ export function SignupPage() {
               Sign in
             </Link>
           </p>
-        </form>
-      </div>
-    </main>
+        </>
+      )}
+    </AuthShell>
   );
+}
+
+/** The current time, ticking every second while `active` (for the resend countdown). */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
 }
 
 function Field({ id, label, error, hint, children }: { id: string; label: string; error?: string | undefined; hint?: string; children: React.ReactNode }) {

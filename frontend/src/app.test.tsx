@@ -17,7 +17,7 @@ describe("signing in", () => {
     ]);
     const { user } = renderApp(`/m/${MESS_A}/students?status=all`);
 
-    expect(await screen.findByRole("heading", { name: "Aaharvatika" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeTruthy();
     expect(currentUrl()).toBe("/login");
 
     await user.type(screen.getByLabelText("Email"), "  Asha@Example.com ");

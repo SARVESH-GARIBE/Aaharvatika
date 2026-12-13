@@ -1771,3 +1771,23 @@ model StaffAttendance {
   @@index([messId, date])
   @@map("staff_attendance")
 }
+
+/// A sign-up waiting for its email code. No account exists until the code is verified; then the row is deleted
+/// in the same transaction that creates the user. Password and code are stored only as scrypt hashes.
+model EmailVerification {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  /// Trimmed, lower-case (validated by the API).
+  email        String   @unique @db.VarChar(254)
+  name         String   @db.VarChar(100)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  codeHash     String   @map("code_hash") @db.VarChar(255)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  attempts     Int      @default(0)
+  sendCount    Int      @default(0) @map("send_count")
+  firstSentAt  DateTime @map("first_sent_at") @db.Timestamptz(3)
+  lastSentAt   DateTime @map("last_sent_at") @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("email_verifications")
+}

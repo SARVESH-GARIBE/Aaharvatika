@@ -1,8 +1,10 @@
-import { loginRequestSchema, registerRequestSchema } from "@aaharvatika/shared";
+import { loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
+import { AppError } from "../../shared/errors/app-error.js";
 import { Router, type Response } from "express";
 import { requireAuth } from "../../middleware/authenticate.js";
 import { authOf, validate } from "../../shared/http/validate.js";
 import type { AuthService, IssuedSession } from "./auth.service.js";
+import type { EmailVerificationService } from "./email-verification.service.js";
 import type { AuthRateLimits } from "./rate-limits.js";
 import { createAuthRateLimiters } from "./rate-limits.js";
 import { readCookie, sessionCookieName, sessionCookieOptions } from "./session-token.js";
@@ -10,10 +12,15 @@ import { readCookie, sessionCookieName, sessionCookieOptions } from "./session-t
 export interface AuthRouterOptions {
   cookieSecure: boolean;
   rateLimits: AuthRateLimits;
+  /** Email OTP registration. Null only in tests that build accounts directly; production always verifies. */
+  verification: EmailVerificationService | null;
 }
 
 /**
- * POST /register  create an account and sign in       → 201 CurrentUserResponse + cookie
+ * POST /register/start  { email, name, password }  send a 6-digit code to the email (no account yet) → 202
+ * POST /register/resend { email }                  a new code (60 s cooldown, 5 per hour)             → 202
+ * POST /register/verify { email, code }            check it, create the account and sign in → 201 CurrentUserResponse + cookie
+ * POST /register  direct sign-up: refused (400 EMAIL_VERIFICATION_REQUIRED) unless verification is off (tests)
  * POST /login     sign in                              → 200 CurrentUserResponse + cookie
  * POST /logout    sign out (revokes the session)       → 204, cookie cleared
  * GET  /me        the signed-in user and their messes  → 200 CurrentUserResponse
@@ -27,7 +34,24 @@ export function authRouter(authService: AuthService, options: AuthRouterOptions)
     res.cookie(cookieName, session.token, sessionCookieOptions(options.cookieSecure, session.expiresAt.getTime() - Date.now()));
   }
 
+  const verification = options.verification;
+  router.post("/register/start", limits.perIp, async (req, res) => {
+    if (!verification) throw AppError.notFound();
+    res.status(202).json(await verification.start(validate(registerRequestSchema, req.body)));
+  });
+  router.post("/register/resend", limits.perIp, async (req, res) => {
+    if (!verification) throw AppError.notFound();
+    res.status(202).json(await verification.resend(validate(resendCodeRequestSchema, req.body).email));
+  });
+  router.post("/register/verify", limits.perIp, async (req, res) => {
+    if (!verification) throw AppError.notFound();
+    const { userId, session } = await verification.verify(validate(verifyEmailRequestSchema, req.body), req.ip);
+    setSessionCookie(res, session);
+    res.status(201).json(await authService.currentUser(userId));
+  });
+
   router.post("/register", limits.perIp, async (req, res) => {
+    if (verification) throw new AppError(400, "EMAIL_VERIFICATION_REQUIRED", "Verify your email to create an account");
     const input = validate(registerRequestSchema, req.body);
     const { userId, session } = await authService.register(input, req.ip);
     setSessionCookie(res, session);

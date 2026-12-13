@@ -41,6 +41,14 @@ const envSchema = z.object({
   /** Approved templates for business-initiated messages (optional; see meta-provider.ts for the parameters). */
   WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   WHATSAPP_TEMPLATE_SHORTAGE_NOTICE: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
+  /**
+   * Verification emails for sign-up. "disabled" (default): sign-up answers 503 until configured. "console":
+   * development only, writes the message to the log (nothing is delivered; refused in production). "resend":
+   * Resend's API with RESEND_API_KEY and EMAIL_FROM (a sender on a domain verified in Resend).
+   */
+  EMAIL_PROVIDER: z.enum(["disabled", "console", "resend"]).default("disabled"),
+  RESEND_API_KEY: z.string().min(10).optional(),
+  EMAIL_FROM: z.string().min(3).max(200).optional(),
   /** Assistant (optional). Without a key the chat button is hidden. The key never leaves the server. */
   GEMINI_API_KEY: z.string().min(20).optional(),
   GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]{3,64}$/, "must be a Gemini model id").default("gemini-3.5-flash-lite"),
@@ -48,6 +56,14 @@ const envSchema = z.object({
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === "production" && env.WHATSAPP_PROVIDER === "mock") {
     ctx.addIssue({ code: "custom", message: "the mock provider cannot be used in production", path: ["WHATSAPP_PROVIDER"] });
+  }
+  if (env.NODE_ENV === "production" && env.EMAIL_PROVIDER === "console") {
+    ctx.addIssue({ code: "custom", message: "the console email provider cannot be used in production", path: ["EMAIL_PROVIDER"] });
+  }
+  if (env.EMAIL_PROVIDER === "resend") {
+    for (const key of ["RESEND_API_KEY", "EMAIL_FROM"] as const) {
+      if (!env[key]) ctx.addIssue({ code: "custom", message: "is required when EMAIL_PROVIDER=resend", path: [key] });
+    }
   }
   if (env.WHATSAPP_PROVIDER === "meta") {
     for (const key of ["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"] as const) {

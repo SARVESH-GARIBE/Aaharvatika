@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { createApp } from "./app.js";
 import { createGeminiModel } from "./modules/assistant/gemini.client.js";
+import { createConsoleSender, createResendSender } from "./modules/email/email.js";
 import { createPrismaClient } from "./config/database.js";
 import { EnvValidationError, loadEnv } from "./config/env.js";
 import { createLogger } from "./config/logger.js";
@@ -50,6 +51,11 @@ const app = createApp({
   prisma,
   checkDatabase,
   notificationHub,
+  ...(env.EMAIL_PROVIDER === "resend"
+    ? { emailSender: createResendSender({ apiKey: env.RESEND_API_KEY ?? "", from: env.EMAIL_FROM ?? "" }) }
+    : env.EMAIL_PROVIDER === "console"
+      ? { emailSender: createConsoleSender(logger) }
+      : {}),
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
   config: {
     sessionTtlMs: env.SESSION_TTL_HOURS * 60 * 60 * 1000,

@@ -6,6 +6,7 @@ import { KitchenTodayPage } from "./pages/kitchen/KitchenTodayPage";
 import { KitchenLayout } from "./layouts/KitchenLayout/KitchenLayout";
 import { MesswalaLayout } from "./layouts/MesswalaLayout/MesswalaLayout";
 import { KitchenMenuPage } from "./pages/kitchen/KitchenMenuPage";
+import { AuthLayout } from "./features/auth/AuthShell";
 import { LoginPage } from "./pages/LoginPage";
 import { NewMessPage, SignupPage } from "./pages/OnboardingPages";
 import { StudentsPage } from "./pages/messwala/StudentsPage";
@@ -72,8 +73,11 @@ export function AppRoutes() {
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
+        {/* One shared frame, so switching between sign-in and sign-up never reloads the background photo. */}
+        <Route element={<AuthLayout />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+        </Route>
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}
         <Route path="/menu/:token" element={<PublicMenuPage />} />
         <Route element={<RequireAuth />}>
