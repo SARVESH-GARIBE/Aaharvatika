@@ -45,6 +45,21 @@ export const registerRequestSchema = z.object({
 });
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 
+/** Email OTP registration: start (sends a code), resend, then verify (creates the account and signs in). */
+export const verifyEmailRequestSchema = z.object({
+  email: emailSchema,
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code"),
+});
+export type VerifyEmailRequest = z.infer<typeof verifyEmailRequestSchema>;
+export const resendCodeRequestSchema = z.object({ email: emailSchema });
+export type ResendCodeRequest = z.infer<typeof resendCodeRequestSchema>;
+export interface RegistrationStartedResponse {
+  email: string;
+  expiresAt: string;
+  /** When the next code may be requested. */
+  resendAvailableAt: string;
+}
+
 export const loginRequestSchema = z.object({
   email: emailSchema,
   // Do not apply the length rules here: a wrong password should get the same

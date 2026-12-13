@@ -11,7 +11,11 @@ describe("signup and a new mess", () => {
   it("creates an account (validated first), then a mess that waits for approval with its setup open", async () => {
     let user: ReturnType<typeof me> | null = null;
     const api = mockApi([{ method: "GET", path: "/auth/me", respond: () => (user ? ok(user) : fail(401, "UNAUTHENTICATED")) }]);
-    api.on("POST", "/auth/register", (call) => {
+    const sent = { email: "sita@example.com", expiresAt: "2099-01-01T00:10:00.000Z", resendAvailableAt: "2000-01-01T00:00:00.000Z" };
+    api.on("POST", "/auth/register/start", ok(sent, 202));
+    api.on("POST", "/auth/register/resend", ok(sent, 202));
+    api.on("POST", "/auth/register/verify", (call) => {
+      if ((call.body as { code: string }).code !== "123456") return fail(400, "OTP_INVALID");
       user = { user: { id: "u9", email: (call.body as { email: string }).email, name: "Sita" }, memberships: [] };
       return ok(user, 201);
     });
@@ -23,15 +27,39 @@ describe("signup and a new mess", () => {
     api.on("GET", `/messes/${NEW_MESS}/menu-settings`, ok({ defaultTemplateId: null, updatedAt: null }));
     api.on("GET", `/messes/${NEW_MESS}/menu-templates`, ok({ defaultTemplateId: null, items: [] }));
     const { user: u } = renderApp("/login");
+    const panel = () => document.querySelector("form")!.className;
+    const loginPanel = (await screen.findByRole("button", { name: "Sign in" }), panel());
+    expect(screen.queryByText(/Run your mess kitchen/)).toBeNull(); // the info box is gone
+    const photo = document.querySelector("main img");
     await u.click(await screen.findByRole("link", { name: "Create an account" }));
     expect(currentUrl()).toBe("/signup");
+    expect(panel()).toBe(loginPanel); // the same fixed panel on both pages
+    expect(document.querySelector("main img")).toBe(photo); // the background stays mounted (no reload flash)
     await u.click(screen.getByRole("button", { name: "Create account" }));
     expect(screen.getByText("Password must be at least 10 characters")).toBeTruthy();
-    expect(api.callsTo("POST", "/auth/register")).toHaveLength(0);
+    expect(api.callsTo("POST", "/auth/register/start")).toHaveLength(0);
     await u.type(screen.getByLabelText("Your name"), "Sita");
     await u.type(screen.getByLabelText("Email"), "sita@example.com");
     await u.type(screen.getByLabelText("Password"), "a long enough password");
+    // Show/Hide password.
+    expect(screen.getByLabelText("Password").getAttribute("type")).toBe("password");
+    await u.click(screen.getByRole("button", { name: "Show password" }));
+    expect(screen.getByLabelText("Password").getAttribute("type")).toBe("text");
+    await u.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(screen.getByLabelText("Password").getAttribute("type")).toBe("password");
     await u.click(screen.getByRole("button", { name: "Create account" }));
+    // The code step: no account until the emailed code is verified.
+    expect(await screen.findByText("Check your email")).toBeTruthy();
+    expect(panel()).toBe(loginPanel);
+    expect(api.callsTo("POST", "/auth/register/start")[0]?.body).toEqual({ name: "Sita", email: "sita@example.com", password: "a long enough password" });
+    await u.type(screen.getByLabelText("Verification code"), "000000");
+    await u.click(screen.getByRole("button", { name: "Verify and create account" }));
+    expect(await screen.findByText("That code is not right. Check the email and try again.")).toBeTruthy();
+    await u.click(screen.getByRole("button", { name: "Resend code" }));
+    await waitFor(() => expect(api.callsTo("POST", "/auth/register/resend")[0]?.body).toEqual({ email: "sita@example.com" }));
+    await u.clear(screen.getByLabelText("Verification code"));
+    await u.type(screen.getByLabelText("Verification code"), "123456");
+    await u.click(screen.getByRole("button", { name: "Verify and create account" }));
     expect(await screen.findByText("No mess yet")).toBeTruthy();
     await u.click(screen.getByRole("link", { name: "Create your mess" }));
     await u.type(await screen.findByLabelText("Mess name"), "Sai Tiffins");
@@ -48,7 +76,7 @@ describe("signup and a new mess", () => {
 
   it("an email already registered is explained, not raw server text", async () => {
     const api = mockApi([{ method: "GET", path: "/auth/me", respond: () => fail(401, "UNAUTHENTICATED") }]);
-    api.on("POST", "/auth/register", fail(409, "EMAIL_TAKEN"));
+    api.on("POST", "/auth/register/start", fail(409, "EMAIL_TAKEN"));
     const { user } = renderApp("/signup");
     await user.type(await screen.findByLabelText("Your name"), "Sita");
     await user.type(screen.getByLabelText("Email"), "sita@example.com");

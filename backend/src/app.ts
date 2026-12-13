@@ -22,6 +22,8 @@ import { createAnalyticsService } from "./modules/analytics/analytics.service.js
 import { createReportService } from "./modules/reports/report.service.js";
 import { requireJsonForMutations } from "./middleware/require-json.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
+import { createEmailVerificationService } from "./modules/auth/email-verification.service.js";
+import type { EmailSender } from "./modules/email/email.js";
 import { createAuthService } from "./modules/auth/auth.service.js";
 import type { ScryptParams } from "./modules/auth/password.js";
 import type { AuthRateLimits } from "./modules/auth/rate-limits.js";
@@ -82,6 +84,8 @@ export interface AppConfig {
   whatsappDeliveryEnabled?: boolean;
   /** W5: the signed Meta webhook. Absent = no webhook route (providers "disabled" and "mock"). */
   whatsappWebhook?: { appSecret: string; verifyToken: string; phoneNumberId: string };
+  /** Email OTP before an account is created. Default true; only tests that build accounts directly turn it off. */
+  emailVerification?: boolean;
   /** Assistant questions per user; defaults to DEFAULT_ASSISTANT_RATE_LIMIT. */
   assistantRateLimit?: RateLimitRule;
 }
@@ -93,6 +97,8 @@ export interface AppDependencies {
   config: AppConfig;
   /** Live notification fan-out (PostgreSQL LISTEN). Absent: no live stream; clients refresh on focus. */
   notificationHub?: NotificationHub;
+  /** Sends verification emails. Absent: sign-up answers 503 EMAIL_NOT_CONFIGURED (never pretends to send). */
+  emailSender?: EmailSender;
   /** The assistant's language model (Gemini). Absent: the assistant reports itself disabled. */
   assistantModel?: AssistantModel;
 }
@@ -156,7 +162,11 @@ export function createApp(deps: AppDependencies): Express {
 
   // Everything below knows who is calling (if anyone).
   app.use("/api/v1", authenticate(authService, sessionCookieName(config.cookieSecure)));
-  app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
+  const verification =
+    config.emailVerification === false
+      ? null
+      : createEmailVerificationService(prisma, authService, deps.emailSender ?? null, { passwordHashing: config.passwordHashing });
+  app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.

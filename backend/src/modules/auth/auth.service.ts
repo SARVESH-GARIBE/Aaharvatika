@@ -81,13 +81,20 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
     return { userId: session.userId };
   }
 
-  return {
-    async register(input: RegisterRequest, ipAddress: string | undefined) {
-      const passwordHash = await hashPassword(input.password, options.passwordHashing);
+  /**
+   * Creates a dashboard account and signs it in. `beforeCreate` runs in the same transaction (email OTP
+   * registration consumes its pending request there, so one code creates at most one account).
+   */
+  async function createAccount(
+    data: { email: string; name: string; passwordHash: string },
+    ipAddress: string | undefined,
+    beforeCreate?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) {
       try {
         return await prisma.$transaction(async (tx) => {
+          await beforeCreate?.(tx);
           const user = await tx.user.create({
-            data: { email: input.email, name: input.name, passwordHash },
+            data: { email: data.email, name: data.name, passwordHash: data.passwordHash },
             select: { id: true },
           });
           await recordAudit(tx, {
@@ -106,7 +113,15 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
         }
         throw err;
       }
+    }
+
+  return {
+    async register(input: RegisterRequest, ipAddress: string | undefined) {
+      const passwordHash = await hashPassword(input.password, options.passwordHashing);
+      return createAccount({ email: input.email, name: input.name, passwordHash }, ipAddress);
     },
+
+    createAccount,
 
     async login(input: LoginRequest, previousToken: string | undefined, ipAddress: string | undefined) {
       const user = await prisma.user.findUnique({
