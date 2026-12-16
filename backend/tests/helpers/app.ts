@@ -1,3 +1,6 @@
+import type { RazorpayClient } from "../../src/modules/razorpay/razorpay.client.js";
+import type { UpiCipher } from "../../src/modules/upi/upi-cipher.js";
+import type { OcrEngine } from "../../src/modules/expenses/receipt-ocr.js";
 import type { EmailSender } from "../../src/modules/email/email.js";
 import type { AssistantModel } from "../../src/modules/assistant/gemini.client.js";
 import type { NotificationHub } from "../../src/modules/notifications/hub.js";
@@ -41,6 +44,9 @@ export interface TestAppOptions {
   notificationHub?: NotificationHub;
   assistantModel?: AssistantModel;
   emailSender?: EmailSender;
+  ocr?: OcrEngine;
+  upiCipher?: UpiCipher;
+  razorpay?: { client: RazorpayClient; messIds: readonly string[] };
 }
 
 export function buildTestApp(options: TestAppOptions = {}): { app: Express; lines: () => Record<string, unknown>[]; raw: () => string } {
@@ -53,6 +59,9 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     ...(options.notificationHub ? { notificationHub: options.notificationHub } : {}),
     ...(options.assistantModel ? { assistantModel: options.assistantModel } : {}),
     ...(options.emailSender ? { emailSender: options.emailSender } : {}),
+    ...(options.ocr ? { ocr: options.ocr } : {}),
+    ...(options.upiCipher ? { upiCipher: options.upiCipher } : {}),
+    ...(options.razorpay ? { razorpay: options.razorpay } : {}),
   });
   return { app, lines: capture.lines, raw: capture.raw };
 }

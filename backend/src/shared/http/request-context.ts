@@ -2,6 +2,8 @@ import type { MessRole, Permission } from "@aaharvatika/shared";
 
 /** Set by `authenticate` when the request carries a valid session. */
 export interface AuthContext {
+  /** The shared demo account: read-only (middleware/demo-read-only.ts). */
+  demo?: boolean;
   userId: string;
   sessionId: string;
 }

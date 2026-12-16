@@ -1,8 +1,9 @@
-import { STAFF_ROLES, type CurrentUserResponse, type LoginRequest, type PublicUser, type RegisterRequest, type StaffRole } from "@aaharvatika/shared";
+import { STAFF_ROLES, type CurrentUserResponse, type LoginRequest, type ChangePasswordRequest, type ProfileResponse, type PublicUser, type RegisterRequest, type StaffRole } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { AuthContext } from "../../shared/http/request-context.js";
+import { DEMO_EMAIL } from "../demo/demo-account.js";
 import { recordAudit } from "../audit/audit.service.js";
 import { hashPassword, verifyPassword, type ScryptParams } from "./password.js";
 import { generateSessionToken, hashSessionToken, isWellFormedToken } from "./session-token.js";
@@ -10,6 +11,8 @@ import { generateSessionToken, hashSessionToken, isWellFormedToken } from "./ses
 export interface AuthServiceOptions {
   sessionTtlMs: number;
   passwordHashing: ScryptParams;
+  /** Whether the public demo account may sign in (DEMO_ACCOUNT_PASSWORD is set). */
+  demoEnabled?: boolean;
 }
 
 export interface IssuedSession {
@@ -56,6 +59,7 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
       },
     });
     return {
+      ...(user.email === DEMO_EMAIL ? { demo: true } : {}),
       user: toPublicUser(user),
       memberships: user.memberships.map((m) => ({
         messId: m.mess.id,
@@ -115,7 +119,49 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
       }
     }
 
+  /** Profile & Settings is the messwala's page: kitchen-only accounts are refused. */
+  async function messwalaAccount(userId: string) {
+    const user = await prisma.user.findFirst({
+      where: { id: userId, memberships: { some: { role: "MESSWALA", deactivatedAt: null } } },
+      select: { name: true, email: true, phone: true, createdAt: true, passwordHash: true },
+    });
+    if (!user) throw AppError.forbidden();
+    return user;
+  }
+  async function profile(userId: string): Promise<ProfileResponse> {
+    const { name, email, phone, createdAt } = await messwalaAccount(userId);
+    return { name, email, phone, createdAt: createdAt.toISOString() };
+  }
+
   return {
+    profile,
+
+    async updateProfile(userId: string, name: string, ipAddress: string | undefined): Promise<ProfileResponse> {
+      const before = await messwalaAccount(userId);
+      if (before.name !== name) {
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({ where: { id: userId }, data: { name } });
+          await recordAudit(tx, { action: "auth.profile_updated", actorUserId: userId, targetType: "user", targetId: userId, metadata: { previousName: before.name, newName: name }, ipAddress });
+        });
+      }
+      return profile(userId);
+    },
+
+    /** Changes the password and signs out every OTHER session of the account. */
+    async changePassword(auth: AuthContext, input: ChangePasswordRequest, ipAddress: string | undefined): Promise<void> {
+      const user = await messwalaAccount(auth.userId);
+      if (!user.passwordHash || !(await verifyPassword(input.currentPassword, user.passwordHash))) {
+        // 400, not 401: the session is fine; only the typed password is wrong.
+        throw new AppError(400, "INVALID_PASSWORD", "Your current password is not right");
+      }
+      const passwordHash = await hashPassword(input.newPassword, options.passwordHashing);
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: auth.userId }, data: { passwordHash } });
+        await tx.session.updateMany({ where: { userId: auth.userId, id: { not: auth.sessionId }, revokedAt: null }, data: { revokedAt: new Date() } });
+        await recordAudit(tx, { action: "auth.password_changed", actorUserId: auth.userId, targetType: "user", targetId: auth.userId, ipAddress });
+      });
+    },
+
     async register(input: RegisterRequest, ipAddress: string | undefined) {
       const passwordHash = await hashPassword(input.password, options.passwordHashing);
       return createAccount({ email: input.email, name: input.name, passwordHash }, ipAddress);
@@ -132,7 +178,8 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
 
       // An account without a password (WhatsApp-only) can NEVER sign in — even if the input
       // happens to match the dummy hash used above to equalize timing.
-      if (!user || user.passwordHash === null || !passwordOk || user.status !== "ACTIVE") {
+      const demoOff = input.email === DEMO_EMAIL && !options.demoEnabled;
+      if (!user || user.passwordHash === null || !passwordOk || user.status !== "ACTIVE" || demoOff) {
         await recordAudit(prisma, {
           action: "auth.login_failed",
           actorUserId: user?.id ?? null,
@@ -172,12 +219,14 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
       if (!isWellFormedToken(token)) return null;
       const session = await prisma.session.findUnique({
         where: { tokenHash: hashSessionToken(token) },
-        select: { id: true, userId: true, expiresAt: true, revokedAt: true, user: { select: { status: true } } },
+        select: { id: true, userId: true, expiresAt: true, revokedAt: true, user: { select: { status: true, email: true } } },
       });
       if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== "ACTIVE") {
         return null;
       }
-      return { userId: session.userId, sessionId: session.id };
+      const demo = session.user.email === DEMO_EMAIL;
+      if (demo && !options.demoEnabled) return null; // switching the demo off ends its sessions
+      return { userId: session.userId, sessionId: session.id, ...(demo ? { demo } : {}) };
     },
 
     currentUser,

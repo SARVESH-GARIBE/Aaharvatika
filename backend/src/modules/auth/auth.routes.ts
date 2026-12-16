@@ -1,10 +1,11 @@
-import { loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
+import { changePasswordSchema, updateProfileSchema, loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
 import { AppError } from "../../shared/errors/app-error.js";
 import { Router, type Response } from "express";
 import { requireAuth } from "../../middleware/authenticate.js";
 import { authOf, validate } from "../../shared/http/validate.js";
 import type { AuthService, IssuedSession } from "./auth.service.js";
 import type { EmailVerificationService } from "./email-verification.service.js";
+import { DEMO_EMAIL } from "../demo/demo-account.js";
 import type { AuthRateLimits } from "./rate-limits.js";
 import { createAuthRateLimiters } from "./rate-limits.js";
 import { readCookie, sessionCookieName, sessionCookieOptions } from "./session-token.js";
@@ -14,6 +15,8 @@ export interface AuthRouterOptions {
   rateLimits: AuthRateLimits;
   /** Email OTP registration. Null only in tests that build accounts directly; production always verifies. */
   verification: EmailVerificationService | null;
+  /** The public demo password, or null when the demo account is off. */
+  demoPassword?: string | null;
 }
 
 /**
@@ -24,6 +27,9 @@ export interface AuthRouterOptions {
  * POST /login     sign in                              → 200 CurrentUserResponse + cookie
  * POST /logout    sign out (revokes the session)       → 204, cookie cleared
  * GET  /me        the signed-in user and their messes  → 200 CurrentUserResponse
+ * GET  /demo      the public demo sign-in, if switched on → 200 DemoAccountResponse
+ * GET/PATCH /profile  the messwala's own details (name is the only editable one)
+ * POST /password  { currentPassword, newPassword }     → 204; other sessions are signed out
  */
 export function authRouter(authService: AuthService, options: AuthRouterOptions): Router {
   const router = Router();
@@ -76,6 +82,24 @@ export function authRouter(authService: AuthService, options: AuthRouterOptions)
   router.get("/me", requireAuth, async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json(await authService.currentUser(authOf(req).userId));
+  });
+
+  router.get("/demo", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(options.demoPassword ? { enabled: true, email: DEMO_EMAIL, password: options.demoPassword } : { enabled: false });
+  });
+
+  router.get("/profile", requireAuth, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await authService.profile(authOf(req).userId));
+  });
+  router.patch("/profile", requireAuth, async (req, res) => {
+    const { name } = validate(updateProfileSchema, req.body);
+    res.json(await authService.updateProfile(authOf(req).userId, name, req.ip));
+  });
+  router.post("/password", requireAuth, limits.perIp, limits.failedPasswordChanges, async (req, res) => {
+    await authService.changePassword(authOf(req), validate(changePasswordSchema, req.body), req.ip);
+    res.status(204).end();
   });
 
   return router;
