@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { parseUpiKeys } from "../modules/upi/upi-cipher.js";
 
 /**
  * Environment variables the backend needs, validated once at startup.
@@ -33,6 +34,23 @@ const envSchema = z.object({
    */
   WHATSAPP_PROVIDER: z.enum(["disabled", "mock", "meta"]).default("disabled"),
   /** W5 (Meta WhatsApp Cloud API). All four are required when WHATSAPP_PROVIDER=meta; never logged. */
+  /** Password of the public read-only demo account (shown on the demo page). Unset = demo sign-in off. */
+  DEMO_ACCOUNT_PASSWORD: z.string().min(10).max(128).optional(),
+  /** "true" lets Gemini lay out OCR text from receipts when the built-in rules cannot (needs GEMINI_API_KEY). Off by default. */
+  EXPENSE_AI_STRUCTURING: z.enum(["true", "false"]).default("false"),
+  /**
+   * Razorpay TEST MODE payments. Deliberately not validated here: an incomplete or wrong payment configuration must
+   * switch payments off (see modules/razorpay/razorpay.config.ts), never stop the app from starting.
+   */
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  RAZORPAY_TEST_MESS_IDS: z.string().optional(),
+  /**
+   * AES-256-GCM keys for messwalas' UPI IDs: "1:<base64 of 32 random bytes>"; add "2:…" after a comma to rotate. Unset:
+   * the app runs and UPI IDs cannot be saved. Set but malformed: the app refuses to start.
+   */
+  UPI_ENCRYPTION_KEYS: z.string().optional(),
   WHATSAPP_ACCESS_TOKEN: z.string().min(20).optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().regex(/^\d{5,30}$/, "must be the numeric phone number id").optional(),
   WHATSAPP_APP_SECRET: z.string().min(16).optional(),
@@ -64,6 +82,10 @@ const envSchema = z.object({
     for (const key of ["RESEND_API_KEY", "EMAIL_FROM"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", message: "is required when EMAIL_PROVIDER=resend", path: [key] });
     }
+  }
+  if (env.UPI_ENCRYPTION_KEYS !== undefined) {
+    const keys = parseUpiKeys(env.UPI_ENCRYPTION_KEYS);
+    if ("problem" in keys) ctx.addIssue({ code: "custom", message: keys.problem, path: ["UPI_ENCRYPTION_KEYS"] });
   }
   if (env.WHATSAPP_PROVIDER === "meta") {
     for (const key of ["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"] as const) {
