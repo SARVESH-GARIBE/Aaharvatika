@@ -1,4 +1,5 @@
 import { MANUALLY_REVERSIBLE_TYPES, type LedgerEntryView, type MealAdjustmentView, type SubscriptionView } from "@aaharvatika/shared";
+import { BillQrDialog } from "../../../features/upi/BillQrDialog";
 import { useId, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Alert } from "../../../components/ui/Alert";
@@ -147,6 +148,7 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
   );
   const toast = useToast();
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [upiOpen, setUpiOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const done = (message: string) => {
     setDialog(null);
@@ -192,6 +194,11 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
         description={a.account.memberStatus === "ACTIVE" ? null : a.account.memberStatus === "INACTIVE" ? "Deactivated student: dues can still be settled." : "Wrong-number record: record money on the corrected student."}
         actions={
           <>
+            {a.duePaise > 0 && a.account.memberStatus !== "WRONG_NUMBER" ? (
+              <Button size="sm" onClick={() => setUpiOpen(true)}>
+                UPI QR
+              </Button>
+            ) : null}
             {mayRecord ? (
               <>
                 <Button variant="primary" size="sm" onClick={() => setDialog({ kind: "payment" })} disabled={a.account.memberStatus === "WRONG_NUMBER"}>
@@ -211,6 +218,7 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
         }
       />
       {notice ? <Alert tone="info">{notice}</Alert> : null}
+      {upiOpen ? <BillQrDialog messId={messId} memberId={a.account.memberId} onClose={() => setUpiOpen(false)} /> : null}
 
       <section aria-label="Balance" className="grid gap-3 sm:grid-cols-3">
         <StatCard label="Balance (posted)">

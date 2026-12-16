@@ -9,6 +9,7 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { backLinkClass, linkClass } from "../../components/ui/styles";
 import { can } from "../../features/auth/permissions";
+import { ExpiryBatches } from "../../features/inventory/ExpiryBatches";
 import { amountText, IngredientDialog, MovementHistory, RecordStockDialog, StockStatus, unitLabel } from "../../features/inventory/InventoryParts";
 import { useInventory, useUpdateInventoryItem } from "../../features/inventory/inventory.queries";
 import { describeError } from "../../lib/errors";
@@ -67,6 +68,7 @@ function Inventory({ messId }: { messId: string }) {
               {list.data.items.filter((i) => i.low).map((i) => i.name).join(", ")}.
             </Alert>
           ) : null}
+          <ExpiryBatches messId={messId} />
           <label className="inline-flex items-center gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} className="size-4 accent-brand-600" />
             Show archived ingredients

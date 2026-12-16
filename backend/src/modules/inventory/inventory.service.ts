@@ -1,6 +1,9 @@
 import {
+  EXPIRY_WARNING_DAYS,
   formatQuantity,
   INVENTORY_LIMITS,
+  type DiscardBatchRequest,
+  type InventoryBatchesResponse,
   parseQuantity,
   STOCK_UNIT_LABELS,
   WHOLE_UNITS,
@@ -22,6 +25,7 @@ import { recordAudit } from "../audit/audit.service.js";
 import { readMessToday } from "../billing/billing-tx.js";
 import type { Actor } from "../mess/mess.service.js";
 import { addDays } from "../menus/domain/calendar.js";
+import { alertBatchesInTx } from "./expiry.js";
 import { createNotifications } from "../notifications/notify.js";
 
 /**
@@ -135,6 +139,83 @@ async function alertIfNowLow(
       link: `/m/${messId}/inventory/${item.id}`,
     },
   ]);
+}
+
+/**
+ * One stock movement inside the caller's transaction (also used by Expenses, so a purchase line and its stock are
+ * saved together or not at all). The caller checks the movement's date; returns the movement id.
+ */
+export async function recordStockInTx(tx: Prisma.TransactionClient, tenant: TenantContext, itemId: string, input: RecordStockMovementRequest, actor: Actor): Promise<string> {
+  // Lock the ingredient so the balance checked here is the one the movement applies to.
+  const [row] = await tx.$queryRaw<{ id: string; name: string; unit: InventoryItemView["unit"]; balance_milli: bigint; low_stock_milli: bigint | null; archived_at: Date | null }[]>`
+    SELECT id, name, unit, balance_milli, low_stock_milli, archived_at FROM inventory_items WHERE mess_id = ${tenant.messId}::uuid AND id = ${itemId}::uuid FOR UPDATE`;
+  if (!row) throw ITEM_NOT_FOUND();
+  if (row.archived_at) throw AppError.conflict("INGREDIENT_ARCHIVED", "This ingredient is archived. Restore it to record stock");
+  const balance = Number(row.balance_milli);
+
+  let delta: number;
+  if (input.kind === "ADJUSTMENT") {
+    const counted = parseQuantity(input.countedQuantity)!;
+    checkUnit(row.unit, counted, "countedQuantity");
+    delta = counted - balance;
+    if (delta === 0) throw AppError.conflict("STOCK_COUNT_UNCHANGED", "The count matches the current stock: nothing to adjust");
+  } else {
+    const q = parseQuantity(input.quantity)!;
+    checkUnit(row.unit, q, "quantity");
+    delta = input.kind === "USAGE" || input.kind === "WASTAGE" ? -q : q;
+    if (balance + delta < 0) {
+      throw new AppError(409, "INSUFFICIENT_STOCK", `Only ${formatQuantity(balance)} in stock`, { available: formatQuantity(balance) });
+    }
+  }
+  if (balance + delta > INVENTORY_LIMITS.maxQuantity * 1000) throw AppError.badRequest("That would take the stock above the largest amount recorded");
+
+  const purchase = input.kind === "PURCHASE" ? input : null;
+  const created = await tx.stockMovement.create({
+    data: {
+      messId: tenant.messId,
+      itemId: row.id,
+      kind: input.kind,
+      quantityMilli: BigInt(delta),
+      balanceAfterMilli: 0n, // set by the database from the locked balance
+      occurredOn: new Date(`${input.occurredOn}T00:00:00.000Z`),
+      costPaise: purchase?.costPaise === null || purchase === null ? null : BigInt(purchase.costPaise),
+      supplier: purchase?.supplier ?? null,
+      reason: input.reason ?? null,
+      recordedBy: actor.userId,
+    },
+    select: { id: true },
+  });
+  // Expiry is a reminder beside the movement; it never changes a balance.
+  if ((input.kind === "PURCHASE" || input.kind === "STOCK_IN") && input.expiresOn) {
+    if (input.expiresOn < input.occurredOn) throw new AppError(400, "EXPIRY_BEFORE_PURCHASE", "The expiry date cannot be before the purchase date");
+    if (input.expiresOn > addDays(input.occurredOn, 3650)) throw AppError.badRequest("Check the expiry date", { field: "expiresOn" });
+    const batch = await tx.inventoryBatch.create({
+      data: { messId: tenant.messId, itemId: row.id, movementId: created.id, quantityMilli: BigInt(delta), expiresOn: new Date(`${input.expiresOn}T00:00:00.000Z`) },
+      select: { id: true },
+    });
+    await alertBatchesInTx(tx, { batchId: batch.id });
+  }
+  await recordAudit(tx, {
+    action: "inventory.stock_recorded",
+    actorUserId: actor.userId,
+    messId: tenant.messId,
+    targetType: "inventory_item",
+    targetId: row.id,
+    metadata: {
+      ingredient: row.name,
+      kind: input.kind,
+      quantity: `${delta > 0 ? "+" : ""}${formatQuantity(delta)}`,
+      unit: row.unit,
+      occurredOn: input.occurredOn,
+      ...((input.kind === "PURCHASE" || input.kind === "STOCK_IN") && input.expiresOn ? { expiresOn: input.expiresOn } : {}),
+      ...(purchase && purchase.costPaise !== null ? { costPaise: purchase.costPaise } : {}),
+      ...(input.reason ? { reason: input.reason } : {}),
+    },
+    ipAddress: actor.ipAddress,
+  });
+  const lowLevel = row.low_stock_milli === null ? null : Number(row.low_stock_milli);
+  await alertIfNowLow(tx, tenant.messId, row, { balance, low: lowLevel, archived: false }, { balance: balance + delta, low: lowLevel, archived: false }, `movement:${created.id}`);
+  return created.id;
 }
 
 export function createInventoryService(prisma: PrismaClient, options: { clock?: () => Date } = {}) {
@@ -254,70 +335,62 @@ export function createInventoryService(prisma: PrismaClient, options: { clock?: 
         throw new AppError(400, "STOCK_DATE_TOO_OLD", `Record stock from the last ${INVENTORY_LIMITS.maxDaysBack} days only`);
       }
 
-      const movementId = await prisma.$transaction(async (tx) => {
-        // Lock the ingredient so the balance checked here is the one the movement applies to.
-        const [row] = await tx.$queryRaw<{ id: string; name: string; unit: InventoryItemView["unit"]; balance_milli: bigint; low_stock_milli: bigint | null; archived_at: Date | null }[]>`
-          SELECT id, name, unit, balance_milli, low_stock_milli, archived_at FROM inventory_items WHERE mess_id = ${tenant.messId}::uuid AND id = ${itemId}::uuid FOR UPDATE`;
-        if (!row) throw ITEM_NOT_FOUND();
-        if (row.archived_at) throw AppError.conflict("INGREDIENT_ARCHIVED", "This ingredient is archived. Restore it to record stock");
-        const balance = Number(row.balance_milli);
-
-        let delta: number;
-        if (input.kind === "ADJUSTMENT") {
-          const counted = parseQuantity(input.countedQuantity)!;
-          checkUnit(row.unit, counted, "countedQuantity");
-          delta = counted - balance;
-          if (delta === 0) throw AppError.conflict("STOCK_COUNT_UNCHANGED", "The count matches the current stock: nothing to adjust");
-        } else {
-          const q = parseQuantity(input.quantity)!;
-          checkUnit(row.unit, q, "quantity");
-          delta = input.kind === "USAGE" || input.kind === "WASTAGE" ? -q : q;
-          if (balance + delta < 0) {
-            throw new AppError(409, "INSUFFICIENT_STOCK", `Only ${formatQuantity(balance)} in stock`, { available: formatQuantity(balance) });
-          }
-        }
-        if (balance + delta > INVENTORY_LIMITS.maxQuantity * 1000) throw AppError.badRequest("That would take the stock above the largest amount recorded");
-
-        const purchase = input.kind === "PURCHASE" ? input : null;
-        const created = await tx.stockMovement.create({
-          data: {
-            messId: tenant.messId,
-            itemId: row.id,
-            kind: input.kind,
-            quantityMilli: BigInt(delta),
-            balanceAfterMilli: 0n, // set by the database from the locked balance
-            occurredOn: new Date(`${input.occurredOn}T00:00:00.000Z`),
-            costPaise: purchase?.costPaise === null || purchase === null ? null : BigInt(purchase.costPaise),
-            supplier: purchase?.supplier ?? null,
-            reason: input.reason ?? null,
-            recordedBy: actor.userId,
-          },
-          select: { id: true },
-        });
-        await recordAudit(tx, {
-          action: "inventory.stock_recorded",
-          actorUserId: actor.userId,
-          messId: tenant.messId,
-          targetType: "inventory_item",
-          targetId: row.id,
-          metadata: {
-            ingredient: row.name,
-            kind: input.kind,
-            quantity: `${delta > 0 ? "+" : ""}${formatQuantity(delta)}`,
-            unit: row.unit,
-            occurredOn: input.occurredOn,
-            ...(purchase && purchase.costPaise !== null ? { costPaise: purchase.costPaise } : {}),
-            ...(input.reason ? { reason: input.reason } : {}),
-          },
-          ipAddress: actor.ipAddress,
-        });
-        const lowLevel = row.low_stock_milli === null ? null : Number(row.low_stock_milli);
-        await alertIfNowLow(tx, tenant.messId, row, { balance, low: lowLevel, archived: false }, { balance: balance + delta, low: lowLevel, archived: false }, `movement:${created.id}`);
-        return created.id;
-      });
+      const movementId = await prisma.$transaction((tx) => recordStockInTx(tx, tenant, itemId, input, actor));
 
       const movement = await prisma.stockMovement.findUniqueOrThrow({ where: { id: movementId }, select: MOVEMENT_SELECT });
       return { item: await this.get(tenant, itemId), movement: movementView(movement) };
+    },
+
+    async batches(tenant: TenantContext): Promise<InventoryBatchesResponse> {
+      const { businessDate } = await readMessToday(prisma, tenant.messId, options);
+      const soon = addDays(businessDate, EXPIRY_WARNING_DAYS);
+      const rows = await prisma.inventoryBatch.findMany({
+        where: { messId: tenant.messId, status: "ACTIVE" },
+        orderBy: [{ expiresOn: "asc" }, { id: "asc" }],
+        take: 500,
+        select: { id: true, itemId: true, quantityMilli: true, expiresOn: true, item: { select: { name: true, unit: true, balanceMilli: true } }, movement: { select: { occurredOn: true } } },
+      });
+      return {
+        businessDate,
+        items: rows.map((b) => {
+          const expiresOn = b.expiresOn.toISOString().slice(0, 10);
+          return {
+            id: b.id, itemId: b.itemId, itemName: b.item.name, unit: b.item.unit,
+            quantity: formatQuantity(Number(b.quantityMilli)), inStock: formatQuantity(Number(b.item.balanceMilli)),
+            receivedOn: b.movement.occurredOn.toISOString().slice(0, 10), expiresOn,
+            state: expiresOn < businessDate ? "EXPIRED" as const : expiresOn <= soon ? "EXPIRING" as const : "LATER" as const,
+          };
+        }),
+      };
+    },
+
+    /** Clears a batch: USED changes no stock; DISCARDED records the thrown-away quantity as wastage, together. */
+    async clearBatch(tenant: TenantContext, batchId: string, discard: DiscardBatchRequest | null, actor: Actor): Promise<void> {
+      const missing = () => AppError.notFound("Batch not found");
+      if (!UUID.test(batchId)) throw missing();
+      const { businessDate } = await readMessToday(prisma, tenant.messId, options);
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM inventory_batches WHERE mess_id = ${tenant.messId}::uuid AND id = ${batchId}::uuid FOR UPDATE`;
+        const batch = await tx.inventoryBatch.findFirst({ where: { id: batchId, messId: tenant.messId }, select: { itemId: true, status: true, quantityMilli: true, expiresOn: true, item: { select: { name: true } } } });
+        if (!batch) throw missing();
+        if (batch.status !== "ACTIVE") throw AppError.conflict("BATCH_ALREADY_CLEARED", "This batch is already cleared");
+        let discardMovementId: string | null = null;
+        if (discard) {
+          if (parseQuantity(discard.quantity)! > Number(batch.quantityMilli)) throw AppError.badRequest("That is more than this batch brought in", { field: "quantity" });
+          discardMovementId = await recordStockInTx(tx, tenant, batch.itemId, { kind: "WASTAGE", quantity: discard.quantity, occurredOn: businessDate, reason: discard.reason }, actor);
+        }
+        const status = discard ? "DISCARDED" : "USED";
+        await tx.inventoryBatch.update({ where: { id: batchId }, data: { status, discardMovementId, clearedAt: new Date(), clearedBy: actor.userId } });
+        await recordAudit(tx, {
+          action: "inventory.batch_cleared",
+          actorUserId: actor.userId,
+          messId: tenant.messId,
+          targetType: "inventory_item",
+          targetId: batch.itemId,
+          metadata: { ingredient: batch.item.name, expiresOn: batch.expiresOn.toISOString().slice(0, 10), status, ...(discard ? { discarded: discard.quantity, reason: discard.reason } : {}) },
+          ipAddress: actor.ipAddress,
+        });
+      });
     },
 
     async movements(tenant: TenantContext, q: StockMovementsQuery): Promise<StockMovementsResponse> {

@@ -136,7 +136,7 @@ const shortage = (o: Partial<ShortageView> = {}): ShortageView => ({
   notices: null,
   ...o,
 });
-const shortages = (items: ShortageView[]): ShortageListResponse => ({ date: DAY, timeZone: "UTC", items });
+const shortages = (items: ShortageView[]): ShortageListResponse => ({ deliveryEnabled: true, date: DAY, timeZone: "UTC", items });
 
 describe("shortages", () => {
   it("kitchen reports from Today: only open meals, ticked published items, through the kitchen route", async () => {

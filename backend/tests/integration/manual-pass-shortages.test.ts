@@ -253,4 +253,35 @@ describe("W4 · shortages", () => {
     expect(list.body.items).toHaveLength(1);
     expect(JSON.stringify(list.body)).not.toMatch(/9876500/);
   });
+
+  it("lists who must be told in person: names only, for the messwala, and honest about delivery", async () => {
+    const off = createShortageService(prisma, { clock: () => at(D, "12:10") });
+    const on = createShortageService(prisma, { clock: () => at(D, "12:10"), deliveryEnabled: true });
+    const s = await report(at(D, "12:10"));
+    expect(await errorOf(off.recipients(messwala(w.messA), s.id))).toEqual({ code: "SHORTAGE_NOT_AUTHORIZED", status: 409 });
+    await off.authorize(messwala(w.messA), s.id, actorOf(w.boss));
+
+    const reasons = async (service: typeof off) => Object.fromEntries((await service.recipients(messwala(w.messA), s.id)).students.map((x) => [x.memberId, x.reason]));
+    expect(await reasons(off)).toEqual({ [w.ravi]: "DELIVERY_OFF", [w.priya]: "DELIVERY_OFF", [asha]: "NO_WHATSAPP" });
+    expect((await off.list(messwala(w.messA), D)).deliveryEnabled).toBe(false);
+    expect((await on.recipients(messwala(w.messA), s.id)).waiting).toBe(2);
+    expect(await reasons(on)).toEqual({ [asha]: "NO_WHATSAPP" });
+
+    const [first, second] = await notices(s.id);
+    await prisma.whatsAppMessage.update({ where: { id: first!.id }, data: { status: "FAILED", failedAt: new Date(), lastError: "INVALID_RECIPIENT" } });
+    await prisma.whatsAppMessage.update({ where: { id: second!.id }, data: { status: "SENT", sentAt: new Date(), providerMessageId: "wamid.sent" } });
+    expect(await reasons(on)).toEqual({ [first!.memberId]: "FAILED", [asha]: "NO_WHATSAPP" });
+    await scan(at(D, "12:15"), (await issue(at(D, "12:15"), asha)).token); // collected: no need to tell her
+    expect(await reasons(on)).toEqual({ [first!.memberId]: "FAILED" });
+
+    const url = `${base()}/shortages/${s.id}/recipients`;
+    const res = await boss().get(url);
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toMatch(/9876500|phone/);
+    expect((await as(w.server, w.kitchen).get(url)).status).toBe(403);
+    expect((await as(w.server, w.kitchen).get(`/api/v1/kitchen/shortages/${s.id}/recipients`)).status).toBe(404);
+    expect((await as(w.server, w.bossB).get(`${base(w.messB)}/shortages/${s.id}/recipients`)).status).toBe(404);
+    expect((await as(w.server, w.bossB).get(url)).status).toBe(404);
+    expect(JSON.stringify((await as(w.server, w.kitchen).get("/api/v1/kitchen/shortages")).body)).not.toContain("Asha");
+  });
 });

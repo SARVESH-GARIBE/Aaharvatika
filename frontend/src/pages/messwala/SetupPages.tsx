@@ -70,7 +70,7 @@ export function MessSetupPage() {
 }
 
 /** The mess's Maharashtra city: chosen from the fixed list, saved on its own. */
-function CityPicker({ messId }: { messId: string }) {
+export function CityPicker({ messId }: { messId: string }) {
   const profile = useMessProfile(messId);
   const actions = useSetupActions(messId);
   const toast = useToast();

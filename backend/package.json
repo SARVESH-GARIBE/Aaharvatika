@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "upi:encrypt": "tsx src/scripts/upi-encrypt.ts",
     "dev": "npm run shared:build && tsx watch src/server.ts",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && npm run shared:build && npm run db:generate && tsc -p tsconfig.build.json",
@@ -17,6 +18,7 @@
     "db:deploy": "prisma migrate deploy",
     "shared:build": "npm run build -w @aaharvatika/shared",
     "db:seed": "prisma db seed",
+    "db:seed:demo": "tsx prisma/seed-demo.ts",
     "mess:status": "npm run shared:build && npm run db:generate && tsx src/scripts/set-mess-status.ts",
     "meal:pass": "npm run shared:build && npm run db:generate && tsx src/scripts/issue-meal-pass.ts",
     "meal:retention": "npm run shared:build && npm run db:generate && tsx src/scripts/purge-meal-passes.ts",
@@ -27,6 +29,7 @@
     "@aaharvatika/shared": "^0.1.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@tesseract.js-data/eng": "^1.0.0",
     "@types/express": "^5.0.6",
     "@types/qrcode": "^1.5.6",
     "express": "^5.3.0",
@@ -36,6 +39,7 @@
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "qrcode": "^1.5.4",
+    "tesseract.js": "^7.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

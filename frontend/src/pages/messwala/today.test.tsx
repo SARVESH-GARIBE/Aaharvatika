@@ -2,7 +2,7 @@ import type { AccountListResponse, ClosureListResponse, RenewalsResponse, Renewa
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fail, membership, MESS_A, MESS_K, ok, signedIn } from "../../test/fake-api";
-import { currentUrl, renderApp } from "../../test/render";
+import { currentUrl, openSection, renderApp } from "../../test/render";
 
 const TODAY = "2026-12-07";
 const meal = (o: Partial<TodayMealView> & { name: string }): TodayMealView => ({
@@ -113,6 +113,7 @@ describe("the messwala Today dashboard", () => {
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 20, offset: 0 }));
     const { user } = renderApp(`/m/${MESS_A}/students`);
     const nav = await screen.findByRole("navigation", { name: "Main" });
+    await openSection(user, "Overview");
     await user.click(within(nav).getByRole("link", { name: "Today" }));
     expect(await screen.findByText("All clear")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Needs attention" })).toBeNull();

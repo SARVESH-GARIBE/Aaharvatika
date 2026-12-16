@@ -6,6 +6,16 @@ import { authenticate } from "./middleware/authenticate.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
+import { demoReadOnly } from "./middleware/demo-read-only.js";
+import { expenseRouter, RECEIPT_UPLOAD_PATH } from "./modules/expenses/expense.routes.js";
+import { createExpenseService } from "./modules/expenses/expense.service.js";
+import { createTesseractOcr, type OcrEngine } from "./modules/expenses/receipt-ocr.js";
+import type { RazorpayClient } from "./modules/razorpay/razorpay.client.js";
+import { razorpayMessRouter, razorpayPublicRouter, razorpayWebhookRouter } from "./modules/razorpay/razorpay.routes.js";
+import { createRazorpayService } from "./modules/razorpay/razorpay.service.js";
+import { publicBillRouter, upiRouter } from "./modules/upi/upi.routes.js";
+import type { UpiCipher } from "./modules/upi/upi-cipher.js";
+import { createUpiService } from "./modules/upi/upi.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { createDisabledProvider } from "./modules/whatsapp/provider.js";
 import { whatsappWebhookRouter } from "./modules/whatsapp/webhook.js";
@@ -78,6 +88,8 @@ export interface AppConfig {
   trustProxyHops: number;
   passwordHashing: ScryptParams;
   authRateLimits: AuthRateLimits;
+  /** Password of the public demo account; unset = the demo sign-in is off. */
+  demoPassword?: string;
   /** Kitchen meal-pass scans; defaults to DEFAULT_SCAN_RATE_LIMITS. */
   scanRateLimits?: ScanRateLimits;
   /** Whether a WhatsApp provider is connected (shown to the messwala; default false). */
@@ -98,6 +110,14 @@ export interface AppDependencies {
   /** Live notification fan-out (PostgreSQL LISTEN). Absent: no live stream; clients refresh on focus. */
   notificationHub?: NotificationHub;
   /** Sends verification emails. Absent: sign-up answers 503 EMAIL_NOT_CONFIGURED (never pretends to send). */
+  /** Online payments (Razorpay Test Mode), for the listed messes only. Absent = no payment routes at all. */
+  razorpay?: { client: RazorpayClient; messIds: readonly string[] };
+  /** Encrypts messwalas' UPI IDs. Absent = UPI IDs cannot be saved or read. */
+  upiCipher?: UpiCipher;
+  /** Reads receipt photos; the local Tesseract engine unless a test injects a fake. */
+  ocr?: OcrEngine;
+  /** Optional language model to lay out receipt TEXT when the rules cannot (EXPENSE_AI_STRUCTURING). */
+  receiptStructurer?: AssistantModel;
   emailSender?: EmailSender;
   /** The assistant's language model (Gemini). Absent: the assistant reports itself disabled. */
   assistantModel?: AssistantModel;
@@ -123,6 +143,7 @@ export function createApp(deps: AppDependencies): Express {
   const authService = createAuthService(prisma, {
     sessionTtlMs: config.sessionTtlMs,
     passwordHashing: config.passwordHashing,
+    demoEnabled: config.demoPassword !== undefined,
   });
   const messService = createMessService(prisma);
   const studentService = createStudentService(prisma, messService);
@@ -141,7 +162,7 @@ export function createApp(deps: AppDependencies): Express {
   const outboxWorker = createOutboxWorker(prisma);
   const closureService = createClosureService(prisma);
   const todayService = createTodayService(prisma);
-  const shortageService = createShortageService(prisma);
+  const shortageService = createShortageService(prisma, { deliveryEnabled: config.whatsappDeliveryEnabled ?? false });
   const whatsappService = createWhatsAppService(prisma, { deliveryEnabled: config.whatsappDeliveryEnabled ?? false });
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
@@ -152,27 +173,41 @@ export function createApp(deps: AppDependencies): Express {
     const receipts = createWhatsAppDispatcher(prisma, createDisabledProvider(), mealsService);
     app.use("/api/v1/whatsapp/webhook", whatsappWebhookRouter({ ...config.whatsappWebhook, inbound: whatsappService, receipts, logger: deps.logger }));
   }
+  const razorpay = deps.razorpay ? { client: deps.razorpay.client, service: createRazorpayService(prisma, { ...deps.razorpay, ledger: ledgerService }) } : null;
+  // Like the Meta webhook: it needs the RAW body for its signature, so it comes before the JSON parser.
+  if (razorpay) app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter(razorpay.client, razorpay.service, deps.logger));
   app.use(requireJsonForMutations);
-  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+  const json = express.json({ limit: JSON_BODY_LIMIT });
+  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
 
   // Public routes.
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
   // The student menu link: read-only published menus by a revocable random token, no session.
   app.use("/api/v1/public/menus", publicMenuRouter(menuShareService));
 
+  // A student paying their dues: authorized by a one-order pay token, no session.
+  if (razorpay) app.use("/api/v1/public/payments", razorpayPublicRouter(razorpay.service));
+
+  // A student's bill with the QR to pay their messwala directly: authorized by the link token, no session.
+  const upiService = createUpiService(prisma, ledgerService, { cipher: deps.upiCipher ?? null, logger: deps.logger });
+  app.use("/api/v1/public/bills", publicBillRouter(upiService));
+
   // Everything below knows who is calling (if anyone).
   app.use("/api/v1", authenticate(authService, sessionCookieName(config.cookieSecure)));
+  app.use("/api/v1", demoReadOnly);
   const verification =
     config.emailVerification === false
       ? null
       : createEmailVerificationService(prisma, authService, deps.emailSender ?? null, { passwordHashing: config.passwordHashing });
-  app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification }));
+  app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
   app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, todayService, shortageService, config.scanRateLimits));
   app.use("/api/v1/messes", mealsRouter(prisma, mealsService, createManualPassService(prisma, mealsService)));
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
+  if (razorpay) app.use("/api/v1/messes", razorpayMessRouter(prisma, razorpay.service));
+  app.use("/api/v1/messes", upiRouter(prisma, upiService));
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
@@ -185,6 +220,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
+  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null });
+  app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
   app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
   const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);
   app.use("/api/v1/messes", assistantRouter(prisma, assistantService, "mess", config.assistantRateLimit));

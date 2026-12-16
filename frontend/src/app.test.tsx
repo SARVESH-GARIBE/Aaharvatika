@@ -8,6 +8,28 @@ const LIST_A = `/messes/${MESS_A}/students`;
 const LIST_B = `/messes/${MESS_B}/students`;
 
 describe("signing in", () => {
+  it.each([
+    ["on signing in", false],
+    ["when already signed in", true],
+  ])("does not return to a mess the user is not a member of, %s", async (_name, alreadySignedIn) => {
+    let signed = alreadySignedIn;
+    mockApi([
+      { method: "GET", path: "/auth/me", respond: () => (signed ? ok(me()) : fail(401, "UNAUTHENTICATED")) },
+      { method: "POST", path: "/auth/login", respond: () => ((signed = true), ok(me())) },
+      { method: "GET", path: LIST_A, respond: () => ok(listOf([student({ name: "Ravi Kumar" })])) },
+    ]);
+    // A link saved from another account or another database.
+    const { user } = renderApp({ pathname: "/login", state: { from: "/m/01a260e4-e290-744e-a7cf-3a525a3bb7e8/profile" } });
+    if (!alreadySignedIn) {
+      await user.type(await screen.findByLabelText("Email"), "asha@example.com");
+      await user.type(screen.getByLabelText("Password"), "correct horse battery");
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+    }
+
+    expect(await screen.findByText("Ravi Kumar")).toBeTruthy();
+    expect(currentUrl()).toBe(`/m/${MESS_A}/students`);
+  });
+
   it("sends a signed-out visitor to the sign-in page, then back to where they were going", async () => {
     let signed = false;
     const api = mockApi([

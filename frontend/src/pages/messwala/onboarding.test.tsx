@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { detail, fail, me, membership, MESS_A, mockApi, ok, S1, signedIn } from "../../test/fake-api";
 import { allMealTypes, MEAL_TYPES_ALL, TEMPLATES_API } from "../../test/publishing-fixtures";
-import { currentUrl, renderApp } from "../../test/render";
+import { currentUrl, renderApp, openSection } from "../../test/render";
 
 const NEW_MESS = "0190aaaa-0000-7000-8000-0000000000ff";
 const pending = membership({ messId: NEW_MESS, messName: "Sai Tiffins", messStatus: "PENDING" });
@@ -94,6 +94,7 @@ describe("signup and a new mess", () => {
     const { user } = renderApp("/");
     await waitFor(() => expect(currentUrl()).toBe(`/m/${NEW_MESS}/setup`));
     const nav = await screen.findByRole("navigation", { name: "Main" });
+    await openSection(user, "Mess management");
     await user.click(within(nav).getByRole("link", { name: "Students" }));
     expect(await screen.findByText("This mess is waiting for approval")).toBeTruthy();
   });

@@ -1,3 +1,4 @@
+import { DEMO_EMAIL } from "../demo/demo-account.js";
 import type {
   AddMemberRequest,
   ChangeMemberRoleRequest,
@@ -88,8 +89,10 @@ async function lockMess(
 
 /** An existing dashboard account that can be added as staff. */
 async function findStaffUserId(tx: Prisma.TransactionClient, email: string): Promise<string> {
+  // The public demo account can never be given a role in a real mess.
+  const isDemo = email.toLowerCase() === DEMO_EMAIL;
   const user = await tx.user.findUnique({ where: { email }, select: { id: true, status: true, passwordHash: true } });
-  if (!user || user.status !== "ACTIVE" || user.passwordHash === null) {
+  if (!user || user.status !== "ACTIVE" || user.passwordHash === null || isDemo) {
     throw new AppError(404, "USER_NOT_FOUND", "No active account exists with this email");
   }
   return user.id;

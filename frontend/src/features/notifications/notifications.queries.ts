@@ -1,3 +1,4 @@
+import { isDemo } from "../demo/demo-mode";
 import type { NotificationListResponse, NotificationView } from "@aaharvatika/shared";
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
@@ -54,7 +55,7 @@ export function useNotificationStream(messId: string | undefined, onImportant: (
   callback.current = onImportant;
 
   useEffect(() => {
-    if (!messId || typeof EventSource === "undefined") return;
+    if (!messId || typeof EventSource === "undefined" || isDemo()) return;
     const key = notificationsKey(messId);
     const announced = new Set<string>();
     let dropped = false;

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { fail, membership, ok, signedIn } from "../../../test/fake-api";
 import { account, B, billingApi, DEC, entry, page, payment, PLAN_V1, RAVI, subscription, TODAY } from "../../../test/billing-fixtures";
-import { currentUrl, renderApp } from "../../../test/render";
+import { currentUrl, renderApp, openSection } from "../../../test/render";
 
 describe("billing overview", () => {
   it("is in the navigation; shows posted totals apart from pending settlement, the current cycle, dues and recent transactions", async () => {
@@ -10,6 +10,7 @@ describe("billing overview", () => {
     const { user } = renderApp(`/m/0190aaaa-0000-7000-8000-00000000000a/students`);
     api.on("GET", "/messes/0190aaaa-0000-7000-8000-00000000000a/students", ok({ items: [], total: 0, limit: 20, offset: 0 }));
     const nav = await screen.findByRole("navigation", { name: "Main" });
+    await openSection(user, "Finance");
     await user.click(within(nav).getByRole("link", { name: "Billing overview" }));
     await waitFor(() => expect(currentUrl()).toBe(page()));
 

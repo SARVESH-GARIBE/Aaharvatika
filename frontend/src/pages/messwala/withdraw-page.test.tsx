@@ -15,7 +15,7 @@ import {
   WITHDRAW,
   withdrawPage,
 } from "../../test/publishing-fixtures";
-import { currentUrl, renderApp } from "../../test/render";
+import { currentUrl, renderApp, openSection } from "../../test/render";
 
 function setup(memberships = [membership()]): FakeApi {
   const api = signedIn(memberships);
@@ -134,10 +134,12 @@ describe("withdrawing published menus", () => {
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 20, offset: 0 }));
     const { user } = renderApp(withdrawPage);
     await user.type(await screen.findByLabelText("Change note (optional)"), "Repairs");
+    await openSection(user, "Mess management");
     await user.click(screen.getByRole("link", { name: "Students" }));
     await user.click(within(screen.getByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Cancel" }));
     expect(currentUrl()).toBe(withdrawPage);
     expect((screen.getByLabelText("Change note (optional)") as HTMLTextAreaElement).value).toBe("Repairs");
+    await openSection(user, "Mess management");
     await user.click(screen.getByRole("link", { name: "Students" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Leave" }));
     await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/students`));

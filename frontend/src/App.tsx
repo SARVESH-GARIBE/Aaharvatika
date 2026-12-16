@@ -6,6 +6,7 @@ import { KitchenTodayPage } from "./pages/kitchen/KitchenTodayPage";
 import { KitchenLayout } from "./layouts/KitchenLayout/KitchenLayout";
 import { MesswalaLayout } from "./layouts/MesswalaLayout/MesswalaLayout";
 import { KitchenMenuPage } from "./pages/kitchen/KitchenMenuPage";
+import { DemoBar } from "./features/demo/DemoBar";
 import { AuthLayout } from "./features/auth/AuthShell";
 import { LoginPage } from "./pages/LoginPage";
 import { NewMessPage, SignupPage } from "./pages/OnboardingPages";
@@ -35,7 +36,12 @@ const InventoryItemPage = lazyPage(loadInventoryPage, "InventoryItemPage");
 const PublishedMenuPage = lazyPage(() => import("./pages/messwala/PublishedMenuPage"), "PublishedMenuPage");
 const StudentMenuLinkPage = lazyPage(() => import("./pages/messwala/StudentMenuLinkPage"), "StudentMenuLinkPage");
 const PublicMenuPage = lazyPage(() => import("./pages/public/PublicMenuPage"), "PublicMenuPage");
+const BillPage = lazyPage(() => import("./pages/public/BillPage"), "BillPage");
 const KitchenCollectPage = lazyPage(() => import("./pages/kitchen/KitchenCollectPage"), "KitchenCollectPage");
+const loadExpensePages = () => import("./pages/messwala/ExpensePages");
+const ExpensesPage = lazyPage(loadExpensePages, "ExpensesPage");
+const ExpenseDetailPage = lazyPage(loadExpensePages, "ExpenseDetailPage");
+const ProfilePage = lazyPage(() => import("./pages/messwala/ProfilePage"), "ProfilePage");
 const loadMessSetupPage = () => import("./pages/messwala/SetupPages");
 const MessSetupPage = lazyPage(loadMessSetupPage, "MessSetupPage");
 const StaffPage = lazyPage(loadMessSetupPage, "StaffPage");
@@ -68,18 +74,27 @@ const loadMealAdjustmentsPage = () => import("./pages/messwala/billing/Operation
 const MealAdjustmentsPage = lazyPage(loadMealAdjustmentsPage, "MealAdjustmentsPage");
 const SubscriptionsPage = lazyPage(loadMealAdjustmentsPage, "SubscriptionsPage");
 
+const DemoEntryPage = lazyPage(() => import("./pages/demo/DemoEntryPage"), "DemoEntryPage");
+const DemoStudentPage = lazyPage(() => import("./pages/demo/DemoStudentPage"), "DemoStudentPage");
+
 /** All screens. The mess is always part of the address (/m/<messId>/…) and is checked by the server on every call. */
 export function AppRoutes() {
   return (
     <Suspense fallback={<RouteFallback />}>
+      <DemoBar />
       <Routes>
         {/* One shared frame, so switching between sign-in and sign-up never reloads the background photo. */}
         <Route element={<AuthLayout />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
+          {/* Demo Mode: fictional data held in this tab; no account and no requests to the server. */}
+          <Route path="/demo" element={<DemoEntryPage />} />
         </Route>
+        <Route path="/demo/student" element={<DemoStudentPage />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}
         <Route path="/menu/:token" element={<PublicMenuPage />} />
+        {/* Students: their bill and the UPI QR to pay it, by the link their mess sends; the token is after the #. */}
+        <Route path="/pay" element={<BillPage />} />
         <Route element={<RequireAuth />}>
           <Route index element={<HomeRedirect />} />
           <Route path="new-mess" element={<NewMessPage />} />
@@ -100,6 +115,9 @@ export function AppRoutes() {
               <Route path="students/import" element={<StudentImportPage />} />
               <Route path="students/:studentId" element={<StudentDetailPage />} />
               <Route path="setup" element={<MessSetupPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="expenses" element={<ExpensesPage />} />
+              <Route path="expenses/:expenseId" element={<ExpenseDetailPage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="closures" element={<ClosuresPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
