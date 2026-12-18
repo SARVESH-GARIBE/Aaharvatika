@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { describeError } from "../../lib/errors";
 import { formatMenuDate } from "../menu-days/day-state";
@@ -55,6 +56,7 @@ export function ExpiryBatches({ messId }: { messId: string }) {
 function Batch({ batch, messId }: { batch: InventoryBatchView; messId: string }) {
   const client = useQueryClient();
   const [discarding, setDiscarding] = useState(false);
+  const [confirmingUsed, setConfirmingUsed] = useState(false);
   const most = Number(batch.quantity) < Number(batch.inStock) ? batch.quantity : batch.inStock;
   const [quantity, setQuantity] = useState(most);
   const [reason, setReason] = useState("Expired");
@@ -77,7 +79,7 @@ function Batch({ batch, messId }: { batch: InventoryBatchView; messId: string })
         </p>
         <Badge tone={batch.state === "EXPIRED" ? "danger" : "warning"}>{`${batch.state === "EXPIRED" ? "Expired" : "Expires"} ${formatMenuDate(batch.expiresOn, "short")}`}</Badge>
         <span className="flex gap-2">
-          <Button size="xs" loading={used.isPending} aria-label={`Mark ${batch.itemName} batch used`} onClick={() => used.mutate()}>
+          <Button size="xs" aria-label={`Mark ${batch.itemName} batch used`} onClick={() => (used.reset(), setConfirmingUsed(true))}>
             Used up
           </Button>
           <Button size="xs" aria-label={`Discard ${batch.itemName} batch`} onClick={() => setDiscarding(!discarding)}>
@@ -103,7 +105,20 @@ function Batch({ batch, messId }: { batch: InventoryBatchView; messId: string })
           </Button>
         </div>
       ) : null}
-      {failed ? <Alert tone="error">{describeError(failed).message}</Alert> : null}
+      {failed && !confirmingUsed ? <Alert tone="error">{describeError(failed).message}</Alert> : null}
+      {confirmingUsed ? (
+        <ConfirmDialog
+          title={`Mark ${batch.itemName} batch as used up?`}
+          confirmLabel="Mark used up"
+          pending={used.isPending}
+          error={used.error}
+          onCancel={() => setConfirmingUsed(false)}
+          onConfirm={() => used.mutate(undefined, { onSuccess: () => setConfirmingUsed(false) })}
+        >
+          <p>This stops the expiry alerts for this batch. It cannot be undone, because a batch's status is permanent once it is changed.</p>
+          <p>It changes no stock: record what you used as usual.</p>
+        </ConfirmDialog>
+      ) : null}
     </li>
   );
 }

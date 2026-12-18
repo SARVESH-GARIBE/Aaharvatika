@@ -4,6 +4,10 @@ import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { CloseIcon, LogoMark, LogoutIcon, MenuIcon } from "../../components/ui/icons";
 import { Link } from "react-router";
+import { PERMISSIONS } from "@aaharvatika/shared";
+import { Menu } from "../../components/ui/Menu";
+import { can } from "../../features/auth/permissions";
+import { HeaderSearch } from "./HeaderSearch";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 import { AssistantWidget } from "../../features/assistant/AssistantWidget";
@@ -69,6 +73,11 @@ export function MesswalaLayout() {
 
   const base = `/m/${encodeURIComponent(membership.messId)}`;
   const name = me.data?.user.name ?? "";
+  const signOut = () =>
+    logout.mutate(undefined, {
+      onSettled: () => void navigate("/login", { replace: true }),
+      onError: () => toast.show("error", "Could not reach the server. You may still be signed in on the server."),
+    });
 
   // Kitchen staff never use the Messwala Panel: an /m/… address for a kitchen membership goes to the kitchen.
   if (membership.role === "KITCHEN_STAFF") return <Navigate to="/kitchen/menu" replace />;
@@ -117,12 +126,7 @@ export function MesswalaLayout() {
                 title="Sign out"
                 disabled={logout.isPending}
                 aria-busy={logout.isPending || undefined}
-                onClick={() =>
-                  logout.mutate(undefined, {
-                    onSettled: () => void navigate("/login", { replace: true }),
-                    onError: () => toast.show("error", "Could not reach the server. You may still be signed in on the server."),
-                  })
-                }
+                onClick={signOut}
                 className="grid size-9 shrink-0 place-items-center rounded-full text-slate-500 transition-colors duration-150 hover:bg-white hover:text-red-700 hover:shadow-card disabled:opacity-55"
               >
                 <LogoutIcon className="size-[1.15rem]" />
@@ -145,6 +149,7 @@ export function MesswalaLayout() {
             </button>
 
             <MessSwitcher />
+            {can(membership.role, PERMISSIONS.STUDENTS_VIEW) && membership.messStatus === "ACTIVE" ? <HeaderSearch base={base} /> : null}
 
             <div className="ml-auto flex items-center gap-1.5">
               {me.data?.demo ? <span className="rounded-full bg-warning-700 px-2.5 py-1 text-[0.6875rem] font-bold whitespace-nowrap text-white">DEMO · read-only</span> : null}
@@ -152,19 +157,22 @@ export function MesswalaLayout() {
               {membership.messStatus === "SUSPENDED" ? null : (
                 <NotificationBell key={membership.messId} messId={membership.messId} centreHref={`/m/${membership.messId}/notifications`} />
               )}
+              <Menu
+                label={`Account menu for ${name || "you"}`}
+                items={[
+                  { label: "Profile & Settings", onSelect: () => void navigate(`${base}/profile`) },
+                  { label: logout.isPending ? "Signing out…" : "Sign out", onSelect: signOut, disabled: logout.isPending, danger: true },
+                ]}
+              >
+                <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-brand-600 text-[0.6875rem] font-semibold text-white">
+                  {initials(name)}
+                </span>
+              </Menu>
             </div>
           </div>
         </header>
 
         <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-5 outline-none sm:px-6 sm:py-6">
-          {membership.messStatus === "PENDING" && !pathname.startsWith(`${base}/setup`) ? (
-            <Alert tone="warning" title="This mess is waiting for approval" className="mb-5">
-              Students can be added after approval.{" "}
-              <Link to={`${base}/setup`} className="font-medium underline">
-                Finish setup
-              </Link>
-            </Alert>
-          ) : null}
           <div ref={content}>
             {/* Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
                 local state from one mess can carry over to the next. */}

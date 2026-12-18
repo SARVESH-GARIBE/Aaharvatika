@@ -1,3 +1,4 @@
+import type { AuthConfigResponse } from "@aaharvatika/shared";
 import { changePasswordSchema, updateProfileSchema, loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
 import { AppError } from "../../shared/errors/app-error.js";
 import { Router, type Response } from "express";
@@ -13,7 +14,7 @@ import { readCookie, sessionCookieName, sessionCookieOptions } from "./session-t
 export interface AuthRouterOptions {
   cookieSecure: boolean;
   rateLimits: AuthRateLimits;
-  /** Email OTP registration. Null only in tests that build accounts directly; production always verifies. */
+  /** Email OTP registration. Null: sign-up creates the account directly (REQUIRE_EMAIL_VERIFICATION=false, or tests). */
   verification: EmailVerificationService | null;
   /** The public demo password, or null when the demo account is off. */
   demoPassword?: string | null;
@@ -23,7 +24,9 @@ export interface AuthRouterOptions {
  * POST /register/start  { email, name, password }  send a 6-digit code to the email (no account yet) → 202
  * POST /register/resend { email }                  a new code (60 s cooldown, 5 per hour)             → 202
  * POST /register/verify { email, code }            check it, create the account and sign in → 201 CurrentUserResponse + cookie
- * POST /register  direct sign-up: refused (400 EMAIL_VERIFICATION_REQUIRED) unless verification is off (tests)
+ * POST /register  direct sign-up with email + password → 201 CurrentUserResponse + cookie; refused
+ *                  (400 EMAIL_VERIFICATION_REQUIRED) while email verification is required
+ * GET  /config    how sign-up works here: { emailVerificationRequired }                              → 200
  * POST /login     sign in                              → 200 CurrentUserResponse + cookie
  * POST /logout    sign out (revokes the session)       → 204, cookie cleared
  * GET  /me        the signed-in user and their messes  → 200 CurrentUserResponse
@@ -41,6 +44,9 @@ export function authRouter(authService: AuthService, options: AuthRouterOptions)
   }
 
   const verification = options.verification;
+  router.get("/config", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({ emailVerificationRequired: verification !== null } satisfies AuthConfigResponse);
+  });
   router.post("/register/start", limits.perIp, async (req, res) => {
     if (!verification) throw AppError.notFound();
     res.status(202).json(await verification.start(validate(registerRequestSchema, req.body)));

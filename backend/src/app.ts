@@ -96,7 +96,10 @@ export interface AppConfig {
   whatsappDeliveryEnabled?: boolean;
   /** W5: the signed Meta webhook. Absent = no webhook route (providers "disabled" and "mock"). */
   whatsappWebhook?: { appSecret: string; verifyToken: string; phoneNumberId: string };
-  /** Email OTP before an account is created. Default true; only tests that build accounts directly turn it off. */
+  /**
+   * Email OTP before an account is created. Left unset it is ON (safe default for any embedder); server.ts sets it from
+   * REQUIRE_EMAIL_VERIFICATION. False: POST /auth/register creates accounts directly.
+   */
   emailVerification?: boolean;
   /** Assistant questions per user; defaults to DEFAULT_ASSISTANT_RATE_LIMIT. */
   assistantRateLimit?: RateLimitRule;

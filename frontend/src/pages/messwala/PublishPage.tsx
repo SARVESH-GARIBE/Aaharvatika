@@ -190,7 +190,7 @@ function PublishForm({ messId, active, initial, templates, defaultTemplateId }: 
 
       {!active ? (
         <Alert tone="info" title="This mess is not active yet">
-          You can preview menus now. Publishing starts once the mess is approved.
+          You can preview menus now. Publishing starts once the mess is active.
         </Alert>
       ) : null}
 

@@ -37,7 +37,7 @@ const KNOWN: Record<string, string> = {
   FORBIDDEN: "You do not have permission to do this.",
   ALREADY_MARKED: "Attendance is already marked for this date. Use Correct to change it.",
   FUTURE_DATE: "Attendance cannot be marked for a future date.",
-  MESS_NOT_ACTIVE: "This mess has not been approved yet. Students can be managed once it is active.",
+  MESS_NOT_ACTIVE: "This mess is not active. Students can be managed once it is active.",
   MESS_SUSPENDED: "This mess has been suspended.",
   NOT_FOUND: "That could not be found.",
   MEMBER_ALREADY_INACTIVE: "This student is already deactivated.",

@@ -8,7 +8,7 @@ const MESSAGES: Record<string, string> = {
   VALIDATION_ERROR: "Some details are not valid. Check them and try again.",
   TEMPLATE_ARCHIVED: "That template was archived. Choose another template, or none.",
   NOT_FOUND: "That could not be found in this mess.",
-  MESS_NOT_ACTIVE: "This mess has not been approved yet. Menus can be previewed, but published or withdrawn only once it is active.",
+  MESS_NOT_ACTIVE: "This mess is not active. Menus can be previewed, but published or withdrawn only once it is active.",
   MESS_SUSPENDED: "This mess has been suspended. Menus cannot be changed.",
   MENU_BUSY: "Another change to this mess's menus is being saved right now. Try again in a moment.",
   SERVICE_WINDOW_MISSING: "A meal no longer has a service time on one of these dates. Preview again.",

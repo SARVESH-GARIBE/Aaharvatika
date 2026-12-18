@@ -53,6 +53,11 @@ export const verifyEmailRequestSchema = z.object({
 export type VerifyEmailRequest = z.infer<typeof verifyEmailRequestSchema>;
 export const resendCodeRequestSchema = z.object({ email: emailSchema });
 export type ResendCodeRequest = z.infer<typeof resendCodeRequestSchema>;
+/** How sign-up works on this server, so the sign-up page can follow it. Public; contains no secrets. */
+export interface AuthConfigResponse {
+  /** True: sign-up needs the emailed 6-digit code (register/start → register/verify). False: POST /auth/register creates the account directly. */
+  emailVerificationRequired: boolean;
+}
 export interface RegistrationStartedResponse {
   email: string;
   expiresAt: string;

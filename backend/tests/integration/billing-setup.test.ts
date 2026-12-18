@@ -73,7 +73,8 @@ const POLICY = (effectiveFrom = thisMonth1) => ({ effectiveFrom, skipCreditBps: 
 async function createMess(owner: Person, name: string, active = true): Promise<string> {
   const res = await as(owner).post("/api/v1/messes", { name, timeZone: "UTC" });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
-  if (active) await setMessStatus(prisma, res.body.id, "ACTIVE");
+  // New messes are ACTIVE at once; a PENDING one (a legacy state the guards still honour) is set up directly.
+  await setMessStatus(prisma, res.body.id, active ? "ACTIVE" : "PENDING");
   return res.body.id;
 }
 

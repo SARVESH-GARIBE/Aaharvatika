@@ -39,7 +39,7 @@ describe("mapEnrollError", () => {
 
   it("describes anything else safely, keeping the request id", () => {
     const failure = mapEnrollError(new ApiError(403, "MESS_NOT_ACTIVE", "raw text", undefined, "req-5"));
-    expect(failure.message).toMatch(/not been approved/);
+    expect(failure.message).toMatch(/is not active/);
     expect(failure.message).not.toContain("raw text");
     expect(failure.requestId).toBe("req-5");
     expect(mapEnrollError(new Error("boom")).message).toBe("Something went wrong. Please try again.");

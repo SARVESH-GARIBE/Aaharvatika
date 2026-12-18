@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { formatPaise } from "../../features/billing/money";
 import { describe, expect, it } from "vitest";
 import { membership, MESS_A, ok, signedIn } from "../../test/fake-api";
-import { renderApp } from "../../test/render";
+import { currentUrl, renderApp } from "../../test/render";
 
 const URL = `/messes/${MESS_A}/reports/monthly`;
 const totals = (o: Partial<StatementTotals> = {}): StatementTotals => ({
@@ -74,6 +74,7 @@ describe("monthly report", () => {
     fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2026-11" } });
     expect(await screen.findByText("No billing for November 2026")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe(`/api/v1${URL}.csv?month=2026-11`);
+    expect(currentUrl()).toBe(`/m/${MESS_A}/reports?month=2026-11`); // kept in the address: refresh and back show the same month
   });
 
   it("is not available to kitchen staff", async () => {

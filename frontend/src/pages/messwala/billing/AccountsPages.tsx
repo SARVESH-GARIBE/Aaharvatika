@@ -7,6 +7,7 @@ import { Badge } from "../../../components/ui/Badge";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { PageHeader } from "../../../components/ui/PageHeader";
+import { Tabs } from "../../../components/ui/Tabs";
 import { ListSkeleton } from "../../../components/ui/Skeleton";
 import { backLinkClass, cardClass, inputClass, labelClass, linkClass } from "../../../components/ui/styles";
 import { useToast } from "../../../components/ui/Toast";
@@ -231,6 +232,11 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
         Skip and closure credits and add-on charges are posted when the month closes; until then they are pending settlement and not part of this balance.
       </p>
 
+      <Tabs
+        label="Account details"
+        tabs={[
+          { id: "subscription", label: "Subscription", content: (
+            <>
       <Section
         title="Subscription"
         actions={
@@ -268,6 +274,10 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
         )}
       </Section>
 
+            </>
+          ) },
+          { id: "meals", label: "Meal adjustments", content: (
+            <>
       <Section
         title="Meal adjustments"
         actions={
@@ -289,6 +299,10 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
         )}
       </Section>
 
+            </>
+          ) },
+          { id: "ledger", label: "Ledger", content: (
+            <>
       <Section title="Ledger">
         {a.entries.length === 0 ? (
           <p className="text-sm text-slate-600">No entries yet.</p>
@@ -341,6 +355,10 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
         )}
       </Section>
 
+            </>
+          ) },
+          { id: "payments", label: "Payments & refunds", content: (
+            <>
       <div className="grid gap-5 lg:grid-cols-2">
         <Section title="Payments">
           {a.payments.length === 0 ? (
@@ -379,6 +397,11 @@ function Account({ messId, memberId, mayManage, mayRecord }: { messId: string; m
           )}
         </Section>
       </div>
+
+            </>
+          ) },
+        ]}
+      />
 
       {dialog?.kind === "payment" ? <RecordPaymentDialog messId={messId} memberId={memberId} studentName={name} businessDate={businessDate} onClose={() => setDialog(null)} onDone={done} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog messId={messId} memberId={memberId} studentName={name} businessDate={businessDate} account={a} onClose={() => setDialog(null)} onDone={done} /> : null}

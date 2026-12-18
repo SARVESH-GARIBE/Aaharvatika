@@ -13,11 +13,13 @@ import { useId, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
+import { DateInput } from "../../components/ui/DateInput";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { formatPaise } from "../../features/billing/money";
+import { ExpenseFilters } from "../../features/expenses/ExpenseFilters";
 import { emptyValues, ExpenseForm, valuesFromDraft, valuesFromExpense, type ExpensePayload } from "../../features/expenses/ExpenseForm";
 import {
   createExpense,
@@ -65,6 +67,8 @@ export function ExpensesPage() {
     else next.delete(name);
     setParams(next, { replace: true });
   };
+  const filtersOn = Boolean(filters.from || filters.to || filters.category || filters.vendor);
+  const clearFilters = () => setParams(new URLSearchParams(), { replace: true });
   const [month, setMonth] = useState("");
   const [adding, setAdding] = useState<{ scan: ReceiptScanResponse | null; n: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -154,7 +158,7 @@ export function ExpensesPage() {
             <label htmlFor="summary-month" className={labelClass}>
               Month
             </label>
-            <input id="summary-month" type="month" className={inputClass} value={month || summary.data?.month || ""} onChange={(e) => setMonth(e.target.value)} />
+            <DateInput id="summary-month" type="month" className={inputClass} value={month || summary.data?.month || ""} onChange={(e) => setMonth(e.target.value)} />
           </div>
         </div>
         {summary.isError ? <Failure error={summary.error} retry={() => void summary.refetch()} /> : null}
@@ -168,37 +172,17 @@ export function ExpensesPage() {
       </section>
 
       <section aria-label="History" className="space-y-3">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <label className={labelClass}>
-            From
-            <input type="date" className={inputClass} value={filters.from ?? ""} onChange={(e) => setFilter("from", e.target.value)} />
-          </label>
-          <label className={labelClass}>
-            To
-            <input type="date" className={inputClass} value={filters.to ?? ""} onChange={(e) => setFilter("to", e.target.value)} />
-          </label>
-          <label className={labelClass}>
-            Category
-            <select className={inputClass} value={filters.category ?? ""} onChange={(e) => setFilter("category", e.target.value)}>
-              <option value="">All</option>
-              {EXPENSE_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {EXPENSE_CATEGORY_LABELS[c]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClass}>
-            Vendor
-            <input className={inputClass} value={filters.vendor ?? ""} onChange={(e) => setFilter("vendor", e.target.value)} />
-          </label>
-        </div>
+        <ExpenseFilters values={filters} onChange={(name, value) => setFilter(name, value)} onClear={clearFilters} />
         {list.isPending ? (
           <ListSkeleton label="Loading expenses…" rows={3} />
         ) : list.isError ? (
           <Failure error={list.error} retry={() => void list.refetch()} />
         ) : list.data.items.length === 0 ? (
+          filtersOn ? (
+          <EmptyState title="No expenses match these filters">Try a wider date range or another category, or use Clear filters above.</EmptyState>
+        ) : (
           <EmptyState title="No expenses">Add one by hand, or scan a receipt.</EmptyState>
+        )
         ) : (
           <>
             <p className="text-sm text-slate-600">

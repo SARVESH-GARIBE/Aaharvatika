@@ -220,7 +220,7 @@ describe("finding the right mess", () => {
   it("holds student screens back for a mess that is not active, and offers no way to add", async () => {
     const api = signedIn([membership({ messStatus: "PENDING" })]);
     renderApp(`/m/${MESS_A}/students`);
-    expect(await screen.findByText("Waiting for approval")).toBeTruthy();
+    expect(await screen.findByText("This mess is not active")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add student" })).toBeNull();
     expect(api.calls.filter((c) => c.path.includes("/students"))).toEqual([]);
   });

@@ -198,8 +198,10 @@ export function createMessService(prisma: PrismaClient) {
             ]);
           }
         }
+        // No manual approval step: a new mess is ACTIVE at once. (PENDING and SUSPENDED remain valid states for the
+        // future/admin tooling; the schema default is untouched so mess rows created elsewhere behave as before.)
         const mess = await tx.mess.create({
-          data: { name: input.name, ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }), ...(input.city === undefined ? {} : { city: input.city }) },
+          data: { name: input.name, status: "ACTIVE", ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }), ...(input.city === undefined ? {} : { city: input.city }) },
         });
         await tx.messMember.create({ data: { messId: mess.id, userId: actor.userId, role: "MESSWALA" } });
         // Every mess starts with Breakfast, Lunch and Dinner (and no service times: the messwala sets those).

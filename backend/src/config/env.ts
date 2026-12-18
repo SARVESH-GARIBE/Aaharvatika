@@ -65,6 +65,12 @@ const envSchema = z.object({
    * Resend's API with RESEND_API_KEY and EMAIL_FROM (a sender on a domain verified in Resend).
    */
   EMAIL_PROVIDER: z.enum(["disabled", "console", "resend"]).default("disabled"),
+  /**
+   * "true": sign-up needs the emailed 6-digit code (needs a working EMAIL_PROVIDER; the server refuses to start
+   * otherwise, because nobody could register). "false" (default): accounts are created directly with email and
+   * password. Turn it on once an email provider is configured.
+   */
+  REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false"),
   RESEND_API_KEY: z.string().min(10).optional(),
   EMAIL_FROM: z.string().min(3).max(200).optional(),
   /** Assistant (optional). Without a key the chat button is hidden. The key never leaves the server. */
@@ -77,6 +83,9 @@ const envSchema = z.object({
   }
   if (env.NODE_ENV === "production" && env.EMAIL_PROVIDER === "console") {
     ctx.addIssue({ code: "custom", message: "the console email provider cannot be used in production", path: ["EMAIL_PROVIDER"] });
+  }
+  if (env.REQUIRE_EMAIL_VERIFICATION === "true" && env.EMAIL_PROVIDER === "disabled") {
+    ctx.addIssue({ code: "custom", message: "needs an EMAIL_PROVIDER other than disabled (nobody could sign up otherwise)", path: ["REQUIRE_EMAIL_VERIFICATION"] });
   }
   if (env.EMAIL_PROVIDER === "resend") {
     for (const key of ["RESEND_API_KEY", "EMAIL_FROM"] as const) {

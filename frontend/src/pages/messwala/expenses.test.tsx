@@ -38,4 +38,13 @@ describe("expenses", () => {
     await user.click(form.getByRole("button", { name: "Save expense" }));
     await waitFor(() => expect(api.callsTo("POST", M)[1]?.body).toMatchObject({ allowDuplicate: true }));
   });
+  it("filters the history through the address, explains an empty filtered result and clears it", async () => {
+    const api = setup();
+    const { user } = renderApp(`/m/${MESS_A}/expenses?category=DAIRY`);
+    expect(await screen.findByText("No expenses match these filters")).toBeTruthy();
+    expect(api.callsTo("GET", M).at(-1)?.query).toMatchObject({ category: "DAIRY" });
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText("Add one by hand, or scan a receipt.")).toBeTruthy();
+    expect(api.callsTo("GET", M).at(-1)?.query ?? {}).not.toHaveProperty("category");
+  });
 });

@@ -29,6 +29,7 @@ describe("parseEnv", () => {
       WHATSAPP_TEMPLATE_LANGUAGE: "en",
       GEMINI_MODEL: "gemini-3.5-flash-lite",
       EMAIL_PROVIDER: "disabled",
+      REQUIRE_EMAIL_VERIFICATION: "false",
     });
   });
 

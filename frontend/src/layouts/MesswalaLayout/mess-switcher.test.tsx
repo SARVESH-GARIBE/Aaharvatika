@@ -50,7 +50,7 @@ describe("mess switcher: what it shows", () => {
     withLists(signedIn([A, C, suspended]));
     renderApp(`/m/${MESS_A}/students`);
     await screen.findByText("Ravi of Annapurna");
-    expect(optionLabels()).toEqual(["Annapurna Mess", "Chitra Mess — pending approval", "Dhaba Mess — suspended"]);
+    expect(optionLabels()).toEqual(["Annapurna Mess", "Chitra Mess — not active", "Dhaba Mess — suspended"]);
   });
 
   it("a kitchen mess's address leaves the Messwala Panel for the Kitchen Staff Interface, which has no mess switcher", async () => {
@@ -72,8 +72,8 @@ describe("mess switcher: what it shows", () => {
   it("flags a mess that is not active right next to its name", async () => {
     signedIn([A, C]);
     renderApp(`/m/${MESS_C}/students`);
-    await screen.findByText("Waiting for approval");
-    expect(within(screen.getByRole("banner")).getByText("pending approval", { selector: "span.rounded-full" })).toBeTruthy();
+    await screen.findByText("This mess is not active");
+    expect(within(screen.getByRole("banner")).getByText("not active", { selector: "span.rounded-full" })).toBeTruthy();
   });
 });
 
@@ -170,8 +170,8 @@ describe("mess switcher: switching", () => {
     const api = withLists(signedIn([A, C]));
     const { user } = renderApp(`/m/${MESS_A}/students`);
     await screen.findByText("Ravi of Annapurna");
-    await user.selectOptions(switcher(), "Chitra Mess — pending approval");
-    expect(await screen.findByText("Waiting for approval")).toBeTruthy();
+    await user.selectOptions(switcher(), "Chitra Mess — not active");
+    expect(await screen.findByText("This mess is not active")).toBeTruthy();
     expect(currentUrl()).toBe(`/m/${MESS_C}/students`);
     expect(api.callsTo("GET", LIST(MESS_C))).toHaveLength(0);
     expect(screen.queryByText("Ravi of Annapurna")).toBeNull();

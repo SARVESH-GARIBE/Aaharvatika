@@ -70,7 +70,8 @@ const tenantFor = (messId: string) => ({ messId, membershipId: "x", role: "MESSW
 async function createMess(owner: Person, name: string, options: { active?: boolean } = {}): Promise<string> {
   const res = await as(owner).post("/api/v1/messes", { name, timeZone: "UTC" });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
-  if (options.active !== false) await setMessStatus(prisma, res.body.id, "ACTIVE");
+  // New messes are ACTIVE at once; a PENDING one (a legacy state the guards still honour) is set up directly.
+  await setMessStatus(prisma, res.body.id, options.active === false ? "PENDING" : "ACTIVE");
   return res.body.id;
 }
 

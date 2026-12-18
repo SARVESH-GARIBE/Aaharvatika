@@ -75,15 +75,20 @@ describe("student accounts", () => {
 describe("one student's billing", () => {
   it("shows the posted balance, the ledger, payments and the subscription", async () => {
     billingApi();
-    renderApp(page(`/accounts/${RAVI}`));
+    const { user } = renderApp(page(`/accounts/${RAVI}`));
     expect(await screen.findByRole("heading", { name: "Ravi Kumar", level: 1 })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Balance" }).textContent).toContain("₹500.00Due");
+    // The details sit in tabs: the first is the subscription; each other panel appears when its tab is opened.
+    expect(screen.getByRole("tab", { name: "Subscription" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("region", { name: "Subscription" }).textContent).toMatch(/Full tiffin.*v1.*Active/);
+    expect(screen.queryByRole("region", { name: "Ledger" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Ledger" }));
     const ledger = screen.getByRole("region", { name: "Ledger" });
     expect(ledger.textContent).toMatch(/Payment.*−₹2,500\.00/);
     expect(ledger.textContent).toMatch(/Plan fee.*\+₹3,000\.00/);
     // Only manual entries can be reversed by hand.
     expect(within(ledger).getAllByRole("button", { name: "Reverse" })).toHaveLength(1);
-    expect(screen.getByRole("region", { name: "Subscription" }).textContent).toMatch(/Full tiffin.*v1.*Active/);
+    await user.click(screen.getByRole("tab", { name: "Payments & refunds" }));
     expect(screen.getByRole("region", { name: "Payments" }).textContent).toMatch(/₹2,500\.00UPI.*Received/);
   });
 
@@ -123,6 +128,7 @@ describe("one student's billing", () => {
     api.on("POST", /\/billing\/ledger\/.*\/reverse$/, ok({ entry: entry({ type: "REVERSAL", amountPaise: 250_000 }) }, 201));
     api.on("POST", `${B}/accounts/${RAVI}/adjustments`, ok({ entry: entry({ type: "ADJUSTMENT", amountPaise: -1_000 }) }, 201));
     const { user } = renderApp(page(`/accounts/${RAVI}`));
+    await user.click(await screen.findByRole("tab", { name: "Ledger" }));
     await user.click(await screen.findByRole("button", { name: "Reverse" }));
     const dialog = await screen.findByRole("dialog", { name: "Reverse this payment?" });
     await user.click(within(dialog).getByRole("button", { name: "Reverse entry" }));

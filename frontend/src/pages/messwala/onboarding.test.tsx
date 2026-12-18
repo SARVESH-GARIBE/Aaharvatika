@@ -5,13 +5,14 @@ import { allMealTypes, MEAL_TYPES_ALL, TEMPLATES_API } from "../../test/publishi
 import { currentUrl, renderApp, openSection } from "../../test/render";
 
 const NEW_MESS = "0190aaaa-0000-7000-8000-0000000000ff";
-const pending = membership({ messId: NEW_MESS, messName: "Sai Tiffins", messStatus: "PENDING" });
+const pending = membership({ messId: NEW_MESS, messName: "Sai Tiffins", messStatus: "ACTIVE" });
 
 describe("signup and a new mess", () => {
-  it("creates an account (validated first), then a mess that waits for approval with its setup open", async () => {
+  it("creates an account (validated first), then a mess that is active at once, with its setup open", async () => {
     let user: ReturnType<typeof me> | null = null;
     const api = mockApi([{ method: "GET", path: "/auth/me", respond: () => (user ? ok(user) : fail(401, "UNAUTHENTICATED")) }]);
     const sent = { email: "sita@example.com", expiresAt: "2099-01-01T00:10:00.000Z", resendAvailableAt: "2000-01-01T00:00:00.000Z" };
+    api.on("GET", "/auth/config", ok({ emailVerificationRequired: true }));
     api.on("POST", "/auth/register/start", ok(sent, 202));
     api.on("POST", "/auth/register/resend", ok(sent, 202));
     api.on("POST", "/auth/register/verify", (call) => {
@@ -21,7 +22,7 @@ describe("signup and a new mess", () => {
     });
     api.on("POST", "/messes", () => {
       user = { ...(user as ReturnType<typeof me>), memberships: [pending] };
-      return ok({ id: NEW_MESS, name: "Sai Tiffins", status: "PENDING", timeZone: "Asia/Kolkata", createdAt: "2026-12-09T00:00:00.000Z" }, 201);
+      return ok({ id: NEW_MESS, name: "Sai Tiffins", status: "ACTIVE", timeZone: "Asia/Kolkata", createdAt: "2026-12-09T00:00:00.000Z" }, 201);
     });
     api.on("GET", `/messes/${NEW_MESS}/meal-types`, ok(allMealTypes()));
     api.on("GET", `/messes/${NEW_MESS}/menu-settings`, ok({ defaultTemplateId: null, updatedAt: null }));
@@ -66,12 +67,91 @@ describe("signup and a new mess", () => {
     await u.click(screen.getByRole("button", { name: "Create mess" }));
     expect(screen.getByText("Choose the city")).toBeTruthy(); // required, and only Maharashtra cities are offered
     expect(api.callsTo("POST", "/messes")).toHaveLength(0);
-    expect(within(screen.getByLabelText("City")).queryByRole("option", { name: "Bengaluru" })).toBeNull();
-    await u.selectOptions(screen.getByLabelText("City"), "Pune");
+    await u.click(screen.getByLabelText("City"));
+    expect(screen.queryByRole("option", { name: "Bengaluru" })).toBeNull(); // only Maharashtra cities are offered
+    await u.type(screen.getByLabelText("City"), "pun");
+    await u.click(screen.getByRole("option", { name: "Pune" }));
     await u.click(screen.getByRole("button", { name: "Create mess" }));
     await waitFor(() => expect(currentUrl()).toBe(`/m/${NEW_MESS}/setup`));
-    expect(await screen.findByText("Waiting for approval")).toBeTruthy();
+    expect(await screen.findByText("Mess setup")).toBeTruthy();
+    expect(screen.queryByText(/approval|approved/i)).toBeNull(); // no approval step anywhere
     expect(api.callsTo("POST", "/messes")[0]?.body).toEqual({ name: "Sai Tiffins", city: "Pune" });
+  });
+
+  it("signs up directly, with no email code, when the server does not require verification; then creates a mess and opens it", async () => {
+    let user: ReturnType<typeof me> | null = null;
+    const api = mockApi([{ method: "GET", path: "/auth/me", respond: () => (user ? ok(user) : fail(401, "UNAUTHENTICATED")) }]);
+    api.on("GET", "/auth/config", ok({ emailVerificationRequired: false }));
+    api.on("POST", "/auth/register", (call) => {
+      user = { user: { id: "u9", email: (call.body as { email: string }).email, name: "Sita" }, memberships: [] };
+      return ok(user, 201);
+    });
+    api.on("POST", "/messes", () => {
+      user = { ...(user as ReturnType<typeof me>), memberships: [pending] };
+      return ok({ id: NEW_MESS, name: "Sai Tiffins", status: "ACTIVE", city: "Pune", timeZone: "Asia/Kolkata", createdAt: "2026-12-09T00:00:00.000Z" }, 201);
+    });
+    api.on("GET", `/messes/${NEW_MESS}/meal-types`, ok(allMealTypes()));
+    api.on("GET", `/messes/${NEW_MESS}/menu-settings`, ok({ defaultTemplateId: null, updatedAt: null }));
+    api.on("GET", `/messes/${NEW_MESS}/menu-templates`, ok({ defaultTemplateId: null, items: [] }));
+    const { user: u } = renderApp("/signup");
+    await u.type(await screen.findByLabelText("Your name"), "Sita");
+    await u.type(screen.getByLabelText("Email"), "sita@example.com");
+    await u.type(screen.getByLabelText("Password"), "a long enough password");
+    await u.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("No mess yet")).toBeTruthy(); // signed in, no code step
+    expect(screen.queryByText("Check your email")).toBeNull();
+    expect(api.callsTo("POST", "/auth/register")[0]?.body).toEqual({ name: "Sita", email: "sita@example.com", password: "a long enough password" });
+    expect(api.callsTo("POST", "/auth/register/start")).toHaveLength(0);
+
+    await u.click(screen.getByRole("link", { name: "Create your mess" }));
+    await u.type(await screen.findByLabelText("Mess name"), "Sai Tiffins");
+    await u.click(screen.getByLabelText("City"));
+    await u.type(screen.getByLabelText("City"), "pun");
+    await u.click(screen.getByRole("option", { name: "Pune" }));
+    await u.click(screen.getByRole("button", { name: "Create mess" }));
+    await waitFor(() => expect(currentUrl()).toBe(`/m/${NEW_MESS}/setup`));
+    expect(api.callsTo("POST", "/messes")[0]?.body).toEqual({ name: "Sai Tiffins", city: "Pune" }); // the chosen city is sent
+    expect(screen.queryByText(/approval|approved/i)).toBeNull();
+  });
+
+  it("falls back to the emailed-code flow when the server cannot say how sign-up works", async () => {
+    const api = mockApi([{ method: "GET", path: "/auth/me", respond: () => fail(401, "UNAUTHENTICATED") }]);
+    api.on("GET", "/auth/config", fail(404, "NOT_FOUND"));
+    api.on("POST", "/auth/register/start", ok({ email: "sita@example.com", expiresAt: "2099-01-01T00:10:00.000Z", resendAvailableAt: "2000-01-01T00:00:00.000Z" }, 202));
+    const { user } = renderApp("/signup");
+    await user.type(await screen.findByLabelText("Your name"), "Sita");
+    await user.type(screen.getByLabelText("Email"), "sita@example.com");
+    await user.type(screen.getByLabelText("Password"), "a long enough password");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("Check your email")).toBeTruthy();
+    expect(api.callsTo("POST", "/auth/register")).toHaveLength(0);
+  });
+
+  it("explains a taken email on direct sign-up and creates nothing", async () => {
+    const api = mockApi([{ method: "GET", path: "/auth/me", respond: () => fail(401, "UNAUTHENTICATED") }]);
+    api.on("GET", "/auth/config", ok({ emailVerificationRequired: false }));
+    api.on("POST", "/auth/register", fail(409, "EMAIL_TAKEN"));
+    const { user } = renderApp("/signup");
+    await user.type(await screen.findByLabelText("Your name"), "Sita");
+    await user.type(screen.getByLabelText("Email"), "sita@example.com");
+    await user.type(screen.getByLabelText("Password"), "a long enough password");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("An account with this email already exists. Sign in instead.")).toBeTruthy();
+  });
+
+  it("create mess: a failed request is shown and keeps the form (name and city) for another try", async () => {
+    const api = signedIn([]);
+    api.on("POST", "/messes", fail(500, "INTERNAL_ERROR"));
+    const { user } = renderApp("/new-mess");
+    await user.type(await screen.findByLabelText("Mess name"), "Sai Tiffins");
+    await user.click(screen.getByLabelText("City"));
+    await user.type(screen.getByLabelText("City"), "nag");
+    await user.click(screen.getByRole("option", { name: "Nagpur" }));
+    await user.click(screen.getByRole("button", { name: "Create mess" }));
+    await waitFor(() => expect(api.callsTo("POST", "/messes")).toHaveLength(1));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect((screen.getByLabelText("Mess name") as HTMLInputElement).value).toBe("Sai Tiffins");
+    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Nagpur");
   });
 
   it("an email already registered is explained, not raw server text", async () => {
@@ -85,8 +165,8 @@ describe("signup and a new mess", () => {
     expect(await screen.findByText("An account with this email already exists. Sign in instead.")).toBeTruthy();
   });
 
-  it("a messwala of a pending mess lands on its setup; other screens show the approval banner", async () => {
-    const api = signedIn([pending]);
+  it("a messwala of a legacy not-active mess lands on its setup; student screens say it is not active (no approval wording)", async () => {
+    const api = signedIn([membership({ messId: NEW_MESS, messName: "Old Mess", messStatus: "PENDING" })]);
     api.on("GET", `/messes/${NEW_MESS}/meal-types`, ok(allMealTypes()));
     api.on("GET", `/messes/${NEW_MESS}/menu-settings`, ok({ defaultTemplateId: null, updatedAt: null }));
     api.on("GET", `/messes/${NEW_MESS}/menu-templates`, ok({ defaultTemplateId: null, items: [] }));
@@ -96,7 +176,7 @@ describe("signup and a new mess", () => {
     const nav = await screen.findByRole("navigation", { name: "Main" });
     await openSection(user, "Mess management");
     await user.click(within(nav).getByRole("link", { name: "Students" }));
-    expect(await screen.findByText("This mess is waiting for approval")).toBeTruthy();
+    expect(await screen.findByText("This mess is not active")).toBeTruthy();
   });
 });
 
@@ -141,10 +221,11 @@ describe("mess setup", () => {
     const api = setup();
     api.on("PUT", `/messes/${MESS_A}/city`, (call) => ok({ id: MESS_A, name: "Annapurna Mess", status: "ACTIVE", timeZone: "Asia/Kolkata", city: (call.body as { city: string }).city, createdAt: "x" }));
     const { user } = renderApp(`/m/${MESS_A}/setup`);
-    const city = (await screen.findByLabelText("City")) as HTMLSelectElement;
+    const city = (await screen.findByLabelText("City")) as HTMLInputElement;
     expect(city.value).toBe("");
     expect((screen.getByRole("button", { name: "Save city" }) as HTMLButtonElement).disabled).toBe(true);
-    await user.selectOptions(city, "Nagpur");
+    await user.click(city);
+    await user.click(screen.getByRole("option", { name: "Nagpur" }));
     await user.click(screen.getByRole("button", { name: "Save city" }));
     expect(await screen.findByText("City set to Nagpur.")).toBeTruthy();
     expect(api.callsTo("PUT", `/messes/${MESS_A}/city`)[0]?.body).toEqual({ city: "Nagpur" });
@@ -286,10 +367,10 @@ describe("students: name correction and CSV import", () => {
     expect(within(results).getAllByRole("listitem")).toHaveLength(2);
   });
 
-  it("import waits for approval in a pending mess, without calling the server", async () => {
+  it("import waits in a not-active mess, without calling the server", async () => {
     const api = signedIn([membership({ messStatus: "PENDING" })]);
     renderApp(`/m/${MESS_A}/students/import`);
-    expect(await screen.findByText("Students can be added once this mess has been approved.")).toBeTruthy();
+    expect(await screen.findByText("Students can be added once this mess is active.")).toBeTruthy();
     expect(api.calls.some((c) => c.path.includes("/students"))).toBe(false);
   });
 });
