@@ -79,6 +79,9 @@ model User {
   whatsappInvitesCreated   WhatsAppInvite[]
   whatsappConsentsRecorded WhatsAppConsent[]
   whatsappInbound          WhatsAppInbound[]
+  whatsappOwnerLinks       WhatsAppOwnerLink[]
+  whatsappOwnerLinkCodes   WhatsAppOwnerLinkCode[]
+  whatsappOwnerActions     WhatsAppOwnerAction[]
   shortagesReported        MealShortage[]                 @relation("ShortageReporter")
   shortagesDecided         MealShortage[]                 @relation("ShortageDecider")
   cookingStatusesUpdated   MealCookingStatus[]            @relation("CookingStatusUpdater")
@@ -185,6 +188,8 @@ model Mess {
   whatsappInvites             WhatsAppInvite[]
   whatsappConsents            WhatsAppConsent[]
   whatsappMessages            WhatsAppMessage[]
+  whatsappOwnerMessages       WhatsAppOwnerMessage[]
+  whatsappOwnerActions        WhatsAppOwnerAction[]
   mealShortages               MealShortage[]
   mealCookingStatuses         MealCookingStatus[]
   notifications               Notification[]
@@ -1374,6 +1379,9 @@ enum WhatsAppMessageKind {
   COLLECTION_CONFIRMED
   /// A messwala-authorized shortage notice (D14 fixed wording) to a student who has not collected the meal.
   SHORTAGE_NOTICE
+  /// A reply to a student's own question (MENU, TIMINGS, DUES, PLAN, HELP). The topic is in `info_topic`; the text is
+  /// built from live data at send time and is never stored.
+  STUDENT_INFO
 
   @@map("whatsapp_message_kind")
 }
@@ -1453,15 +1461,18 @@ model WhatsAppInbound {
   /// SHA-256 of the sender's E.164 number (rate limiting without storing the number again).
   senderHash        String   @map("sender_hash") @db.Char(64)
   userId            String?  @map("user_id") @db.Uuid
-  /// JOIN | STOP | PASS | OTHER
+  /// Student: JOIN | STOP | PASS | MENU | TIMINGS | DUES | PLAN | HELP | OTHER.
+  /// Messwala (Phase 2A): LINK | UNLINK | O_MESS | O_HELP | O_TODAY | O_ATTEND | O_REVENUE | O_DUES | O_STUDENT | O_MENU | O_STOCK | O_OTHER.
   command           String   @db.VarChar(16)
   /// What happened, as a code (e.g. OPTED_IN, JOIN_NO_MATCH, DUPLICATE…).
   outcome           String   @db.VarChar(40)
   receivedAt        DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
 
-  user     User?             @relation(fields: [userId], references: [id], onDelete: Restrict)
-  consents WhatsAppConsent[]
-  messages WhatsAppMessage[]
+  user          User?                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  consents      WhatsAppConsent[]
+  messages      WhatsAppMessage[]
+  ownerMessages WhatsAppOwnerMessage[]
+  ownerActions  WhatsAppOwnerAction[]
 
   @@index([senderHash, receivedAt])
   @@map("whatsapp_inbound")
@@ -1487,6 +1498,8 @@ model WhatsAppMessage {
   collectionId      String?               @map("collection_id") @db.Uuid
   /// SHORTAGE_NOTICE only: the authorized shortage (CHECK).
   shortageId        String?               @map("shortage_id") @db.Uuid
+  /// STUDENT_INFO only (CHECK): MENU | TIMINGS | DUES | PLAN | HELP. MENU and TIMINGS also carry `date`.
+  infoTopic         String?               @map("info_topic") @db.VarChar(16)
   /// A reason code: why a pass is unavailable, or why the message was cancelled.
   detail            String?               @db.VarChar(40)
   attempts          Int                   @default(0)
@@ -1516,6 +1529,123 @@ model WhatsAppMessage {
   @@index([messId, createdAt])
   @@index([messId, memberId, createdAt])
   @@map("whatsapp_messages")
+}
+
+// ───────────── Messwala WhatsApp assistant (Phase 2A) ─────────────
+// A messwala's own number, linked from the dashboard. Strictly separate from the student consent tables: nothing here
+// can opt a student in or out, and no student queue row is ever created for an owner. Hand-written in the migration:
+// CHECK constraints and the partial unique indexes (one live link per user and per number).
+
+/// A one-time code made in the dashboard (signed in as the messwala) and sent from the messwala's phone as `LINK <code>`.
+/// Only the SHA-256 hash is stored; the code is shown once.
+model WhatsAppOwnerLinkCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @unique @map("code_hash") @db.Char(64)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@map("whatsapp_owner_link_codes")
+}
+
+/// The proven link between a user (a messwala) and a WhatsApp number. Which messes the number may see is NOT stored
+/// here: it is read from the user's live memberships on every command. A row is revoked, never deleted.
+model WhatsAppOwnerLink {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// E.164. Where replies are sent.
+  phone          String    @db.VarChar(16)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// "MESS <n>": the mess later commands use, remembered for a few hours only (re-checked against live memberships).
+  selectedMessId String?   @map("selected_mess_id") @db.Uuid
+  selectedAt     DateTime? @map("selected_at") @db.Timestamptz(3)
+
+  user     User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  messages WhatsAppOwnerMessage[]
+  actions  WhatsAppOwnerAction[]
+
+  @@index([userId])
+  @@map("whatsapp_owner_links")
+}
+
+/// A reply to a messwala (read-only assistant). The text is built at send time from live data and is never stored.
+model WhatsAppOwnerMessage {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  linkId            String                @map("link_id") @db.Uuid
+  /// The mess the answer is about; null for answers about the link itself (help, the list of messes).
+  messId            String?               @map("mess_id") @db.Uuid
+  /// HELP | LINKED | UNLINKED | NO_ACCESS | NO_PENDING | MESS_LIST | MESS_SET | TODAY | ATTENDANCE | REVENUE | DUES | STUDENT | MENU | STOCK | SHORTAGES | ASK_CONFIRM | ACTION_RESULT
+  topic             String                @db.VarChar(16)
+  /// ASK_CONFIRM and ACTION_RESULT only: the confirmed-action request this reply is about.
+  actionId          String?               @map("action_id") @db.Uuid
+  /// MENU: the date asked for.
+  date              DateTime?             @db.Date
+  /// STUDENT: what the messwala typed to find the student (a name part). Cleared once the reply is finished.
+  arg               String?               @db.VarChar(60)
+  status            WhatsAppMessageStatus @default(QUEUED)
+  dedupeKey         String                @unique @map("dedupe_key") @db.VarChar(200)
+  inboundId         String?               @map("inbound_id") @db.Uuid
+  attempts          Int                   @default(0)
+  nextAttemptAt     DateTime              @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lastAttemptAt     DateTime?             @map("last_attempt_at") @db.Timestamptz(3)
+  lastError         String?               @map("last_error") @db.VarChar(100)
+  detail            String?               @db.VarChar(40)
+  providerMessageId String?               @unique @map("provider_message_id") @db.VarChar(128)
+  sentAt            DateTime?             @map("sent_at") @db.Timestamptz(3)
+  deliveredAt       DateTime?             @map("delivered_at") @db.Timestamptz(3)
+  readAt            DateTime?             @map("read_at") @db.Timestamptz(3)
+  failedAt          DateTime?             @map("failed_at") @db.Timestamptz(3)
+  cancelledAt       DateTime?             @map("cancelled_at") @db.Timestamptz(3)
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  link    WhatsAppOwnerLink    @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  mess    Mess?                @relation(fields: [messId], references: [id], onDelete: Restrict)
+  inbound WhatsAppInbound?     @relation(fields: [inboundId], references: [id], onDelete: Restrict)
+  action  WhatsAppOwnerAction? @relation(fields: [actionId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@index([linkId, createdAt])
+  @@map("whatsapp_owner_messages")
+}
+
+/// A change the messwala asked for over WhatsApp (Phase 2B), waiting for their confirmation. Nothing is changed until
+/// the messwala replies YES with `code` from the same linked number, within ten minutes; then the action is claimed
+/// (consumed_at) and run ONCE through the same service the dashboard uses, with the messwala as the actor. `params`
+/// holds ids and numbers only (a shortage id; an ingredient id and a quantity), never a name or a number.
+/// `code` is a short confirmation word, not a credential: it is cleared as soon as the action is finished.
+model WhatsAppOwnerAction {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  linkId      String    @map("link_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  messId      String    @map("mess_id") @db.Uuid
+  /// SHORTAGE_AUTHORIZE | SHORTAGE_DISMISS | STOCK_USAGE
+  kind        String    @db.VarChar(24)
+  params      Json      @db.JsonB
+  code        String?   @db.VarChar(8)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt  DateTime? @map("consumed_at") @db.Timestamptz(3)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  /// What happened: DONE, or a reason code (EXPIRED, CANCELLED, NOT_ALLOWED, ITEM_NOT_FOUND, SHORTAGE_ALREADY_DECIDED…).
+  result      String?   @db.VarChar(40)
+  inboundId   String?   @map("inbound_id") @db.Uuid
+
+  link     WhatsAppOwnerLink      @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  user     User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  mess     Mess                   @relation(fields: [messId], references: [id], onDelete: Restrict)
+  inbound  WhatsAppInbound?       @relation(fields: [inboundId], references: [id], onDelete: Restrict)
+  messages WhatsAppOwnerMessage[]
+
+  @@index([linkId, createdAt])
+  @@map("whatsapp_owner_actions")
 }
 
 // ───────────── Shortages (W4) ─────────────
@@ -1752,16 +1882,16 @@ enum AttendanceStatus {
 /// One kitchen staff member's attendance on one mess date. Marked once; changed only by an audited correction
 /// (the audit log keeps before and after). Never deleted.
 model StaffAttendance {
-  id         String           @id @default(uuid(7)) @db.Uuid
-  messId     String           @map("mess_id") @db.Uuid
-  memberId   String           @map("member_id") @db.Uuid
-  date       DateTime         @db.Date
-  status     AttendanceStatus
-  markedById String           @map("marked_by_id") @db.Uuid
+  id          String           @id @default(uuid(7)) @db.Uuid
+  messId      String           @map("mess_id") @db.Uuid
+  memberId    String           @map("member_id") @db.Uuid
+  date        DateTime         @db.Date
+  status      AttendanceStatus
+  markedById  String           @map("marked_by_id") @db.Uuid
   /// Set by the last audited correction; null = as first marked.
-  correctedAt DateTime?       @map("corrected_at") @db.Timestamptz(3)
-  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  correctedAt DateTime?        @map("corrected_at") @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   mess     Mess       @relation(fields: [messId], references: [id], onDelete: Restrict)
   member   MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)

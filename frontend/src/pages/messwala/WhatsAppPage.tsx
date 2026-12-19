@@ -7,6 +7,7 @@ import { ListSkeleton } from "../../components/ui/Skeleton";
 import { can } from "../../features/auth/permissions";
 import { Section } from "../../features/billing/ui";
 import { STATUS } from "../../features/whatsapp/labels";
+import { OwnerLinkCard } from "../../features/whatsapp/OwnerLinkCard";
 import { WhatsAppMessageList } from "../../features/whatsapp/WhatsAppMessages";
 import { useWhatsAppMessages } from "../../features/whatsapp/whatsapp.queries";
 import { describeError } from "../../lib/errors";
@@ -41,6 +42,7 @@ function Delivery({ messId }: { messId: string }) {
         eyebrow="People"
         title="WhatsApp"
       />
+      <OwnerLinkCard />
       {q.isPending ? (
         <ListSkeleton label="Loading WhatsApp messages…" rows={3} />
       ) : q.isError ? (

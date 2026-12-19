@@ -118,6 +118,7 @@ describe("the WhatsApp delivery page", () => {
 
   it("summarizes the last 7 days, lists messages by student and filters problems", async () => {
     const api = signedIn();
+    api.on("GET", "/whatsapp/owner-link", ok({ linked: false, phoneMasked: null, linkedAt: null, lastUsedAt: null, deliveryEnabled: false }));
     api.on("GET", `/messes/${MESS_A}/whatsapp/messages`, (call) => ok(call.query["status"] === "problems" ? page({ messages: [page().messages[1]!] }) : page()));
     const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
     expect(await screen.findByRole("heading", { name: "WhatsApp", level: 1 })).toBeTruthy();

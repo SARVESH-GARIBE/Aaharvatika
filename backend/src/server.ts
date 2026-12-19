@@ -12,6 +12,7 @@ import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
+import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
 import { createMetaProvider } from "./modules/whatsapp/meta-provider.js";
 import { createDisabledProvider, createMockProvider, type WhatsAppProvider } from "./modules/whatsapp/provider.js";
 import { createShutdown } from "./shared/shutdown.js";
@@ -63,6 +64,7 @@ const app = createApp({
     trustProxyHops: env.TRUST_PROXY_HOPS,
     passwordHashing: DEFAULT_SCRYPT_PARAMS,
     authRateLimits: DEFAULT_AUTH_RATE_LIMITS,
+    whatsappNluEnabled: env.WHATSAPP_NLU_ENABLED === "true" && Boolean(env.GEMINI_API_KEY),
     whatsappDeliveryEnabled: env.WHATSAPP_PROVIDER !== "disabled",
     ...(env.WHATSAPP_PROVIDER === "meta"
       ? { whatsappWebhook: { appSecret: env.WHATSAPP_APP_SECRET ?? "", verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "", phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "" } }
@@ -132,13 +134,20 @@ function createWhatsAppProvider(): WhatsAppProvider {
 }
 const whatsappProvider = createWhatsAppProvider();
 const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappProvider, createMealsService(prisma));
+const ownerDispatcher = createOwnerDispatcher(prisma, whatsappProvider);
 let dispatching = false;
 const whatsappSweep = whatsappProvider.enabled
   ? setInterval(() => {
       if (dispatching) return;
       dispatching = true;
-      whatsappDispatcher
-        .run()
+      // Students' queue and the messwalas' reply queue are separate tables with the same rules.
+      Promise.all([whatsappDispatcher.run(), ownerDispatcher.run()])
+        .then(([students, owners]) => ({
+          sent: students.sent + owners.sent,
+          failed: students.failed + owners.failed,
+          retried: students.retried + owners.retried,
+          cancelled: students.cancelled + owners.cancelled,
+        }))
         .then((r) => {
           if (r.sent + r.failed + r.retried + r.cancelled > 0) logger.info({ whatsapp: r, provider: whatsappProvider.name }, "WhatsApp sweep");
         })
