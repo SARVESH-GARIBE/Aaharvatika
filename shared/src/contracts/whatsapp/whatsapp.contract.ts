@@ -16,7 +16,7 @@ export const WHATSAPP_INVITE_TTL_HOURS = 48;
 export const WHATSAPP_INVITE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const WHATSAPP_INVITE_CODE_LENGTH = 8;
 
-export const WHATSAPP_MESSAGE_KINDS = ["OPT_IN_CONFIRMED", "MEAL_PASS", "PASS_UNAVAILABLE", "COLLECTION_CONFIRMED", "SHORTAGE_NOTICE"] as const;
+export const WHATSAPP_MESSAGE_KINDS = ["OPT_IN_CONFIRMED", "MEAL_PASS", "PASS_UNAVAILABLE", "COLLECTION_CONFIRMED", "SHORTAGE_NOTICE", "STUDENT_INFO"] as const;
 export type WhatsAppMessageKind = (typeof WHATSAPP_MESSAGE_KINDS)[number];
 
 export const WHATSAPP_MESSAGE_STATUSES = ["QUEUED", "SENDING", "SENT", "DELIVERED", "READ", "FAILED", "CANCELLED"] as const;
@@ -92,4 +92,32 @@ export interface WhatsAppMessagesResponse {
   /** Last 7 days, by status. */
   summary: Record<WhatsAppMessageStatus, number>;
   messages: WhatsAppMessageView[];
+}
+
+// ───────────── Messwala assistant (Phase 2A) ─────────────
+
+/** How long a dashboard-made link code can be used (it is sent from the messwala's phone within minutes). */
+export const WHATSAPP_OWNER_LINK_TTL_MINUTES = 15;
+/** Link codes one messwala may make per hour. */
+export const WHATSAPP_OWNER_LINK_CODES_PER_HOUR = 5;
+/** "MESS <n>" is remembered this long; after that the messwala is asked again. */
+export const WHATSAPP_OWNER_SELECTION_TTL_HOURS = 4;
+
+export interface WhatsAppOwnerLinkStatusResponse {
+  /** Whether a number is linked now. The number itself is only ever shown masked. */
+  linked: boolean;
+  /** Masked, e.g. "+91 ••••• ••001". Null when not linked. */
+  phoneMasked: string | null;
+  linkedAt: string | null;
+  lastUsedAt: string | null;
+  /** Whether a provider is connected, so the assistant can answer at all. */
+  deliveryEnabled: boolean;
+}
+
+export interface CreateWhatsAppOwnerLinkCodeResponse {
+  /** Shown ONCE, formatted XXXX-XXXX. */
+  code: string;
+  expiresAt: string;
+  /** What to send from the phone to link, e.g. "LINK ABCD-EFGH". */
+  instruction: string;
 }

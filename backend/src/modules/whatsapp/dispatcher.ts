@@ -10,6 +10,7 @@ import { canReceiveWhatsApp } from "../students/eligibility.js";
 import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "./domain.js";
 import { createNotifications } from "../notifications/notify.js";
 import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
+import { createStudentInfoReader, isInfoTopic } from "./student-info.js";
 
 /**
  * The outbound WhatsApp queue (W2). Rows are claimed with FOR UPDATE SKIP LOCKED (QUEUED → SENDING, attempt counted),
@@ -38,7 +39,7 @@ interface ClaimedRow {
   id: string;
   mess_id: string;
   member_id: string;
-  kind: "OPT_IN_CONFIRMED" | "MEAL_PASS" | "PASS_UNAVAILABLE" | "COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE";
+  kind: "OPT_IN_CONFIRMED" | "MEAL_PASS" | "PASS_UNAVAILABLE" | "COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "STUDENT_INFO";
   date: Date | null;
   meal_type_id: string | null;
   detail: string | null;
@@ -46,6 +47,7 @@ interface ClaimedRow {
   inbound_id: string | null;
   collection_id: string | null;
   shortage_id: string | null;
+  info_topic: string | null;
 }
 
 export interface DispatchResult {
@@ -61,6 +63,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
   assertClockSeamAllowed(options);
   const nowOf = async () => (await readClock(prisma, "UTC", options)).now;
   const closures = createClosureLookup(prisma);
+  const info = createStudentInfoReader(prisma, options);
 
   /** Why a shortage notice must no longer go out, or null: closed, menu withdrawn, or collection over. */
   async function shortageStale(messId: string, date: string, mealTypeId: string, now: Date): Promise<string | null> {
@@ -149,6 +152,15 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
       }
       const shortage = await prisma.mealShortage.findFirstOrThrow({ where: { messId: row.mess_id, id: row.shortage_id as string }, select: { itemNames: true, mealType: { select: { name: true } } } });
       message = { kind: "SHORTAGE_NOTICE", to, messName: member.mess.name, mealName: shortage.mealType.name, date, itemNames: shortage.itemNames };
+    } else if (row.kind === "STUDENT_INFO") {
+      // A reply to the student's own question: built now from live data (menu, billing, plan), never stored.
+      if (!isInfoTopic(row.info_topic)) {
+        await finish(row.id, { status: "FAILED", failedAt: now, lastError: "BAD_INFO_TOPIC" });
+        result.failed += 1;
+        return;
+      }
+      const text = await info.render({ messId: row.mess_id, memberId: row.member_id, messName: member.mess.name, topic: row.info_topic, date: row.date ? fromDbDate(row.date) : null });
+      message = { kind: "STUDENT_INFO", to, messName: member.mess.name, text };
     } else if (row.kind === "PASS_UNAVAILABLE") {
       message = { kind: "PASS_UNAVAILABLE", to, messName: member.mess.name, reason: row.detail ?? "UNAVAILABLE" };
     } else {
@@ -226,7 +238,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
         UPDATE whatsapp_messages m
            SET status = 'SENDING', attempts = m.attempts + 1, last_attempt_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
           FROM due WHERE m.id = due.id
-        RETURNING m.id::text, m.mess_id::text, m.member_id::text, m.kind::text AS kind, m.date, m.meal_type_id::text, m.detail, m.attempts, m.inbound_id::text, m.collection_id::text, m.shortage_id::text`;
+        RETURNING m.id::text, m.mess_id::text, m.member_id::text, m.kind::text AS kind, m.date, m.meal_type_id::text, m.detail, m.attempts, m.inbound_id::text, m.collection_id::text, m.shortage_id::text, m.info_topic`;
       for (const row of claimed) {
         try {
           await processRow(row, result);
