@@ -76,6 +76,8 @@ export type AuditAction =
   | "whatsapp.owner_link_code_created"
   | "whatsapp.owner_linked"
   | "whatsapp.owner_unlinked"
+  | "whatsapp.owner_action_requested"
+  | "whatsapp.owner_action_confirmed"
   | "shortage.reported"
   | "shortage.authorized"
   | "shortage.dismissed"

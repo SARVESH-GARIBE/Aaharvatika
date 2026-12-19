@@ -4,7 +4,7 @@ import { fromDbDate } from "../menus/menu-read.js";
 import { assertClockSeamAllowed, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "./domain.js";
 import { createOwnerInfoReader, isOwnerDataTopic, loadOwnerAccesses } from "./owner-info.js";
-import { linkedText, messListText, messSetText, noAccessText, ownerHelpText, unlinkedText } from "./owner-text.js";
+import { linkedText, messListText, messSetText, noAccessText, noPendingText, ownerHelpText, unlinkedText } from "./owner-text.js";
 import { WhatsAppSendError, type WhatsAppProvider } from "./provider.js";
 import type { DeliveryStatus, DispatchResult } from "./dispatcher.js";
 
@@ -27,6 +27,7 @@ interface ClaimedRow {
   topic: string;
   date: Date | null;
   arg: string | null;
+  action_id: string | null;
   attempts: number;
 }
 
@@ -73,6 +74,19 @@ export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppPr
         if (!access) return notAllowed(row, now, result);
         text = messSetText(access.messName);
         break;
+      case "NO_PENDING":
+        text = noPendingText();
+        break;
+      case "ASK_CONFIRM":
+      case "ACTION_RESULT": {
+        // Read the stored request for THIS mess only; a request that is no longer waiting is never sent.
+        if (!access || !row.action_id) return notAllowed(row, now, result);
+        const action = await prisma.whatsAppOwnerAction.findFirst({ where: { id: row.action_id, messId: access.messId, linkId: row.link_id }, select: { id: true, kind: true, params: true, code: true, result: true } });
+        const rendered = action ? await reader.renderAction(row.topic, action, access) : null;
+        if (rendered === null) return notAllowed(row, now, result);
+        text = rendered;
+        break;
+      }
       default: {
         // An answer about one mess: that mess must still be one of this user's own, and the topic one we know.
         if (!access || !isOwnerDataTopic(row.topic)) return notAllowed(row, now, result);
@@ -128,7 +142,7 @@ export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppPr
         UPDATE whatsapp_owner_messages m
            SET status = 'SENDING', attempts = m.attempts + 1, last_attempt_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
           FROM due WHERE m.id = due.id
-        RETURNING m.id::text, m.link_id::text, m.mess_id::text, m.topic, m.date, m.arg, m.attempts`;
+        RETURNING m.id::text, m.link_id::text, m.mess_id::text, m.topic, m.date, m.arg, m.action_id::text, m.attempts`;
       for (const row of claimed) {
         try {
           await processRow(row, result);

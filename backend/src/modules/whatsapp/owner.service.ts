@@ -4,6 +4,9 @@ import {
   WHATSAPP_OWNER_LINK_CODES_PER_HOUR,
   WHATSAPP_OWNER_LINK_TTL_MINUTES,
   WHATSAPP_OWNER_SELECTION_TTL_HOURS,
+  parseQuantity,
+  INVENTORY_LIMITS,
+  type StockUnit,
   type CreateWhatsAppOwnerLinkCodeResponse,
   type WhatsAppOwnerLinkStatusResponse,
 } from "@aaharvatika/shared";
@@ -15,7 +18,9 @@ import { addDays } from "../menus/domain/calendar.js";
 import { toDbDate } from "../menus/menu-read.js";
 import { assertClockSeamAllowed, isLockTimeout, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import { formatInviteCode, hashSender, newInviteCode, normalizeInviteCode, normalizeSender, WHATSAPP_JOIN_FAILURES_PER_HOUR } from "./domain.js";
-import { loadOwnerAccesses, OWNER_TOPIC_PERMISSION, type OwnerAccess, type OwnerDataTopic } from "./owner-info.js";
+import { createInventoryService } from "../inventory/inventory.service.js";
+import { createShortageService } from "../shortages/shortage.service.js";
+import { actionParam, loadOwnerAccesses, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
 import { isStudentOnlyCommand, parseOwnerCommand, type OwnerCommand } from "./owner-intents.js";
 import type { InboundMessage } from "./whatsapp.service.js";
 
@@ -61,6 +66,11 @@ export type OwnerInboundOutcome =
   | "MESS_SET"
   | "MESS_REQUIRED"
   | "ANSWER_QUEUED"
+  | "ACTION_ASKED"
+  | "ACTION_REFUSED"
+  | "ACTION_CONFIRMED"
+  | "ACTION_CANCELLED"
+  | "NO_PENDING"
   | "RATE_LIMITED";
 
 const MASKED = (phone: string) => `${phone.slice(0, 3)}${"•".repeat(Math.max(0, phone.length - 6))}${phone.slice(-3)}`;
@@ -76,7 +86,7 @@ export function chooseMess(choice: string, accesses: readonly OwnerAccess[]): Ow
   return q.length >= 2 && part.length === 1 ? (part[0] ?? null) : null;
 }
 
-const TOPIC_OF: Record<Exclude<OwnerCommand["command"], "LINK" | "UNLINK" | "O_MESS" | "O_HELP" | "O_OTHER">, OwnerDataTopic> = {
+const TOPIC_OF: Record<Exclude<OwnerCommand["command"], "LINK" | "UNLINK" | "O_MESS" | "O_HELP" | "O_OTHER" | "O_AUTH" | "O_DISMISS" | "O_USED" | "O_YES" | "O_NO">, OwnerDataTopic> = {
   O_TODAY: "TODAY",
   O_ATTEND: "ATTENDANCE",
   O_REVENUE: "REVENUE",
@@ -84,11 +94,27 @@ const TOPIC_OF: Record<Exclude<OwnerCommand["command"], "LINK" | "UNLINK" | "O_M
   O_STUDENT: "STUDENT",
   O_MENU: "MENU",
   O_STOCK: "STOCK",
+  O_SHORTAGES: "SHORTAGES",
 };
+
+/** A confirmation request lives this long. */
+export const WHATSAPP_OWNER_ACTION_TTL_MINUTES = 10;
+
+const UNIT_WORDS: Record<string, StockUnit> = {
+  kg: "KG", g: "GRAM", gm: "GRAM", gram: "GRAM", grams: "GRAM",
+  l: "LITRE", ltr: "LITRE", litre: "LITRE", litres: "LITRE", liter: "LITRE", liters: "LITRE",
+  ml: "MILLILITRE", pcs: "PIECE", pc: "PIECE", piece: "PIECE", pieces: "PIECE", packet: "PACKET", packets: "PACKET",
+};
+
+type Mutating = Extract<OwnerCommand, { command: "O_AUTH" | "O_DISMISS" | "O_USED" }>;
+/** What a confirmed action does after the transaction that claimed it. */
+interface PendingExec { actionId: string; inboundId: string; linkId: string; userId: string; access: OwnerAccess; kind: OwnerActionKind; params: unknown }
 
 export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions & { deliveryEnabled?: boolean } = {}) {
   assertClockSeamAllowed(options);
   const deliveryEnabled = options.deliveryEnabled ?? false;
+  const shortages = createShortageService(prisma, options);
+  const inventory = createInventoryService(prisma, options);
   const BUSY = () => AppError.conflict("WHATSAPP_BUSY", "Another change is in progress. Try again");
 
   async function inTx<T>(work: (tx: Tx, now: Date) => Promise<T>): Promise<T> {
@@ -221,7 +247,9 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       const cmd = parseOwnerCommand(msg.text);
       const senderHash = hashSender(phone);
 
-      return inTx(async (tx, now) => {
+      let exec: PendingExec | null = null;
+      const handled = await inTx(async (tx, now) => {
+        exec = null;
         const live = await tx.whatsAppOwnerLink.findFirst({
           where: { phone, revokedAt: null },
           select: { id: true, userId: true, selectedMessId: true, selectedAt: true, user: { select: { status: true } } },
@@ -252,13 +280,158 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         } else if (msg.text.trim().length === 0) {
           outcome = "IGNORED";
         } else {
-          outcome = await answer(tx, now, inboundId, live, cmd);
+          const r = await answer(tx, now, inboundId, live, cmd);
+          outcome = r.outcome;
+          exec = r.exec;
         }
         await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome, ...(userId ? { userId } : {}) } });
         return { outcome, inboundId };
       });
+      // A confirmed change runs only AFTER the claim has committed, outside that transaction (the services take their own
+      // locks). It was claimed first, so a crash here loses the change rather than ever doing it twice.
+      if (exec) await execute(exec);
+      return handled;
     },
   };
+
+  /** Ends every live request of this link (at most one exists; the unique index guarantees it). */
+  async function endLive(tx: Tx, linkId: string, now: Date, result: string) {
+    await tx.whatsAppOwnerAction.updateMany({ where: { linkId, consumedAt: null, cancelledAt: null }, data: { cancelledAt: now, result, code: null } });
+  }
+
+  /** A change request: nothing is changed here. It is checked, stored, and the messwala is asked to confirm. */
+  async function request(
+    tx: Tx,
+    now: Date,
+    inboundId: string,
+    live: { id: string; userId: string },
+    cmd: Mutating,
+    target: OwnerAccess,
+  ): Promise<OwnerInboundOutcome> {
+    const kind: OwnerActionKind = cmd.command === "O_AUTH" ? "SHORTAGE_AUTHORIZE" : cmd.command === "O_DISMISS" ? "SHORTAGE_DISMISS" : "STOCK_USAGE";
+    if (!ROLE_PERMISSIONS[target.tenant.role].includes(OWNER_ACTION_PERMISSION[kind])) {
+      await queueReply(tx, now, inboundId, live.id, "NO_ACCESS");
+      return "NO_ACCESS";
+    }
+    await endLive(tx, live.id, now, "SUPERSEDED");
+    let params: Record<string, string> = {};
+    let refusal: string | null = null;
+    if (cmd.command === "O_USED") {
+      const milli = parseQuantity(cmd.quantity);
+      if (milli === null || milli <= 0 || milli > INVENTORY_LIMITS.maxQuantity * 1000) refusal = "BAD_QUANTITY";
+      else {
+        const items = (await inventory.list(target.tenant, "exclude")).items;
+        const q = cmd.item.toLowerCase();
+        let hits = items.filter((i) => i.name.toLowerCase() === q);
+        if (hits.length === 0) hits = items.filter((i) => i.name.toLowerCase().includes(q));
+        if (hits.length === 0) refusal = "ITEM_NOT_FOUND";
+        else if (hits.length > 1) refusal = "ITEM_AMBIGUOUS";
+        else {
+          const item = hits[0]!;
+          const unit = cmd.unit ? UNIT_WORDS[cmd.unit] : undefined;
+          const have = parseQuantity(item.balance.replace(/^-.*/, "0")) ?? 0;
+          if (cmd.unit && unit !== item.unit) refusal = "UNIT_MISMATCH";
+          else if (milli > have) refusal = "INSUFFICIENT_STOCK";
+          else params = { itemId: item.id, quantity: cmd.quantity.replace(/^0+(?=\d)/, "") };
+        }
+      }
+    } else {
+      const list = await reportedShortages(prisma, target.messId, options);
+      const picked = cmd.n === null ? (list.length === 1 ? list[0] : undefined) : list[cmd.n - 1];
+      if (!picked) refusal = list.length === 0 ? "NO_SHORTAGE" : "SHORTAGE_NOT_FOUND";
+      else params = { shortageId: picked.id };
+    }
+    const expiresAt = new Date(now.getTime() + WHATSAPP_OWNER_ACTION_TTL_MINUTES * 60_000);
+    const code = refusal ? null : newInviteCode().slice(0, 4);
+    const action = await tx.whatsAppOwnerAction.create({
+      data: {
+        linkId: live.id, userId: live.userId, messId: target.messId, kind, params, code, createdAt: now, expiresAt, inboundId,
+        ...(refusal ? { cancelledAt: now, result: refusal } : {}),
+      },
+      select: { id: true },
+    });
+    await recordAudit(tx, { action: "whatsapp.owner_action_requested", actorUserId: live.userId, messId: target.messId, targetType: "mess", targetId: target.messId, metadata: { actionId: action.id, kind, refused: refusal } });
+    await tx.whatsAppOwnerMessage.create({
+      data: { linkId: live.id, topic: refusal ? "ACTION_RESULT" : "ASK_CONFIRM", messId: target.messId, actionId: action.id, dedupeKey: `owner:${inboundId}`, inboundId, nextAttemptAt: now, createdAt: now },
+    });
+    return refusal ? "ACTION_REFUSED" : "ACTION_ASKED";
+  }
+
+  /** YES <code> / NO. A wrong, missing or stale code reveals nothing: the reply is the same "nothing waiting". */
+  async function decide(
+    tx: Tx,
+    now: Date,
+    inboundId: string,
+    live: { id: string; userId: string },
+    cmd: { command: "O_YES"; code: string | null } | { command: "O_NO" },
+    accesses: readonly OwnerAccess[],
+  ): Promise<{ outcome: OwnerInboundOutcome; exec: PendingExec | null }> {
+    const none = async () => {
+      await queueReply(tx, now, inboundId, live.id, "NO_PENDING");
+      return { outcome: "NO_PENDING" as const, exec: null };
+    };
+    // Lock the live request: two YES messages cannot both claim it.
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id::text FROM whatsapp_owner_actions WHERE link_id = ${live.id}::uuid AND consumed_at IS NULL AND cancelled_at IS NULL FOR UPDATE`;
+    const found = rows[0];
+    const action = found ? await tx.whatsAppOwnerAction.findUnique({ where: { id: found.id } }) : null;
+    if (!action) return none();
+    const reply = (topic: string) =>
+      tx.whatsAppOwnerMessage.create({ data: { linkId: live.id, topic, messId: action.messId, actionId: action.id, dedupeKey: `owner:${inboundId}`, inboundId, nextAttemptAt: now, createdAt: now } });
+
+    if (cmd.command === "O_NO") {
+      await tx.whatsAppOwnerAction.update({ where: { id: action.id }, data: { cancelledAt: now, result: "CANCELLED", code: null } });
+      await reply("ACTION_RESULT");
+      return { outcome: "ACTION_CANCELLED", exec: null };
+    }
+    if (cmd.code === null || cmd.code !== action.code) return none();
+    const stop = async (result: string) => {
+      await tx.whatsAppOwnerAction.update({ where: { id: action.id }, data: { cancelledAt: now, result, code: null } });
+      await reply("ACTION_RESULT");
+      return { outcome: "ACTION_REFUSED" as const, exec: null };
+    };
+    if (action.expiresAt.getTime() <= now.getTime()) return stop("EXPIRED");
+    const kind = action.kind as OwnerActionKind;
+    // The live role decides again, now: removal or a change of role since the request ends it.
+    const access = accesses.find((a) => a.messId === action.messId);
+    if (!access || !(kind in OWNER_ACTION_PERMISSION) || !ROLE_PERMISSIONS[access.tenant.role].includes(OWNER_ACTION_PERMISSION[kind])) return stop("NOT_ALLOWED");
+
+    await tx.whatsAppOwnerAction.update({ where: { id: action.id }, data: { consumedAt: now, code: null, inboundId } });
+    await recordAudit(tx, { action: "whatsapp.owner_action_confirmed", actorUserId: action.userId, messId: action.messId, targetType: "mess", targetId: action.messId, metadata: { actionId: action.id, kind } });
+    return { outcome: "ACTION_CONFIRMED", exec: { actionId: action.id, inboundId, linkId: live.id, userId: action.userId, access, kind, params: action.params } };
+  }
+
+  /** Runs one claimed change through the same service the dashboard uses, then records and queues what happened. */
+  async function execute(e: PendingExec): Promise<void> {
+    const actor = { userId: e.userId, ipAddress: undefined };
+    let result = "DONE";
+    try {
+      if (e.kind === "STOCK_USAGE") {
+        const itemId = actionParam(e.params, "itemId");
+        const quantity = actionParam(e.params, "quantity");
+        if (!itemId || !quantity) throw new Error("BAD_PARAMS");
+        const tz = (await prisma.mess.findUniqueOrThrow({ where: { id: e.access.messId }, select: { timeZone: true } })).timeZone;
+        const { businessDate } = await readClock(prisma, tz, options);
+        await inventory.record(e.access.tenant, itemId, { kind: "USAGE", quantity, occurredOn: businessDate, reason: "Recorded over WhatsApp" }, actor);
+      } else {
+        const id = actionParam(e.params, "shortageId");
+        if (!id) throw new Error("BAD_PARAMS");
+        const view = e.kind === "SHORTAGE_AUTHORIZE" ? await shortages.authorize(e.access.tenant, id, actor) : await shortages.dismiss(e.access.tenant, id, actor);
+        if (e.kind === "SHORTAGE_AUTHORIZE" && view.targetCount !== null) result = `DONE:${view.targetCount}`;
+      }
+    } catch (err) {
+      const code = err instanceof AppError ? err.code : "FAILED";
+      result = /^[A-Z_]{3,40}$/.test(code) ? code : "FAILED";
+      if (result === "NOT_FOUND") result = e.kind === "STOCK_USAGE" ? "ITEM_NOT_FOUND" : "SHORTAGE_NOT_FOUND";
+      if (result === "INSUFFICIENT_STOCK" || result === "STOCK_INSUFFICIENT") result = "INSUFFICIENT_STOCK";
+    }
+    await inTx(async (tx, now) => {
+      await tx.whatsAppOwnerAction.update({ where: { id: e.actionId }, data: { result } });
+      await tx.whatsAppOwnerMessage.create({
+        data: { linkId: e.linkId, topic: "ACTION_RESULT", messId: e.access.messId, actionId: e.actionId, dedupeKey: `owner:${e.inboundId}`, inboundId: e.inboundId, nextAttemptAt: now, createdAt: now },
+      });
+    });
+  }
 
   async function answer(
     tx: Tx,
@@ -266,7 +439,18 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     inboundId: string,
     live: { id: string; userId: string; selectedMessId: string | null; selectedAt: Date | null },
     cmd: Exclude<OwnerCommand, { command: "LINK" } | { command: "UNLINK" }>,
-  ): Promise<OwnerInboundOutcome> {
+  ): Promise<{ outcome: OwnerInboundOutcome; exec: PendingExec | null }> {
+    const r = await answerInner(tx, now, inboundId, live, cmd);
+    return typeof r === "string" ? { outcome: r, exec: null } : r;
+  }
+
+  async function answerInner(
+    tx: Tx,
+    now: Date,
+    inboundId: string,
+    live: { id: string; userId: string; selectedMessId: string | null; selectedAt: Date | null },
+    cmd: Exclude<OwnerCommand, { command: "LINK" } | { command: "UNLINK" }>,
+  ): Promise<OwnerInboundOutcome | { outcome: OwnerInboundOutcome; exec: PendingExec | null }> {
     const since = new Date(now.getTime() - 3_600_000);
     if ((await tx.whatsAppOwnerMessage.count({ where: { linkId: live.id, createdAt: { gt: since } } })) >= WHATSAPP_OWNER_REPLIES_PER_HOUR) return "RATE_LIMITED";
     await tx.whatsAppOwnerLink.update({ where: { id: live.id }, data: { lastUsedAt: now } });
@@ -296,7 +480,9 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       return "MESS_SET";
     }
 
-    // A data question: one mess, from the sender's own list. One mess: that one. Several: the remembered choice, if it
+    if (cmd.command === "O_YES" || cmd.command === "O_NO") return decide(tx, now, inboundId, live, cmd, accesses);
+
+    // A data question or a request: one mess, from the sender's own list. One mess: that one. Several: the remembered choice, if it
     // is still theirs and recent; otherwise they are asked to choose.
     const fresh = live.selectedAt && live.selectedAt.getTime() + WHATSAPP_OWNER_SELECTION_TTL_HOURS * 3_600_000 > now.getTime();
     const target = accesses.length === 1 ? accesses[0] : fresh ? accesses.find((a) => a.messId === live.selectedMessId) : undefined;
@@ -304,6 +490,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       await queueReply(tx, now, inboundId, live.id, "MESS_LIST");
       return "MESS_REQUIRED";
     }
+    if (cmd.command === "O_AUTH" || cmd.command === "O_DISMISS" || cmd.command === "O_USED") return request(tx, now, inboundId, live, cmd, target);
     const topic = TOPIC_OF[cmd.command];
     if (!ROLE_PERMISSIONS[target.tenant.role].includes(OWNER_TOPIC_PERMISSION[topic])) {
       await queueReply(tx, now, inboundId, live.id, "NO_ACCESS");

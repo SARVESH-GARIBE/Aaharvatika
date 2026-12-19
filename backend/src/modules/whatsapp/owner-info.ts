@@ -1,4 +1,4 @@
-import { listStudentsQuerySchema, PERMISSIONS, ROLE_PERMISSIONS, type Permission } from "@aaharvatika/shared";
+import { listStudentsQuerySchema, PERMISSIONS, ROLE_PERMISSIONS, STOCK_UNIT_LABELS, type Permission, type StockUnit } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { createAnalyticsService } from "../analytics/analytics.service.js";
@@ -7,13 +7,26 @@ import { readMessToday, type BillingOptions } from "../billing/billing-tx.js";
 import { createLedgerService } from "../billing/ledger.service.js";
 import { createClosureLookup } from "../closures/closure-lookup.js";
 import { createInventoryService } from "../inventory/inventory.service.js";
-import { toDbDate } from "../menus/menu-read.js";
+import { fromDbDate, toDbDate } from "../menus/menu-read.js";
 import { getPublishedMenus, singleDay } from "../menus/published-menu.service.js";
 import { createMessService } from "../mess/mess.service.js";
 import { createTodayService } from "../operations/today.service.js";
+import { createShortageService } from "../shortages/shortage.service.js";
 import { createStudentService } from "../students/student.service.js";
 import { menuText } from "./info-text.js";
-import { attendanceText, ownerDuesText, revenueText, stockText, studentText, todayText } from "./owner-text.js";
+import {
+  actionResultText,
+  askShortageText,
+  askUsageText,
+  attendanceText,
+  ownerDuesText,
+  revenueText,
+  shortagesText,
+  stockText,
+  studentText,
+  todayText,
+  type ActionFacts,
+} from "./owner-text.js";
 
 /**
  * The read side of the messwala's WhatsApp questions (Phase 2A). It answers from the SAME services the dashboard uses,
@@ -33,6 +46,7 @@ export const OWNER_TOPIC_PERMISSION = {
   STUDENT: PERMISSIONS.STUDENTS_VIEW,
   MENU: PERMISSIONS.MENUS_MANAGE,
   STOCK: PERMISSIONS.INVENTORY_MANAGE,
+  SHORTAGES: PERMISSIONS.SHORTAGES_AUTHORIZE,
 } as const satisfies Record<string, Permission>;
 
 export type OwnerDataTopic = keyof typeof OWNER_TOPIC_PERMISSION;
@@ -65,6 +79,38 @@ export async function loadOwnerAccesses(prisma: Pick<PrismaClient, "messMember">
   }));
 }
 
+/** What each confirmed action needs, checked against the live role both when it is asked for and when it is confirmed. */
+export const OWNER_ACTION_PERMISSION = {
+  SHORTAGE_AUTHORIZE: PERMISSIONS.SHORTAGES_AUTHORIZE,
+  SHORTAGE_DISMISS: PERMISSIONS.SHORTAGES_AUTHORIZE,
+  STOCK_USAGE: PERMISSIONS.INVENTORY_MANAGE,
+} as const satisfies Record<string, Permission>;
+export type OwnerActionKind = keyof typeof OWNER_ACTION_PERMISSION;
+
+/** The shortages waiting for a decision today, in the order the SHORTAGES list numbers them (oldest first). */
+export async function reportedShortages(prisma: PrismaClient, messId: string, options: BillingOptions = {}) {
+  const { businessDate } = await readMessToday(prisma, messId, options);
+  return prisma.mealShortage.findMany({
+    where: { messId, date: toDbDate(businessDate), status: "REPORTED" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, itemNames: true, mealType: { select: { name: true } } },
+  });
+}
+
+export interface OwnerActionRow {
+  id: string;
+  kind: string;
+  params: unknown;
+  code: string | null;
+  result: string | null;
+}
+
+const param = (params: unknown, key: string): string | null => {
+  const v = typeof params === "object" && params !== null ? (params as Record<string, unknown>)[key] : undefined;
+  return typeof v === "string" ? v : null;
+};
+export const actionParam = param;
+
 export interface OwnerRequest {
   topic: OwnerDataTopic;
   access: OwnerAccess;
@@ -82,12 +128,46 @@ export function createOwnerInfoReader(prisma: PrismaClient, options: BillingOpti
   const analytics = createAnalyticsService(prisma, ledger, options);
   const inventory = createInventoryService(prisma, options);
   const students = createStudentService(prisma, createMessService(prisma), options);
+  const shortages = createShortageService(prisma, options);
 
   async function billingOn(messId: string, businessDate: string): Promise<boolean> {
     return (await prisma.billingPolicy.findFirst({ where: { messId, effectiveFrom: { lte: toDbDate(businessDate) } }, select: { id: true } })) !== null;
   }
 
+  async function usageFacts(access: OwnerAccess, action: OwnerActionRow) {
+    const itemId = param(action.params, "itemId");
+    const quantity = param(action.params, "quantity");
+    if (!itemId || !quantity) return null;
+    const item = await inventory.get(access.tenant, itemId).catch(() => null);
+    return item ? { name: item.name, quantity, unitLabel: STOCK_UNIT_LABELS[item.unit as StockUnit], balance: item.balance } : null;
+  }
+
   return {
+    /**
+     * The text of a confirmation request (ASK_CONFIRM) or of what happened (ACTION_RESULT), from the stored action and
+     * live data of THIS mess. Returns null when it should not be sent any more (the request is no longer waiting).
+     */
+    async renderAction(topic: "ASK_CONFIRM" | "ACTION_RESULT", action: OwnerActionRow, access: OwnerAccess): Promise<string | null> {
+      const kind = action.kind as OwnerActionKind;
+      if (!(kind in OWNER_ACTION_PERMISSION) || !access.tenant.permissions.includes(OWNER_ACTION_PERMISSION[kind])) return null;
+      if (topic === "ASK_CONFIRM") {
+        if (action.result !== null || !action.code) return null; // already decided, expired or replaced
+        if (kind === "STOCK_USAGE") {
+          const f = await usageFacts(access, action);
+          return f ? askUsageText(access.messName, f.name, f.quantity, f.unitLabel, f.balance, action.code) : null;
+        }
+        const shortage = await prisma.mealShortage.findFirst({ where: { messId: access.messId, id: param(action.params, "shortageId") ?? "" }, select: { status: true, itemNames: true, mealType: { select: { name: true } } } });
+        if (!shortage || shortage.status !== "REPORTED") return null;
+        return askShortageText(access.messName, kind === "SHORTAGE_AUTHORIZE", shortage.mealType.name, shortage.itemNames, action.code);
+      }
+      const facts: ActionFacts = { kind, result: action.result ?? "FAILED", messName: access.messName };
+      if (kind === "STOCK_USAGE") {
+        const f = await usageFacts(access, action);
+        if (f) facts.item = f;
+      }
+      return actionResultText(facts);
+    },
+
     /** The text to send. The caller has already checked access; the permission is checked again here. */
     async render(r: OwnerRequest): Promise<string> {
       const { tenant, messName, messId } = r.access;
@@ -169,6 +249,15 @@ export function createOwnerInfoReader(prisma: PrismaClient, options: BillingOpti
           if (!r.date) throw new Error("A MENU message needs its date");
           const view = singleDay(await getPublishedMenus(prisma, messId, { from: r.date, to: r.date }, { closures, clock: options }));
           return menuText(messName, view, view.date === view.businessDate ? "today" : "tomorrow");
+        }
+        case "SHORTAGES": {
+          const waiting = await reportedShortages(prisma, messId, options);
+          const all = await shortages.list(tenant);
+          return shortagesText(
+            messName,
+            waiting.map((w, i) => ({ n: i + 1, mealName: w.mealType.name, itemNames: w.itemNames })),
+            all.items.filter((s) => s.status !== "REPORTED").length,
+          );
         }
         case "STOCK": {
           const list = await inventory.list(tenant, "exclude");

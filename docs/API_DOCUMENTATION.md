@@ -846,3 +846,18 @@ low ingredients from the same items read.
 
 The messwala screens are `/m/:messId/inventory` and `/m/:messId/inventory/:itemId`. The read-only published-menu view
 is `/m/:messId/menu` (the existing `GET /messes/:messId/published-menus` read, one week at a time).
+
+
+### WhatsApp — messwala assistant, Phase 2B (confirmed changes)
+
+No new HTTP endpoints. Over WhatsApp, a linked messwala (live MESSWALA role of the selected mess) can send:
+
+| Message | Effect |
+|---|---|
+| `SHORTAGES` | Numbered list of today's reported shortages (read-only). |
+| `AUTHORIZE [n]` / `DISMISS [n]` | Asks to authorize (notify students who have not collected) or dismiss shortage `n`. `n` may be left out when exactly one is waiting. |
+| `USED <qty> [unit] <ingredient>` | Asks to record stock use. The unit must match the ingredient's unit; the quantity must not exceed the balance. |
+| `YES <code>` | Confirms the one pending request (code from the confirmation message, valid 10 minutes). |
+| `NO` | Cancels it. |
+
+Nothing changes before `YES <code>`. A wrong, expired, superseded or someone else's code gets the same reply ("Nothing is waiting for your confirmation"). On `YES` the live role is checked again, the request is claimed exactly once, and the change runs through the same service as the dashboard (same locks, audit and rules); the outcome is sent back. Audit: `whatsapp.owner_action_requested`, `whatsapp.owner_action_confirmed`, plus the service's own entry (`shortage.authorized`, ...). Table: `whatsapp_owner_actions`.

@@ -85,7 +85,7 @@ describe("owner commands: topics", () => {
   });
 
   it("has no command that changes anything: no verb for a write is understood", () => {
-    for (const t of ["delete student ravi", "close lunch", "send message to all", "pay 500", "refund ravi", "publish menu", "add stock rice", "void collection", "yes", "confirm"]) {
+    for (const t of ["delete student ravi", "close lunch", "send message to all", "pay 500", "refund ravi", "publish menu", "add stock rice", "void collection"]) {
       expect(cmd(t), t).toBe("O_OTHER");
     }
   });
@@ -97,5 +97,29 @@ describe("the student commands stay the students'", () => {
   });
   it.each(["LINK ABCD-EFGH", "today", "dues", "student pass", "stopwatch", "passing"])("%s is not student-only", (t) => {
     expect(isStudentOnlyCommand(t)).toBe(false);
+  });
+});
+
+describe("owner commands: confirmed actions (Phase 2B)", () => {
+  it("parses the shortage list and decisions", () => {
+    expect(cmd("shortages")).toBe("O_SHORTAGES");
+    expect(parseOwnerCommand("authorize 2")).toEqual({ command: "O_AUTH", n: 2 });
+    expect(parseOwnerCommand("Approve")).toEqual({ command: "O_AUTH", n: null });
+    expect(parseOwnerCommand("dismiss 1")).toEqual({ command: "O_DISMISS", n: 1 });
+    expect(parseOwnerCommand("reject")).toEqual({ command: "O_DISMISS", n: null });
+  });
+  it("parses stock usage with and without a unit", () => {
+    expect(parseOwnerCommand("used 5 kg rice")).toEqual({ command: "O_USED", quantity: "5", unit: "kg", item: "rice" });
+    expect(parseOwnerCommand("USED 2.5 basmati rice")).toEqual({ command: "O_USED", quantity: "2.5", unit: null, item: "basmati rice" });
+  });
+  it("parses YES with a normalised code, a bare YES and NO", () => {
+    expect(parseOwnerCommand("yes ab-cd")).toEqual({ command: "O_YES", code: "ABCD" });
+    expect(parseOwnerCommand("YES")).toEqual({ command: "O_YES", code: null });
+    expect(cmd("no")).toBe("O_NO");
+    expect(cmd("cancel")).toBe("O_NO");
+  });
+  it("does not treat longer sentences as confirmations", () => {
+    expect(cmd("yes please do it now")).toBe("O_OTHER");
+    expect(cmd("no thanks")).toBe("O_OTHER");
   });
 });

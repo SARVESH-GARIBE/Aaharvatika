@@ -154,3 +154,77 @@ export function stockText(messName: string, low: readonly StockFact[], lowCount:
   const more = lowCount > low.length ? `\nand ${lowCount - low.length} more. Open Inventory on the dashboard.` : "";
   return cap(`${head}\n${lowCount} of ${itemCount} item${itemCount === 1 ? "" : "s"} low:\n${lines.join("\n")}${more}`);
 }
+
+// ───────────── Phase 2B: changes that wait for a YES ─────────────
+
+export interface ShortageFact {
+  /** The number to use in AUTHORIZE <n> / DISMISS <n>. */
+  n: number;
+  mealName: string;
+  itemNames: readonly string[];
+}
+
+export function shortagesText(messName: string, reported: readonly ShortageFact[], decided: number): string {
+  const head = `${clean(messName)}: shortages reported today`;
+  if (reported.length === 0) return `${head}\nNothing is waiting for your decision${decided > 0 ? ` (${decided} already decided)` : ""}.`;
+  const lines = reported.map((s) => `${s.n}. ${clean(s.mealName)}: ${s.itemNames.map(clean).join(", ")}`);
+  return cap(`${head}\n${lines.join("\n")}\nSend AUTHORIZE <number> to tell students who have not collected yet, or DISMISS <number> to send nothing. You will be asked to confirm.`);
+}
+
+export function askShortageText(messName: string, authorize: boolean, mealName: string, itemNames: readonly string[], code: string): string {
+  const what = `${clean(mealName)} (${itemNames.map(clean).join(", ")})`;
+  const act = authorize
+    ? `send a WhatsApp notice that ${what} has run short to every opted-in student expected for this meal who has not collected yet`
+    : `dismiss the shortage report for ${what}. Nothing will be sent to students`;
+  return `${clean(messName)}: please confirm. This will ${act}.\nReply YES ${code} to confirm, or NO to cancel. This request expires in 10 minutes.`;
+}
+
+export function askUsageText(messName: string, itemName: string, quantity: string, unitLabel: string, balance: string, code: string): string {
+  return `${clean(messName)}: please confirm. Record ${quantity} ${unitLabel} of ${clean(itemName)} as used (stock now ${balance} ${unitLabel}).\nReply YES ${code} to confirm, or NO to cancel. This request expires in 10 minutes.`;
+}
+
+export const noPendingText = (): string => "Nothing is waiting for your confirmation.";
+
+export interface ActionFacts {
+  kind: "SHORTAGE_AUTHORIZE" | "SHORTAGE_DISMISS" | "STOCK_USAGE";
+  /** The action's result: DONE, DONE:<n>, or a reason code. */
+  result: string;
+  messName: string;
+  /** STOCK_USAGE: the ingredient, what was recorded and the balance now (when known). */
+  item?: { name: string; quantity: string; unitLabel: string; balance: string | null };
+}
+
+const REFUSALS: Record<string, string> = {
+  CANCELLED: "Cancelled. Nothing was changed.",
+  EXPIRED: "That request expired. Nothing was changed. Ask again if you still want it.",
+  NOT_ALLOWED: "You can no longer do this for that mess. Nothing was changed.",
+  SUPERSEDED: "Replaced by a newer request. Nothing was changed.",
+  SHORTAGE_NOT_FOUND: "That shortage is not waiting any more. Nothing was changed.",
+  SHORTAGE_ALREADY_DECIDED: "That shortage was already decided. Nothing was changed.",
+  MEAL_NOT_PUBLISHED: "That meal has no published menu any more. Nothing was changed.",
+  MEAL_CLOSED: "That meal is closed. Nothing was changed.",
+  MEAL_OVER: "Collection for that meal is over. Nothing was sent.",
+  MESS_NOT_ACTIVE: "This mess is not active. Nothing was changed.",
+  ITEM_NOT_FOUND: "No ingredient with that name. Send STOCK to see your ingredients. Nothing was changed.",
+  ITEM_AMBIGUOUS: "More than one ingredient has that name. Please use more of the name. Nothing was changed.",
+  UNIT_MISMATCH: "That ingredient is counted in a different unit. Use its own unit, or leave the unit out. Nothing was changed.",
+  BAD_QUANTITY: "That quantity is not valid for this ingredient. Nothing was changed.",
+  INSUFFICIENT_STOCK: "There is less than that in stock. Nothing was changed.",
+  INGREDIENT_ARCHIVED: "That ingredient is archived. Nothing was changed.",
+  NO_SHORTAGE: "No shortage is waiting for your decision. Send SHORTAGES to see the list. Nothing was changed.",
+  FAILED: "That could not be done. Nothing was changed. Please try again from the dashboard.",
+};
+
+export function actionResultText(f: ActionFacts): string {
+  const mess = clean(f.messName);
+  if (f.result === "DONE" || f.result.startsWith("DONE:")) {
+    if (f.kind === "SHORTAGE_DISMISS") return `${mess}: dismissed. Nothing was sent to students.`;
+    if (f.kind === "SHORTAGE_AUTHORIZE") {
+      const n = /^DONE:(\d+)$/.exec(f.result)?.[1];
+      return n === undefined ? `${mess}: done. The notice is queued.` : `${mess}: done. The notice is queued for ${n} student${n === "1" ? "" : "s"} who have not collected yet.`;
+    }
+    const i = f.item;
+    return i ? `${mess}: recorded ${i.quantity} ${i.unitLabel} of ${clean(i.name)} used${i.balance ? `. Stock now ${i.balance} ${i.unitLabel}` : ""}.` : `${mess}: recorded.`;
+  }
+  return `${mess}: ${REFUSALS[f.result] ?? REFUSALS["FAILED"]}`;
+}

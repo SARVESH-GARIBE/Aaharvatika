@@ -111,3 +111,28 @@ describe("owner reply texts", () => {
     expect(todayText("A", "2026-12-08", meals, 0).length).toBeLessThan(4096);
   });
 });
+
+import { actionResultText, askShortageText, askUsageText, noPendingText, shortagesText } from "../../src/modules/whatsapp/owner-text.js";
+
+describe("owner texts: confirmed actions (Phase 2B)", () => {
+  it("lists numbered shortages, or says none are waiting", () => {
+    const t = shortagesText("Annapurna", [{ n: 1, mealName: "Lunch", itemNames: ["Dal", "Rice"] }], 0);
+    expect(t).toContain("1. Lunch: Dal, Rice");
+    expect(t).toContain("AUTHORIZE <number>");
+    expect(shortagesText("Annapurna", [], 2)).toContain("Nothing is waiting");
+  });
+  it("asks to confirm with the code and expiry", () => {
+    expect(askShortageText("A", true, "Lunch", ["Dal"], "K7QM")).toMatch(/YES K7QM.*NO.*10 minutes/s);
+    expect(askShortageText("A", false, "Lunch", ["Dal"], "K7QM")).toContain("Nothing will be sent");
+    expect(askUsageText("A", "Rice", "5", "kg", "20", "K7QM")).toContain("Record 5 kg of Rice");
+  });
+  it("reports results and refusals", () => {
+    expect(actionResultText({ kind: "SHORTAGE_AUTHORIZE", result: "DONE:3", messName: "A" })).toContain("3 students");
+    expect(actionResultText({ kind: "SHORTAGE_AUTHORIZE", result: "DONE:1", messName: "A" })).toContain("1 student ");
+    expect(actionResultText({ kind: "SHORTAGE_DISMISS", result: "DONE", messName: "A" })).toContain("dismissed");
+    expect(actionResultText({ kind: "STOCK_USAGE", result: "DONE", messName: "A", item: { name: "Rice", quantity: "5", unitLabel: "kg", balance: "15" } })).toContain("Stock now 15 kg");
+    expect(actionResultText({ kind: "STOCK_USAGE", result: "EXPIRED", messName: "A" })).toContain("expired");
+    expect(actionResultText({ kind: "STOCK_USAGE", result: "SOMETHING_NEW", messName: "A" })).toContain("could not be done");
+    expect(noPendingText()).toContain("Nothing is waiting");
+  });
+});

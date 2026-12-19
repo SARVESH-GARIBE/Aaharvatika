@@ -81,6 +81,7 @@ model User {
   whatsappInbound          WhatsAppInbound[]
   whatsappOwnerLinks       WhatsAppOwnerLink[]
   whatsappOwnerLinkCodes   WhatsAppOwnerLinkCode[]
+  whatsappOwnerActions     WhatsAppOwnerAction[]
   shortagesReported        MealShortage[]                 @relation("ShortageReporter")
   shortagesDecided         MealShortage[]                 @relation("ShortageDecider")
   cookingStatusesUpdated   MealCookingStatus[]            @relation("CookingStatusUpdater")
@@ -188,6 +189,7 @@ model Mess {
   whatsappConsents            WhatsAppConsent[]
   whatsappMessages            WhatsAppMessage[]
   whatsappOwnerMessages       WhatsAppOwnerMessage[]
+  whatsappOwnerActions        WhatsAppOwnerAction[]
   mealShortages               MealShortage[]
   mealCookingStatuses         MealCookingStatus[]
   notifications               Notification[]
@@ -1470,6 +1472,7 @@ model WhatsAppInbound {
   consents      WhatsAppConsent[]
   messages      WhatsAppMessage[]
   ownerMessages WhatsAppOwnerMessage[]
+  ownerActions  WhatsAppOwnerAction[]
 
   @@index([senderHash, receivedAt])
   @@map("whatsapp_inbound")
@@ -1566,6 +1569,7 @@ model WhatsAppOwnerLink {
 
   user     User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   messages WhatsAppOwnerMessage[]
+  actions  WhatsAppOwnerAction[]
 
   @@index([userId])
   @@map("whatsapp_owner_links")
@@ -1577,8 +1581,10 @@ model WhatsAppOwnerMessage {
   linkId            String                @map("link_id") @db.Uuid
   /// The mess the answer is about; null for answers about the link itself (help, the list of messes).
   messId            String?               @map("mess_id") @db.Uuid
-  /// HELP | LINKED | UNLINKED | NO_ACCESS | MESS_LIST | MESS_SET | TODAY | ATTENDANCE | REVENUE | DUES | STUDENT | MENU | STOCK
+  /// HELP | LINKED | UNLINKED | NO_ACCESS | NO_PENDING | MESS_LIST | MESS_SET | TODAY | ATTENDANCE | REVENUE | DUES | STUDENT | MENU | STOCK | SHORTAGES | ASK_CONFIRM | ACTION_RESULT
   topic             String                @db.VarChar(16)
+  /// ASK_CONFIRM and ACTION_RESULT only: the confirmed-action request this reply is about.
+  actionId          String?               @map("action_id") @db.Uuid
   /// MENU: the date asked for.
   date              DateTime?             @db.Date
   /// STUDENT: what the messwala typed to find the student (a name part). Cleared once the reply is finished.
@@ -1600,13 +1606,46 @@ model WhatsAppOwnerMessage {
   createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  link    WhatsAppOwnerLink @relation(fields: [linkId], references: [id], onDelete: Restrict)
-  mess    Mess?             @relation(fields: [messId], references: [id], onDelete: Restrict)
-  inbound WhatsAppInbound?  @relation(fields: [inboundId], references: [id], onDelete: Restrict)
+  link    WhatsAppOwnerLink    @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  mess    Mess?                @relation(fields: [messId], references: [id], onDelete: Restrict)
+  inbound WhatsAppInbound?     @relation(fields: [inboundId], references: [id], onDelete: Restrict)
+  action  WhatsAppOwnerAction? @relation(fields: [actionId], references: [id], onDelete: Restrict)
 
   @@index([status, nextAttemptAt])
   @@index([linkId, createdAt])
   @@map("whatsapp_owner_messages")
+}
+
+/// A change the messwala asked for over WhatsApp (Phase 2B), waiting for their confirmation. Nothing is changed until
+/// the messwala replies YES with `code` from the same linked number, within ten minutes; then the action is claimed
+/// (consumed_at) and run ONCE through the same service the dashboard uses, with the messwala as the actor. `params`
+/// holds ids and numbers only (a shortage id; an ingredient id and a quantity), never a name or a number.
+/// `code` is a short confirmation word, not a credential: it is cleared as soon as the action is finished.
+model WhatsAppOwnerAction {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  linkId      String    @map("link_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  messId      String    @map("mess_id") @db.Uuid
+  /// SHORTAGE_AUTHORIZE | SHORTAGE_DISMISS | STOCK_USAGE
+  kind        String    @db.VarChar(24)
+  params      Json      @db.JsonB
+  code        String?   @db.VarChar(8)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt  DateTime? @map("consumed_at") @db.Timestamptz(3)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  /// What happened: DONE, or a reason code (EXPIRED, CANCELLED, NOT_ALLOWED, ITEM_NOT_FOUND, SHORTAGE_ALREADY_DECIDED…).
+  result      String?   @db.VarChar(40)
+  inboundId   String?   @map("inbound_id") @db.Uuid
+
+  link     WhatsAppOwnerLink      @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  user     User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  mess     Mess                   @relation(fields: [messId], references: [id], onDelete: Restrict)
+  inbound  WhatsAppInbound?       @relation(fields: [inboundId], references: [id], onDelete: Restrict)
+  messages WhatsAppOwnerMessage[]
+
+  @@index([linkId, createdAt])
+  @@map("whatsapp_owner_actions")
 }
 
 // ───────────── Shortages (W4) ─────────────

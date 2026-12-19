@@ -22,10 +22,17 @@ export type OwnerCommand =
   | { command: "O_DUES" }
   | { command: "O_MENU"; day: OwnerDay }
   | { command: "O_STOCK" }
+  | { command: "O_SHORTAGES" }
+  /** Phase 2B: a change that still needs the messwala's YES. `n` is the number shown in the SHORTAGES list. */
+  | { command: "O_AUTH"; n: number | null }
+  | { command: "O_DISMISS"; n: number | null }
+  | { command: "O_USED"; quantity: string; unit: string | null; item: string }
+  | { command: "O_YES"; code: string | null }
+  | { command: "O_NO" }
   | { command: "O_HELP" }
   | { command: "O_OTHER" };
 
-type Topic = "O_TODAY" | "O_ATTEND" | "O_REVENUE" | "O_DUES" | "O_MENU" | "O_STOCK" | "O_HELP";
+type Topic = "O_TODAY" | "O_ATTEND" | "O_REVENUE" | "O_DUES" | "O_MENU" | "O_STOCK" | "O_SHORTAGES" | "O_HELP";
 
 const words = (s: string): ReadonlySet<string> => new Set(s.split(/\s+/).filter(Boolean));
 
@@ -48,6 +55,7 @@ const TOPIC_WORDS: Record<Topic, ReadonlySet<string>> = {
   O_DUES: words("dues due pending outstanding baki baaki bakaya unpaid बाकी बकाया थकबाकी"),
   O_MENU: words("menu menus khana khaana मेनू मेन्यू खाना"),
   O_STOCK: words("stock inventory low supplies godown samagri स्टॉक इन्व्हेंटरी"),
+  O_SHORTAGES: words("shortage shortages kami"),
   O_HELP: words("help hi hii hello hey namaste commands madad मदत मदद नमस्ते"),
 };
 
@@ -77,6 +85,21 @@ export function parseOwnerCommand(text: string): OwnerCommand {
   const link = /^LINK\s+(.+)$/i.exec(t);
   if (link?.[1]) return { command: "LINK", code: link[1] };
   if (/^(?:UNLINK|DISCONNECT)$/i.test(t)) return { command: "UNLINK" };
+
+  // Phase 2B. These only ASK: nothing changes until the messwala confirms (owner.service.ts).
+  const decide = /^(AUTHORI[SZ]E|APPROVE|DISMISS|REJECT)(?:\s+(\d{1,2}))?$/i.exec(t);
+  if (decide?.[1]) {
+    const n = decide[2] ? Number(decide[2]) : null;
+    return /^(?:AUTH|APPR)/i.test(decide[1]) ? { command: "O_AUTH", n } : { command: "O_DISMISS", n };
+  }
+  const used = /^(?:USED|USE|CONSUMED)\s+(\d{1,7}(?:\.\d{1,3})?)\s*(kg|g|gm|gram|grams|l|ltr|litre|litres|liter|liters|ml|pcs|pc|piece|pieces|packet|packets)?\s+(.{2,40})$/i.exec(t);
+  if (used?.[1] && used[3]) {
+    const item = used[3].replace(/[^\p{L}\p{M}\p{N}\s.'-]/gu, " ").replace(/\s+/g, " ").trim();
+    return item.length >= 2 ? { command: "O_USED", quantity: used[1], unit: used[2]?.toLowerCase() ?? null, item } : { command: "O_OTHER" };
+  }
+  const yes = /^(?:YES|CONFIRM|Y)(?:\s+([A-Za-z0-9-]{3,9}))?$/i.exec(t);
+  if (yes) return { command: "O_YES", code: yes[1] ? yes[1].toUpperCase().replace(/-/g, "") : null };
+  if (/^(?:NO|CANCEL|N)$/i.test(t)) return { command: "O_NO" };
 
   const mess = /^(?:MESS|MESSES|SWITCH|SELECT)(?:\s+(.{1,60}))?$/i.exec(t);
   if (mess) return { command: "O_MESS", choice: mess[1]?.trim() || null };
