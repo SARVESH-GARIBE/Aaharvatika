@@ -11,6 +11,11 @@ import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
+import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
+import { alertExpiringBatches } from "./modules/inventory/expiry.js";
+import { createRazorpayClient } from "./modules/razorpay/razorpay.client.js";
+import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
+import { createUpiCipher } from "./modules/upi/upi-cipher.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
 import { createMetaProvider } from "./modules/whatsapp/meta-provider.js";
@@ -47,6 +52,10 @@ const PRODUCTION_HEALTH_CHECK_TIMEOUT_MS = 10_000;
 const checkDatabase = createDatabaseHealthCheck(prisma, logger, { timeoutMs: PRODUCTION_HEALTH_CHECK_TIMEOUT_MS });
 // Live in-app notifications: one LISTEN connection (needs a session-mode / direct database URL to receive).
 const notificationHub = createPgNotificationHub(env.DATABASE_URL, logger);
+const upiCipher = env.UPI_ENCRYPTION_KEYS ? createUpiCipher(env.UPI_ENCRYPTION_KEYS) : null;
+if (!upiCipher) logger.warn("UPI_ENCRYPTION_KEYS is not set: messwalas cannot save a UPI ID");
+const razorpayConfig = razorpayConfigForServer(env);
+if (razorpayConfig.status === "invalid") logger.warn({ problems: razorpayConfig.problems }, "Razorpay payments are off: the configuration is incomplete");
 const app = createApp({
   logger,
   prisma,
@@ -58,14 +67,20 @@ const app = createApp({
       ? { emailSender: createConsoleSender(logger) }
       : {}),
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
+  ...(upiCipher ? { upiCipher } : {}),
+  ...(razorpayConfig.status === "on"
+    ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
+    : {}),
+  ...(env.EXPENSE_AI_STRUCTURING === "true" && env.GEMINI_API_KEY ? { receiptStructurer: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
   config: {
+    emailVerification: env.REQUIRE_EMAIL_VERIFICATION === "true",
     sessionTtlMs: env.SESSION_TTL_HOURS * 60 * 60 * 1000,
     cookieSecure: env.COOKIE_SECURE,
     trustProxyHops: env.TRUST_PROXY_HOPS,
     passwordHashing: DEFAULT_SCRYPT_PARAMS,
     authRateLimits: DEFAULT_AUTH_RATE_LIMITS,
-    whatsappNluEnabled: env.WHATSAPP_NLU_ENABLED === "true" && Boolean(env.GEMINI_API_KEY),
     whatsappDeliveryEnabled: env.WHATSAPP_PROVIDER !== "disabled",
+      ...(env.DEMO_ACCOUNT_PASSWORD ? { demoPassword: env.DEMO_ACCOUNT_PASSWORD } : {}),
     ...(env.WHATSAPP_PROVIDER === "meta"
       ? { whatsappWebhook: { appSecret: env.WHATSAPP_APP_SECRET ?? "", verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "", phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "" } }
       : {}),
@@ -114,6 +129,16 @@ const outboxSweep = setInterval(() => {
     });
 }, OUTBOX_SWEEP_MS);
 outboxSweep.unref();
+
+// Hourly housekeeping: expiry alerts for inventory batches, and unsaved receipt photos older than a day.
+const HOUSEKEEPING_MS = 60 * 60_000;
+function housekeeping(): void {
+  alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
+  purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
+}
+const housekeepingSweep = setInterval(housekeeping, HOUSEKEEPING_MS);
+housekeepingSweep.unref();
+setTimeout(housekeeping, 15_000).unref();
 
 // WhatsApp delivery (W2). With the provider disabled nothing is sent and the sweep does not run.
 function createWhatsAppProvider(): WhatsAppProvider {
@@ -164,6 +189,7 @@ const shutdown = createShutdown({
   server,
   disconnect: () => {
     clearInterval(outboxSweep);
+    clearInterval(housekeepingSweep);
     if (whatsappSweep) clearInterval(whatsappSweep);
     return notificationHub.close().then(() => prisma.$disconnect());
   },

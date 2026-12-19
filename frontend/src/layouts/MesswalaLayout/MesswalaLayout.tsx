@@ -1,52 +1,24 @@
-import { PERMISSIONS } from "@aaharvatika/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { Alert } from "../../components/ui/Alert";
-import {
-  ActivityIcon,
-  BookIcon,
-  BoxIcon,
-  CalendarIcon,
-  ChartIcon,
-  ChatIcon,
-  CheckCircleIcon,
-  CloseIcon,
-  HomeIcon,
-  LayersIcon,
-  LogoMark,
-  LogoutIcon,
-  MenuIcon,
-  ReceiptIcon,
-  RefreshIcon,
-  SettingsIcon,
-  ShieldIcon,
-  SlidersIcon,
-  TagIcon,
-  UsersIcon,
-  WalletIcon,
-  WarningIcon,
-} from "../../components/ui/icons";
+import { CloseIcon, LogoMark, LogoutIcon, MenuIcon } from "../../components/ui/icons";
 import { Link } from "react-router";
+import { PERMISSIONS } from "@aaharvatika/shared";
+import { Menu } from "../../components/ui/Menu";
+import { can } from "../../features/auth/permissions";
+import { HeaderSearch } from "./HeaderSearch";
 import { useToast } from "../../components/ui/Toast";
 import { useLogout, useMe } from "../../features/auth/auth.hooks";
 import { AssistantWidget } from "../../features/assistant/AssistantWidget";
 import { NotificationBell } from "../../features/notifications/NotificationBell";
-import { can } from "../../features/auth/permissions";
 import { useMess } from "../../routes/mess-context";
 import { RouteFallback } from "../../routes/lazy-page";
-import { GuardedNavLink, UnsavedChangesProvider } from "../../routes/unsaved-changes";
+import { UnsavedChangesProvider } from "../../routes/unsaved-changes";
 import { MessSwitcher } from "./MessSwitcher";
+import { SidebarNav } from "./SidebarNav";
 
 const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", STUDENT: "Student" } as const;
-
-/** The navigation item style: quiet text, a soft terracotta tint when active. */
-export const NAV_ACTIVE = "bg-brand-50 font-semibold text-brand-700 [&>svg]:text-brand-600";
-const ICON = "size-[1.15rem] shrink-0";
-const navItem = (active: boolean) =>
-  `flex min-h-9 items-center gap-3 rounded-xl px-3 text-sm transition-colors duration-150 ${
-    active ? NAV_ACTIVE : "font-medium text-slate-600 hover:bg-charcoal/[0.04] hover:text-charcoal [&>svg]:text-slate-400 hover:[&>svg]:text-slate-600"
-  }`;
 
 /** The Messwala Panel frame: which mess, where to go, who is signed in. */
 export function MesswalaLayout() {
@@ -100,9 +72,12 @@ export function MesswalaLayout() {
   }, [pathname]);
 
   const base = `/m/${encodeURIComponent(membership.messId)}`;
-  // "Menus" covers the calendar, day, publishing and history pages, but not the templates (they have their own link).
-  const inMenus = pathname.startsWith(`${base}/menus/`) && !pathname.startsWith(`${base}/menus/templates`);
   const name = me.data?.user.name ?? "";
+  const signOut = () =>
+    logout.mutate(undefined, {
+      onSettled: () => void navigate("/login", { replace: true }),
+      onError: () => toast.show("error", "Could not reach the server. You may still be signed in on the server."),
+    });
 
   // Kitchen staff never use the Messwala Panel: an /m/… address for a kitchen membership goes to the kitchen.
   if (membership.role === "KITCHEN_STAFF") return <Navigate to="/kitchen/menu" replace />;
@@ -113,7 +88,7 @@ export function MesswalaLayout() {
       <a href="#main-content" className="sr-only rounded-full bg-white text-sm font-medium text-charcoal shadow-raised focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[60] focus:px-5 focus:py-2.5">
         Skip to content
       </a>
-      <div className="min-h-screen lg:pl-64">
+      <div className="min-h-[calc(100vh-var(--demo-space,0px))] lg:pl-64">
         {navOpen ? <div aria-hidden="true" className="fixed inset-0 z-30 animate-fade-in bg-charcoal/40 lg:hidden" onClick={() => setNavOpen(false)} /> : null}
 
         <aside
@@ -130,167 +105,28 @@ export function MesswalaLayout() {
             </button>
           </div>
 
-          <nav aria-label="Main" className="flex-1 space-y-4 overflow-y-auto px-3 pb-4 pt-2">
-            {can(membership.role, PERMISSIONS.MEALS_VIEW) ? (
-              <NavGroup>
-                <GuardedNavLink to={`${base}/today`} className={({ isActive }) => navItem(isActive)}>
-                  <HomeIcon className={ICON} />
-                  Today
-                </GuardedNavLink>
-              </NavGroup>
-            ) : null}
-            {can(membership.role, PERMISSIONS.STUDENTS_VIEW) ? (
-              <NavGroup label="People">
-                <GuardedNavLink to={`${base}/students`} className={({ isActive }) => navItem(isActive)}>
-                  <UsersIcon className={ICON} />
-                  Students
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/whatsapp`} className={({ isActive }) => navItem(isActive)}>
-                  <ChatIcon className={ICON} />
-                  WhatsApp
-                </GuardedNavLink>
-              </NavGroup>
-            ) : null}
-            {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
-              <NavGroup label="Menus">
-                <GuardedNavLink to={`${base}/menus`} end className={({ isActive }) => navItem(isActive || inMenus)}>
-                  <CalendarIcon className={ICON} />
-                  Menus
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/menu`} className={({ isActive }) => navItem(isActive)}>
-                  <BookIcon className={ICON} />
-                  Published menu
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/menus/templates`} className={({ isActive }) => navItem(isActive)}>
-                  <LayersIcon className={ICON} />
-                  Menu templates
-                </GuardedNavLink>
-              </NavGroup>
-            ) : null}
-            {can(membership.role, PERMISSIONS.MEALS_VIEW) || can(membership.role, PERMISSIONS.INVENTORY_MANAGE) ? (
-              <NavGroup label="Meals">
-                {can(membership.role, PERMISSIONS.MEALS_VIEW) ? (
-                  <GuardedNavLink to={`${base}/collections`} className={({ isActive }) => navItem(isActive)}>
-                    <CheckCircleIcon className={ICON} />
-                    Meal collections
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.SHORTAGES_AUTHORIZE) ? (
-                  <GuardedNavLink to={`${base}/shortages`} className={({ isActive }) => navItem(isActive)}>
-                    <WarningIcon className={ICON} />
-                    Shortages
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.ATTENDANCE_MANAGE) ? (
-                  <GuardedNavLink to={`${base}/attendance`} className={({ isActive }) => navItem(isActive)}>
-                    <CheckCircleIcon className={ICON} />
-                    Attendance
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.INVENTORY_MANAGE) ? (
-                  <GuardedNavLink to={`${base}/inventory`} className={({ isActive }) => navItem(isActive)}>
-                    <BoxIcon className={ICON} />
-                    Inventory
-                  </GuardedNavLink>
-                ) : null}
-              </NavGroup>
-            ) : null}
-            {can(membership.role, PERMISSIONS.BILLING_VIEW) ? (
-              <NavGroup label="Billing">
-                <GuardedNavLink to={`${base}/billing`} end className={({ isActive }) => navItem(isActive)}>
-                  <WalletIcon className={ICON} />
-                  Billing overview
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/billing/accounts`} className={({ isActive }) => navItem(isActive)}>
-                  <UsersIcon className={ICON} />
-                  Student accounts
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/billing/subscriptions`} className={({ isActive }) => navItem(isActive)}>
-                  <CalendarIcon className={ICON} />
-                  Subscriptions
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/billing/adjustments`} className={({ isActive }) => navItem(isActive)}>
-                  <SlidersIcon className={ICON} />
-                  Meal adjustments
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/billing/cycles`} className={({ isActive }) => navItem(isActive || pathname.startsWith(`${base}/billing/statements`))}>
-                  <RefreshIcon className={ICON} />
-                  Billing cycles
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/billing/plans`} className={({ isActive }) => navItem(isActive || pathname.startsWith(`${base}/billing/items`))}>
-                  <TagIcon className={ICON} />
-                  Plans &amp; items
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/billing/policy`} className={({ isActive }) => navItem(isActive)}>
-                  <ShieldIcon className={ICON} />
-                  Billing policy
-                </GuardedNavLink>
-              </NavGroup>
-            ) : null}
-            {can(membership.role, PERMISSIONS.BILLING_VIEW) ? (
-              <NavGroup label="Insights">
-                <GuardedNavLink to={`${base}/analytics`} className={({ isActive }) => navItem(isActive)}>
-                  <ChartIcon className={ICON} />
-                  Analytics
-                </GuardedNavLink>
-                <GuardedNavLink to={`${base}/reports`} className={({ isActive }) => navItem(isActive)}>
-                  <ReceiptIcon className={ICON} />
-                  Monthly report
-                </GuardedNavLink>
-              </NavGroup>
-            ) : null}
-            {can(membership.role, PERMISSIONS.MENUS_MANAGE) || can(membership.role, PERMISSIONS.MEMBERS_MANAGE) ? (
-              <NavGroup label="Mess">
-                {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
-                  <GuardedNavLink to={`${base}/setup`} className={({ isActive }) => navItem(isActive)}>
-                    <SettingsIcon className={ICON} />
-                    Mess setup
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.MENUS_MANAGE) ? (
-                  <GuardedNavLink to={`${base}/closures`} className={({ isActive }) => navItem(isActive)}>
-                    <CalendarIcon className={ICON} />
-                    Closures and holidays
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.MEMBERS_MANAGE) ? (
-                  <GuardedNavLink to={`${base}/staff`} className={({ isActive }) => navItem(isActive)}>
-                    <UsersIcon className={ICON} />
-                    Staff
-                  </GuardedNavLink>
-                ) : null}
-                {can(membership.role, PERMISSIONS.AUDIT_VIEW) ? (
-                  <GuardedNavLink to={`${base}/activity`} className={({ isActive }) => navItem(isActive)}>
-                    <ActivityIcon className={ICON} />
-                    Activity
-                  </GuardedNavLink>
-                ) : null}
-              </NavGroup>
-            ) : null}
-          </nav>
+          {/* Keyed by mess, so the open sections are re-evaluated for the mess (and role) being looked at. */}
+          <SidebarNav key={membership.messId} role={membership.role} base={base} notifications={membership.messStatus !== "SUSPENDED"} />
 
           {/* The signed-in account: compact, with sign-out beside it. */}
           <div className="shrink-0 border-t border-line p-3">
             <div className="flex items-center gap-2.5 rounded-xl bg-canvas px-2.5 py-2">
-              <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white">
-                {initials(name)}
-              </span>
-              <span className="min-w-0 flex-1 leading-tight">
-                <span className="block truncate text-sm font-medium text-charcoal">{name}</span>
-                <span className="block truncate text-xs text-slate-500">{ROLE_LABEL[membership.role]}</span>
-              </span>
+              <Link to={`${base}/profile`} title="Profile & Settings" aria-label={`Profile & Settings for ${name}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg hover:opacity-80">
+                <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white">
+                  {initials(name)}
+                </span>
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block truncate text-sm font-medium text-charcoal">{name}</span>
+                  <span className="block truncate text-xs text-slate-500">{ROLE_LABEL[membership.role]}</span>
+                </span>
+              </Link>
               <button
                 type="button"
                 aria-label="Sign out"
                 title="Sign out"
                 disabled={logout.isPending}
                 aria-busy={logout.isPending || undefined}
-                onClick={() =>
-                  logout.mutate(undefined, {
-                    onSettled: () => void navigate("/login", { replace: true }),
-                    onError: () => toast.show("error", "Could not reach the server. You may still be signed in on the server."),
-                  })
-                }
+                onClick={signOut}
                 className="grid size-9 shrink-0 place-items-center rounded-full text-slate-500 transition-colors duration-150 hover:bg-white hover:text-red-700 hover:shadow-card disabled:opacity-55"
               >
                 <LogoutIcon className="size-[1.15rem]" />
@@ -313,25 +149,30 @@ export function MesswalaLayout() {
             </button>
 
             <MessSwitcher />
+            {can(membership.role, PERMISSIONS.STUDENTS_VIEW) && membership.messStatus === "ACTIVE" ? <HeaderSearch base={base} /> : null}
 
             <div className="ml-auto flex items-center gap-1.5">
+              {me.data?.demo ? <span className="rounded-full bg-warning-700 px-2.5 py-1 text-[0.6875rem] font-bold whitespace-nowrap text-white">DEMO · read-only</span> : null}
               {/* A suspended mess refuses every request, so there is nothing to show. */}
               {membership.messStatus === "SUSPENDED" ? null : (
                 <NotificationBell key={membership.messId} messId={membership.messId} centreHref={`/m/${membership.messId}/notifications`} />
               )}
+              <Menu
+                label={`Account menu for ${name || "you"}`}
+                items={[
+                  { label: "Profile & Settings", onSelect: () => void navigate(`${base}/profile`) },
+                  { label: logout.isPending ? "Signing out…" : "Sign out", onSelect: signOut, disabled: logout.isPending, danger: true },
+                ]}
+              >
+                <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-brand-600 text-[0.6875rem] font-semibold text-white">
+                  {initials(name)}
+                </span>
+              </Menu>
             </div>
           </div>
         </header>
 
         <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-5 outline-none sm:px-6 sm:py-6">
-          {membership.messStatus === "PENDING" && !pathname.startsWith(`${base}/setup`) ? (
-            <Alert tone="warning" title="This mess is waiting for approval" className="mb-5">
-              Students can be added after approval.{" "}
-              <Link to={`${base}/setup`} className="font-medium underline">
-                Finish setup
-              </Link>
-            </Alert>
-          ) : null}
           <div ref={content}>
             {/* Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
                 local state from one mess can carry over to the next. */}
@@ -345,15 +186,6 @@ export function MesswalaLayout() {
       </div>
       {membership.messStatus === "ACTIVE" ? <AssistantWidget key={membership.messId} scope={membership.messId} /> : null}
     </UnsavedChangesProvider>
-  );
-}
-
-function NavGroup({ label, children }: { label?: string; children: ReactNode }) {
-  return (
-    <div className="space-y-0.5">
-      {label ? <p className="px-3 pb-1 text-[0.6875rem] font-medium uppercase tracking-wider text-slate-400">{label}</p> : null}
-      {children}
-    </div>
   );
 }
 

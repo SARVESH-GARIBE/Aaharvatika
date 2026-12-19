@@ -76,8 +76,8 @@ export function StudentsPage() {
       />
 
       {!active ? (
-        <Alert tone="warning" title={messStatus === "SUSPENDED" ? "This mess is suspended" : "Waiting for approval"}>
-          {messStatus === "SUSPENDED" ? "Students cannot be managed while a mess is suspended." : "Students can be added once this mess has been approved."}
+        <Alert tone="warning" title={messStatus === "SUSPENDED" ? "This mess is suspended" : "This mess is not active"}>
+          {messStatus === "SUSPENDED" ? "Students cannot be managed while a mess is suspended." : "Students can be added once this mess is active."}
         </Alert>
       ) : (
         <>

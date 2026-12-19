@@ -2,6 +2,8 @@
  * The only place the app talks to the backend. Sends the session cookie (same origin), speaks
  * JSON, and turns every failure into an ApiError the UI can describe.
  */
+import { isDemo } from "../features/demo/demo-mode";
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "/api/v1";
 
 export class ApiError extends Error {
@@ -31,6 +33,8 @@ export interface RequestOptions {
 }
 
 export function buildUrl(path: string, query: RequestOptions["query"]): string {
+  // Demo Mode: plain download links must not reach the server either (the browser may hold a real session cookie).
+  if (isDemo()) return "data:text/plain,Downloads%20are%20switched%20off%20in%20the%20Aaharvatika%20demo.";
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined) params.set(key, String(value));
@@ -44,6 +48,8 @@ interface ErrorBody {
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  // Demo Mode: answered from fictional data in this tab. Nothing below (and no network request) runs.
+  if (isDemo()) return (await import("../features/demo/demo-server")).demoRequest<T>(path, options);
   const { method = "GET", body, query, signal, headers } = options;
   let response: Response;
   try {

@@ -1,5 +1,6 @@
 import {
   createInventoryItemSchema,
+  discardBatchSchema,
   inventoryItemsQuerySchema,
   PERMISSIONS,
   recordStockMovementSchema,
@@ -48,6 +49,17 @@ export function inventoryRouter(prisma: PrismaClient, inventory: InventoryServic
   });
   router.post("/:messId/inventory/items/:itemId/movements", manage, async (req, res) => {
     res.status(201).json(await inventory.record(tenantOf(req), itemIdOf(req), validate(recordStockMovementSchema, req.body), actorOf(req)));
+  });
+  router.get("/:messId/inventory/batches", manage, async (req, res) => {
+    res.set("Cache-Control", "no-store").json(await inventory.batches(tenantOf(req)));
+  });
+  router.post("/:messId/inventory/batches/:batchId/used", manage, async (req, res) => {
+    await inventory.clearBatch(tenantOf(req), String(req.params["batchId"] ?? ""), null, actorOf(req));
+    res.status(204).end();
+  });
+  router.post("/:messId/inventory/batches/:batchId/discard", manage, async (req, res) => {
+    await inventory.clearBatch(tenantOf(req), String(req.params["batchId"] ?? ""), validate(discardBatchSchema, req.body), actorOf(req));
+    res.status(204).end();
   });
   router.get("/:messId/inventory/movements", manage, async (req, res) => {
     res.set("Cache-Control", "no-store").json(await inventory.movements(tenantOf(req), validate(stockMovementsQuerySchema, req.query)));

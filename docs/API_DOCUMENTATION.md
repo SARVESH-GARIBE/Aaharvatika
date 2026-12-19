@@ -642,11 +642,10 @@ date. No answer text, phone number or amount is stored or logged.
   `JOIN` and `STOP` from it are discarded, and a failure counts as "not understood". None is connected yet.
 - **Known limits.** Replies are in English. "kal" is read as tomorrow. TIMINGS shows only published meals.
 
-## WhatsApp — messwala assistant (Phase 2A, read-only)
+## WhatsApp — messwala assistant (Phase 2A questions)
 
-A messwala can link their own phone and ask short, read-only questions. **Nothing is changed from WhatsApp** in this
-phase: there is no command that writes data, sends to students or confirms an action (those are Phase 2B). Kitchen
-staff and students are never answered by this assistant.
+A messwala can link their own phone and ask short questions. The questions in this section only read data; the
+confirmed changes are described under Phase 2B below. Kitchen staff and students are never answered by this assistant.
 
 **Linking** (dashboard, signed in as a messwala; the user always comes from the session):
 
@@ -679,14 +678,14 @@ linked (apart from `LINK`) is not handled here and writes nothing.
 | `MENU`, `MENU TOMORROW` | The published menu (same wording as the student's) | `menus:manage` |
 | `STOCK`, `inventory` | Low ingredients only | `inventory:manage` |
 | `MESS`, `MESS 2`, `MESS annapurna` | Lists the messes / chooses one. Remembered 4 hours, re-checked against live memberships | — |
-| `HELP`, anything else | The command list (read-only wording) | — |
+| `HELP`, anything else | The command list, saying that changes need `YES <code>` | — |
 | `UNLINK` | Stops the assistant for this number | — |
 
 With one mess no choice is needed; with several, a data question asks the messwala to choose first. Replies are built
 at send time from the same services the dashboard uses, through their own queue (`whatsapp_owner_messages`: the same
 claim, retry, backoff and receipt rules as the students' queue). Only the topic is stored, never the answer; a student
 search text is cleared as soon as the reply is finished. At most 60 replies per linked number per hour (`RATE_LIMITED`).
-No phone number, code, message text or answer is logged. Not connected yet: a language model (Phase 2C); the
+No phone number, code, message text or answer is logged. Not connected: a language model (Phase 2C; `intent-model.ts` exists but is not wired into the app, so only keyword commands work); the
 `IntentResolver` seam is the place for it. Going live also needs the Meta credentials and number (see Phase 1 notes).
 
 `GET …/whatsapp/messages` lists these as kind `STUDENT_INFO` (no text). Database: kind `STUDENT_INFO` and the column

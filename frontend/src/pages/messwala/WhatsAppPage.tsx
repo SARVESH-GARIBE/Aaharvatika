@@ -25,8 +25,8 @@ export function WhatsAppPage() {
   if (!can(membership.role, PERMISSIONS.STUDENTS_VIEW)) return <Alert tone="info">Your role cannot see WhatsApp delivery.</Alert>;
   if (membership.messStatus !== "ACTIVE") {
     return (
-      <Alert tone="warning" title="Waiting for approval">
-        WhatsApp is available once this mess has been approved.
+      <Alert tone="warning" title="This mess is not active">
+        WhatsApp is available once this mess is active.
       </Alert>
     );
   }

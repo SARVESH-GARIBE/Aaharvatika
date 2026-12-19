@@ -286,12 +286,12 @@ describe("who the assistant answers", () => {
     expect(sentOwner()).toHaveLength(0);
   });
 
-  it("unknown text gets the help list, which names only read-only commands", async () => {
+  it("unknown text gets the help list, which says changes need a YES", async () => {
     await linkNumber();
     const r = await ask1(OWNER, "please close the lunch for tomorrow and tell everyone");
     expect(r.outcome).toBe("HELP_QUEUED");
     expect(r.texts[0]).toContain("TODAY");
-    expect(r.texts[0]).toContain("nothing is changed");
+    expect(r.texts[0]).toContain("until you reply YES");
     expect(r.texts[0]).not.toContain("MESS:"); // one mess: nothing to choose
   });
 });

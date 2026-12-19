@@ -25,9 +25,11 @@ export function ownerHelpText(multipleMesses: boolean): string {
     "STUDENT <name>: find a student",
     "MENU: today's menu (MENU TOMORROW)",
     "STOCK: low inventory",
+    "SHORTAGES: shortages waiting for you, then AUTHORIZE <number> or DISMISS <number>",
+    "USED <quantity> <item>: record stock used (USED 2 kg rice)",
     ...(multipleMesses ? ["MESS: choose which mess to ask about"] : []),
     "UNLINK: stop answering this number",
-    "These answers only read your data; nothing is changed from WhatsApp.",
+    "Nothing is changed until you reply YES with the code I send.",
   ].join("\n");
 }
 

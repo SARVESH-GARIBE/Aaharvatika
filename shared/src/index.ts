@@ -30,3 +30,6 @@ export * from "./contracts/notifications/notifications.contract.js";
 export * from "./contracts/inventory/inventory.contract.js";
 export * from "./contracts/assistant/assistant.contract.js";
 export * from "./contracts/attendance/attendance.contract.js";
+export * from "./contracts/expenses/expenses.contract.js";
+export * from "./contracts/payments/razorpay.contract.js";
+export * from "./contracts/payments/upi.contract.js";

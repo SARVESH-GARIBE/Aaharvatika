@@ -2,7 +2,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { EmailMessage, EmailSender } from "../../src/modules/email/email.js";
 import { buildTestApp } from "../helpers/app.js";
-import { createTestPrisma } from "../helpers/db.js";
+import { createTestPrisma, resetDatabase } from "../helpers/db.js";
 
 /** Email OTP sign-up: a fake sender captures messages (nothing is sent); the account exists only after verify. */
 const prisma = createTestPrisma();
@@ -26,7 +26,10 @@ const back = (email: string, ms: number) =>
   prisma.emailVerification.update({ where: { email }, data: { lastSentAt: new Date(Date.now() - ms) } });
 
 let app: ReturnType<typeof server>;
-beforeAll(() => {
+beforeAll(async () => {
+  // Fixed addresses and hourly send limits: leftovers from an earlier run on this database would break the counts.
+  await resetDatabase(prisma);
+  await prisma.emailVerification.deleteMany();
   app = server();
 });
 

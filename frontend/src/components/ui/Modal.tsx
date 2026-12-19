@@ -8,6 +8,8 @@ interface ModalProps {
   onClose: () => void;
   /** While true (a request is running) the dialog cannot be dismissed. */
   busy?: boolean;
+  /** "drawer": a panel sliding in from the right edge (full height) for longer detail or edit flows. */
+  variant?: "dialog" | "drawer";
   children: ReactNode;
 }
 
@@ -15,7 +17,8 @@ interface ModalProps {
  * An accessible modal dialog: labelled, closes on Escape and backdrop click, keeps keyboard
  * focus inside while open and returns it to where it was afterwards.
  */
-export function Modal({ title, onClose, busy = false, children }: ModalProps) {
+export function Modal({ title, onClose, busy = false, variant = "dialog", children }: ModalProps) {
+  const drawer = variant === "drawer";
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -67,7 +70,7 @@ export function Modal({ title, onClose, busy = false, children }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex animate-fade-in items-end justify-center bg-charcoal/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className={`fixed inset-0 z-40 flex animate-fade-in bg-charcoal/45 p-0 backdrop-blur-[2px] ${drawer ? "justify-end" : "items-end justify-center sm:items-center sm:p-4"}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) onClose();
       }}
@@ -78,7 +81,11 @@ export function Modal({ title, onClose, busy = false, children }: ModalProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="max-h-[92vh] w-full animate-dialog-in overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-dialog outline-none sm:max-w-lg sm:rounded-2xl sm:p-6"
+        className={
+          drawer
+            ? "h-full w-full animate-dialog-in overflow-y-auto bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-dialog outline-none sm:max-w-md sm:rounded-l-2xl sm:p-6"
+            : "max-h-[92vh] w-full animate-dialog-in overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-dialog outline-none sm:max-w-lg sm:rounded-2xl sm:p-6"
+        }
       >
         <div className="flex items-start gap-3">
           <h2 id={titleId} className="min-w-0 flex-1 pt-1 text-lg font-semibold leading-snug text-charcoal">

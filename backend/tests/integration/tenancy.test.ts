@@ -41,11 +41,11 @@ const as = (p: Person) => ({
     request(server).post(`${memberUrl}/reactivate`).set("Cookie", p.cookie).send({ role }),
 });
 
-/** Creates a mess through the API (it starts PENDING). */
+/** Creates a mess through the API (it is ACTIVE at once: there is no approval step). */
 async function createMess(messwala: Person, name: string): Promise<string> {
   const res = await as(messwala).post("/api/v1/messes", { name });
   expect(res.status).toBe(201);
-  expect(res.body.status).toBe("PENDING");
+  expect(res.body.status).toBe("ACTIVE");
   return res.body.id;
 }
 
@@ -85,10 +85,10 @@ beforeEach(async () => {
 });
 
 describe("creating a mess", () => {
-  it("makes the creator MESSWALA, starts PENDING, and audits it", async () => {
+  it("makes the creator MESSWALA, starts ACTIVE, and audits it", async () => {
     const messId = await createMess(outsider, "New Mess");
     const mess = await prisma.mess.findUniqueOrThrow({ where: { id: messId }, include: { members: true } });
-    expect(mess.status).toBe("PENDING");
+    expect(mess.status).toBe("ACTIVE");
     expect(mess.timeZone).toBe("Asia/Kolkata");
     expect(mess.members).toHaveLength(1);
     expect(mess.members[0]).toMatchObject({ userId: outsider.id, role: "MESSWALA" });
@@ -105,13 +105,13 @@ describe("creating a mess", () => {
   });
 
   it("lists only the caller's own active staff memberships, whatever the request claims (it feeds the mess switcher)", async () => {
-    const pending = await createMess(boss, "Pending Mess"); // starts PENDING
+    const pending = await createMess(boss, "Second Mess");
     await addStudent(boss, messA, RAVI, "Ravi"); // a student is not a dashboard membership
     await addStaff(bossB, messB, kitchen, "MESSWALA"); // one active kitchen membership per account (D1)
 
     const mine = (await as(boss).get("/api/v1/auth/me")).body.memberships as { messId: string; messStatus: string; role: string }[];
     expect(mine.map((m) => m.messId).sort()).toEqual([messA, pending].sort());
-    expect(mine.find((m) => m.messId === pending)).toMatchObject({ messStatus: "PENDING", role: "MESSWALA" });
+    expect(mine.find((m) => m.messId === pending)).toMatchObject({ messStatus: "ACTIVE", role: "MESSWALA" });
 
     // Claims in the query, headers or body change nothing: the list comes from the session.
     const claimed = await request(server)
@@ -823,7 +823,7 @@ describe("mess status", () => {
     await as(boss).patch(`/api/v1/messes/${messA}`, { status: "ACTIVE" });
     await as(boss).post("/api/v1/messes", { name: "Sneaky", status: "ACTIVE" });
     expect((await prisma.mess.findUniqueOrThrow({ where: { id: messA } })).status).toBe("PENDING");
-    expect((await prisma.mess.findFirstOrThrow({ where: { name: "Sneaky" } })).status).toBe("PENDING");
+    expect((await prisma.mess.findFirstOrThrow({ where: { name: "Sneaky" } })).status).toBe("ACTIVE"); // created ACTIVE; the claimed status is ignored
   });
 
   it("operator status changes are audited; unknown mess returns null", async () => {
@@ -931,8 +931,7 @@ describe("audit trail", () => {
 
     const entries = await prisma.auditLog.findMany({ where: { messId: messA }, orderBy: { createdAt: "asc" } });
     expect(entries.map((e) => e.action)).toEqual([
-      "mess.created",
-      "mess.status_changed",
+      "mess.created", // no approval step: the mess is ACTIVE from creation
       "member.added",
       "member.added",
       "member.role_changed",

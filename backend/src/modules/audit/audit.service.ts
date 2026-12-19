@@ -7,6 +7,14 @@ export type AuditAction =
   | "auth.login_succeeded"
   | "auth.login_failed"
   | "auth.logged_out"
+  | "auth.profile_updated"
+  | "auth.password_changed"
+  | "expense.created"
+  | "expense.updated"
+  | "expense.voided"
+  | "expense.stock_added"
+  | "inventory.batch_cleared"
+  | "mess.upi_id_changed"
   | "mess.created"
   | "mess.city_changed"
   | "mess.status_changed"
@@ -111,6 +119,7 @@ export interface AuditEntry {
     | "whatsapp_invite"
     | "meal_shortage"
     | "inventory_item"
+    | "expense"
   | "staff_attendance";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */

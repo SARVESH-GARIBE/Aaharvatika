@@ -177,7 +177,7 @@ describe("add a student: sending it", () => {
   });
 
   it.each([
-    [403, "MESS_NOT_ACTIVE", /not been approved/],
+    [403, "MESS_NOT_ACTIVE", /is not active/],
     [403, "FORBIDDEN", /do not have permission/],
     [500, "INTERNAL_ERROR", /Something went wrong on the server/],
   ])("explains a %s %s, with a reference for support", async (status, code, message) => {

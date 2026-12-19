@@ -1,18 +1,20 @@
-import { PERMISSIONS, WHATSAPP_MESSAGE_STATUSES, type ShortageView } from "@aaharvatika/shared";
+import { PERMISSIONS, WHATSAPP_MESSAGE_STATUSES, type ShortageView, type UnreachedReason } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
+import { linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { formatDay } from "../../features/billing/ui";
 import { describeShortage } from "../../features/shortages/KitchenShortages";
 import { SHORTAGE_STATUS } from "../../features/shortages/labels";
-import { authorizeShortage, dismissShortage, listShortages } from "../../features/shortages/shortages.api";
+import { authorizeShortage, listShortageRecipients, dismissShortage, listShortages } from "../../features/shortages/shortages.api";
 import { STATUS } from "../../features/whatsapp/labels";
 import { describeError } from "../../lib/errors";
 import { useMess } from "../../routes/mess-context";
@@ -42,6 +44,11 @@ export function ShortagesPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Shortages" description={list.data ? `${formatDay(list.data.date)} · reported by the kitchen` : "Reported by the kitchen."} />
+      {list.data && list.data.deliveryEnabled === false ? (
+        <Alert tone="warning" title="WhatsApp is switched off">
+          No message is being sent to anyone. Tell students in person.
+        </Alert>
+      ) : null}
       {list.isPending ? (
         <ListSkeleton label="Loading shortages…" rows={2} />
       ) : list.isError ? (
@@ -60,7 +67,7 @@ export function ShortagesPage() {
                 <Badge tone={SHORTAGE_STATUS[s.status].tone}>{SHORTAGE_STATUS[s.status].label}</Badge>
               </div>
               <p className="mt-1 text-sm text-slate-600">{`Reported by ${s.reportedByName}${s.decidedByName ? ` · decided by ${s.decidedByName}` : ""}`}</p>
-              {s.status === "AUTHORIZED" ? <Notices shortage={s} /> : null}
+              {s.status === "AUTHORIZED" ? <Notices shortage={s} messId={messId} /> : null}
               {s.status === "REPORTED" ? (
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                   <Button variant="primary" onClick={() => setPending({ shortage: s, action: "authorize" })}>
@@ -88,7 +95,9 @@ export function ShortagesPage() {
             decide.mutate(pending, {
               onSuccess: (r) => {
                 setPending(null);
-                toast.show("success", r.status === "AUTHORIZED" ? `${r.targetCount ?? 0} student(s) will be told.` : "Report dismissed. Nothing was sent.");
+                if (r.status !== "AUTHORIZED") toast.show("success", "Report dismissed. Nothing was sent.");
+                else if (list.data?.deliveryEnabled === false) toast.show("success", "Saved. WhatsApp is off, so tell students in person.");
+                else toast.show("success", `${r.targetCount ?? 0} WhatsApp message(s) queued.`);
               },
             })
           }
@@ -107,7 +116,45 @@ export function ShortagesPage() {
   );
 }
 
-function Notices({ shortage }: { shortage: ShortageView }) {
+const UNREACHED: Record<UnreachedReason, string> = {
+  NO_WHATSAPP: "No WhatsApp",
+  OPTED_OUT: "Opted out",
+  DELIVERY_OFF: "WhatsApp is off",
+  FAILED: "Delivery failed",
+  NOT_SENT: "Not sent",
+};
+
+/** Who still needs to hear it from a person. Names only; the messwala opens the student for more. */
+function Unreached({ shortage, messId }: { shortage: ShortageView; messId: string }) {
+  const q = useQuery({
+    queryKey: ["mess", messId, "shortages", shortage.id, "recipients"],
+    queryFn: ({ signal }) => listShortageRecipients(messId, shortage.id, signal),
+    refetchInterval: 30_000,
+  });
+  if (q.isPending) return <p className="mt-2 text-slate-500">Checking who needs telling…</p>;
+  if (q.isError) return <Alert tone="error">{describeError(q.error).message}</Alert>;
+  const students = q.data.students ?? [];
+  return (
+    <div className="mt-3 border-t border-line pt-2">
+      <p className="font-medium text-charcoal">{students.length ? `Tell in person (${students.length})` : "Nobody is left to tell in person."}</p>
+      {q.data.waiting ? <p className="text-slate-500">{`${q.data.waiting} message(s) still waiting to be sent.`}</p> : null}
+      {students.length ? (
+        <ul aria-label="Tell in person" className="mt-1 max-h-56 divide-y divide-line overflow-y-auto">
+          {students.map((s) => (
+            <li key={s.memberId} className="flex justify-between gap-3 py-1">
+              <Link to={`/m/${encodeURIComponent(messId)}/students/${s.memberId}`} className={linkClass}>
+                {s.studentName}
+              </Link>
+              <span className="text-slate-500">{UNREACHED[s.reason]}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function Notices({ shortage, messId }: { shortage: ShortageView; messId: string }) {
   const counts = shortage.notices;
   const shown = counts ? WHATSAPP_MESSAGE_STATUSES.filter((st) => counts[st] > 0) : [];
   return (
@@ -122,6 +169,8 @@ function Notices({ shortage }: { shortage: ShortageView }) {
           ))}
         </ul>
       ) : null}
+      {counts && counts.FAILED > 0 ? <Alert tone="error">{`${counts.FAILED} message(s) could not be delivered.`}</Alert> : null}
+      <Unreached shortage={shortage} messId={messId} />
     </div>
   );
 }

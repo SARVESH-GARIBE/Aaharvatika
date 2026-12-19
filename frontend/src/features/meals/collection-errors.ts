@@ -6,7 +6,7 @@ const MESSAGES: Record<string, string> = {
   VALIDATION_ERROR: "Some details are not valid. Check them and try again.",
   FORBIDDEN: "Only a messwala can view or void meal collections.",
   NOT_FOUND: "This collection was not found in this mess.",
-  MESS_NOT_ACTIVE: "This mess has not been approved yet, so there are no meal collections.",
+  MESS_NOT_ACTIVE: "This mess is not active, so there are no meal collections.",
   MESS_SUSPENDED: "This mess has been suspended. Meal collections cannot be viewed or changed.",
 };
 

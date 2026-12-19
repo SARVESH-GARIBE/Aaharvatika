@@ -26,7 +26,7 @@ import type { OwnerIntentResolver } from "./intent-model.js";
 import type { InboundMessage } from "./whatsapp.service.js";
 
 /**
- * The messwala's WhatsApp assistant, Phase 2A: LINKING a number to a messwala account, and READ-ONLY questions.
+ * The messwala's WhatsApp assistant, LINKING a number to a messwala account, questions (Phase 2A) and confirmed changes (Phase 2B).
  *
  * Identity. A number is trusted for a messwala only after the messwala, signed in to the dashboard, made a one-time
  * code (hashed, 15 minutes, single use, five an hour) and sent `LINK <code>` from that phone over the signed webhook.
@@ -37,9 +37,9 @@ import type { InboundMessage } from "./whatsapp.service.js";
  * Tenant isolation. The mess is always one of the sender's own live memberships: the only input from the message is
  * a number or name that is matched against that list. Nothing from the text reaches a query as an id.
  *
- * Read-only. No command here writes business data, sends to a student or confirms an action. The only writes are the
- * assistant's own bookkeeping: the link, the code, the remembered mess, the inbound record and the queued reply. All
- * link changes are audited. Replies are queued here and sent by owner-dispatcher.ts; their text is built at send time.
+ * Writes. Questions read only. A change (stock used, shortage decision) is first stored as a pending action and runs only
+ * after `YES <code>` from the linked number, with the live role checked again, through the dashboard's own service. Link
+ * changes and actions are audited. Replies are queued here and sent by owner-dispatcher.ts; text is built at send time.
  *
  * JOIN, STOP and PASS are students' commands: `handleInbound` returns null for them, and for any sender that is not
  * linked (except a LINK message), so the student path decides. A number that is both a linked messwala and a student

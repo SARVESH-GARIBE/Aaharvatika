@@ -112,7 +112,9 @@ export function RecordStockDialog({ messId, item, businessDate, onClose }: { mes
   const [cost, setCost] = useState("");
   const [supplier, setSupplier] = useState("");
   const [reason, setReason] = useState("");
+  const [expiresOn, setExpiresOn] = useState("");
   const [tried, setTried] = useState(false);
+  const incoming = kind === "PURCHASE" || kind === "STOCK_IN";
   const counting = kind === "ADJUSTMENT";
   const needsReason = kind === "WASTAGE" || counting;
 
@@ -123,15 +125,21 @@ export function RecordStockDialog({ messId, item, businessDate, onClose }: { mes
   const costPaise = cost.trim() ? parseRupees(cost) : null;
   const costError = kind === "PURCHASE" && cost.trim() && costPaise === null ? "Enter an amount in rupees" : null;
   const reasonError = needsReason && reason.trim().length < 3 ? "Give a reason (at least 3 characters)" : null;
+  const expiryError = incoming && expiresOn && expiresOn < date ? "Not before the purchase date" : null;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (qError || outError || dateError || costError || reasonError) return;
+    if (qError || outError || dateError || costError || expiryError || reasonError) return;
     const common = { kind, occurredOn: date, reason: reason.trim() || null };
     const body = counting
       ? { ...common, countedQuantity: quantity.trim() }
-      : { ...common, quantity: quantity.trim(), ...(kind === "PURCHASE" ? { costPaise, supplier: supplier.trim() || null } : {}) };
+      : {
+          ...common,
+          quantity: quantity.trim(),
+          ...(kind === "PURCHASE" ? { costPaise, supplier: supplier.trim() || null } : {}),
+          ...(incoming && expiresOn ? { expiresOn } : {}),
+        };
     record.mutate({ itemId: item.id, body }, { onSuccess: onClose });
   };
   const available = record.error instanceof ApiError && record.error.code === "INSUFFICIENT_STOCK" ? (record.error.details as { available?: string } | undefined)?.available : undefined;
@@ -151,6 +159,7 @@ export function RecordStockDialog({ messId, item, businessDate, onClose }: { mes
             <TextInput label="Supplier" value={supplier} onChange={setSupplier} hint="Optional" />
           </div>
         ) : null}
+        {incoming ? <TextInput label="Expiry date" type="date" value={expiresOn} onChange={setExpiresOn} hint="Optional: you are warned a week before" error={tried ? expiryError : null} /> : null}
         <TextArea label={needsReason ? "Reason" : "Note (optional)"} value={reason} onChange={setReason} error={tried ? reasonError : null} />
         {record.isError ? (
           <Alert tone="error">

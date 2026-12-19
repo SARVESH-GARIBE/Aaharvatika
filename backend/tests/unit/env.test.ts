@@ -23,12 +23,13 @@ describe("parseEnv", () => {
       SESSION_TTL_HOURS: 168,
       COOKIE_SECURE: false,
       TRUST_PROXY_HOPS: 0,
-      WHATSAPP_NLU_ENABLED: "false",
       WHATSAPP_PROVIDER: "disabled",
+      EXPENSE_AI_STRUCTURING: "false",
       WHATSAPP_GRAPH_API_VERSION: "v23.0",
       WHATSAPP_TEMPLATE_LANGUAGE: "en",
       GEMINI_MODEL: "gemini-3.5-flash-lite",
       EMAIL_PROVIDER: "disabled",
+      REQUIRE_EMAIL_VERIFICATION: "false",
     });
   });
 

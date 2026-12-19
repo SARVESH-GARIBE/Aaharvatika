@@ -104,4 +104,18 @@ describe("business analytics", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(api.callsTo("GET", API)).toHaveLength(0);
   });
+  it("applies a custom date range: the address, the request and the CSV all follow it, with no granularity forced", async () => {
+    const api = signedIn();
+    api.on("GET", API, (call) => ok(response({ range: { from: call.query.from ?? "2026-12-08", to: call.query.to ?? "2026-12-10", days: 3, granularity: "day" } })));
+    const { user } = renderApp(`/m/${MESS_A}/analytics`);
+    await screen.findByText("Billed (net)", { selector: "p" });
+    const form = screen.getByRole("form", { name: "Custom date range" });
+    await user.clear(within(form).getByLabelText("From"));
+    await user.type(within(form).getByLabelText("From"), "2026-12-01");
+    await user.click(within(form).getByRole("button", { name: "Apply range" }));
+    await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/analytics?from=2026-12-01&to=2026-12-10`));
+    await waitFor(() => expect(api.callsTo("GET", API).at(-1)?.query).toMatchObject({ from: "2026-12-01", to: "2026-12-10" }));
+    expect(api.callsTo("GET", API).at(-1)?.query).not.toHaveProperty("granularity");
+    await waitFor(() => expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toContain("from=2026-12-01"));
+  });
 });

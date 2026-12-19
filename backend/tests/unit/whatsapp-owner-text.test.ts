@@ -14,12 +14,13 @@ import {
 const PHONE = /\+?91\d{10}|\d{10,}/;
 
 describe("owner reply texts", () => {
-  it("help lists only read-only commands, and MESS only for several messes", () => {
+  it("help lists the commands, says changes need a YES, and offers MESS only for several messes", () => {
     const one = ownerHelpText(false);
     expect(one).toContain("TODAY");
     expect(one).not.toContain("MESS:");
     expect(ownerHelpText(true)).toContain("MESS:");
-    expect(one).toContain("nothing is changed");
+    expect(one).toContain("USED <quantity> <item>");
+    expect(one).toContain("until you reply YES");
   });
 
   it("the mess list is numbered and marks the selected mess", () => {

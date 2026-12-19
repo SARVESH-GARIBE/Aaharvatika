@@ -53,6 +53,11 @@ export const verifyEmailRequestSchema = z.object({
 export type VerifyEmailRequest = z.infer<typeof verifyEmailRequestSchema>;
 export const resendCodeRequestSchema = z.object({ email: emailSchema });
 export type ResendCodeRequest = z.infer<typeof resendCodeRequestSchema>;
+/** How sign-up works on this server, so the sign-up page can follow it. Public; contains no secrets. */
+export interface AuthConfigResponse {
+  /** True: sign-up needs the emailed 6-digit code (register/start → register/verify). False: POST /auth/register creates the account directly. */
+  emailVerificationRequired: boolean;
+}
 export interface RegistrationStartedResponse {
   email: string;
   expiresAt: string;
@@ -84,6 +89,25 @@ export interface MembershipSummary {
 
 /** Body of GET /auth/me and of successful register/login responses. */
 export interface CurrentUserResponse {
+  /** True for the shared, read-only demo account. */
+  demo?: boolean;
   user: PublicUser;
   memberships: MembershipSummary[];
 }
+
+/** GET /auth/demo: the public demo sign-in, only when the server has it switched on. */
+export type DemoAccountResponse = { enabled: false } | { enabled: true; email: string; password: string };
+
+/** The signed-in messwala's own account (GET/PATCH /auth/profile). */
+export interface ProfileResponse {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  createdAt: string;
+}
+export const updateProfileSchema = z.object({ name: z.string().trim().min(1, "Name is required").max(100) });
+export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>;
+export const changePasswordSchema = z
+  .object({ currentPassword: z.string().min(1, "Enter your current password").max(128), newPassword: passwordSchema })
+  .refine((v) => v.currentPassword !== v.newPassword, { path: ["newPassword"], message: "Choose a different password" });
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
