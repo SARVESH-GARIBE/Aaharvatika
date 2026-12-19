@@ -28,7 +28,7 @@ export function KitchenLayout() {
   const kitchenMess = me.data?.memberships.find((m) => m.role === "KITCHEN_STAFF")?.messId;
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-[calc(100vh-var(--demo-space,0px))]">
       <header className="sticky top-0 z-20 border-b border-line bg-white/85 backdrop-blur supports-[backdrop-filter]:bg-white/75">
         <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 py-2 sm:px-6">
           <LogoMark className="size-8" />

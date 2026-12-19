@@ -34,7 +34,7 @@ describe("the messwala's own WhatsApp assistant card", () => {
     const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
     const card = await screen.findByRole("region", { name: "Your WhatsApp assistant" });
     expect(await within(card).findByText("Not linked")).toBeTruthy();
-    expect(within(card).getByText(/nothing is changed from WhatsApp/)).toBeTruthy();
+    expect(within(card).getByText(/nothing changes until you reply YES/)).toBeTruthy();
     await user.click(within(card).getByRole("button", { name: "Create link code" }));
     expect((await within(card).findByLabelText("Link message")).textContent).toBe("LINK ABCD-EFGH");
     expect(within(card).getByText(/shown only once/)).toBeTruthy();

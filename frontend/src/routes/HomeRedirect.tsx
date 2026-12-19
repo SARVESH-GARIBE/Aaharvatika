@@ -4,7 +4,7 @@ import { buttonClass } from "../components/ui/styles";
 import { useMe } from "../features/auth/auth.hooks";
 
 /**
- * "/" → a messwala's first mess (its setup while it waits for approval); kitchen staff go to the Kitchen Staff
+ * "/" → a messwala's first mess (its dashboard); kitchen staff go to the Kitchen Staff
  * Interface; an account with no mess yet can create one.
  */
 export function HomeRedirect() {
@@ -17,7 +17,7 @@ export function HomeRedirect() {
       <Alert tone="info" title="No mess yet">
         <p>You are not a member of any mess yet.</p>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Running a mess? Create it now; it is approved by the Aaharvatika operator.</li>
+          <li>Running a mess? Create it now and start managing it straight away.</li>
           <li>Kitchen staff? Ask your messwala to add you with this account&apos;s email.</li>
         </ul>
       </Alert>

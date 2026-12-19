@@ -53,7 +53,7 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
               <p className="my-2 font-mono text-2xl font-semibold tracking-widest" aria-label="Opt-in code">
                 {code.code}
               </p>
-              <p>{`From their enrolled number, they send “${code.instruction}” to the mess WhatsApp number. The code works until ${formatDateTime(code.expiresAt)}.`}</p>
+              <p>{`From their enrolled number, they send “${code.instruction}” to ${code.whatsappNumber ? `the mess WhatsApp number ${code.whatsappNumber}` : "the mess WhatsApp number"}. The code works until ${formatDateTime(code.expiresAt)}.`}</p>
             </div>
           ) : query.data.invite ? (
             <p className="text-xs text-slate-600">{`Code works until ${formatDateTime(query.data.invite.expiresAt)}.`}</p>

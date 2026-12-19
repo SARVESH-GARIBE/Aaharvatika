@@ -31,6 +31,9 @@ export function shortageRouter(prisma: PrismaClient, service: ShortageService): 
     const { date } = validate(shortagesQuerySchema, req.query);
     res.json(await service.list(tenantOf(req), date));
   });
+  router.get("/:messId/shortages/:shortageId/recipients", authorize, async (req, res) => {
+    res.set("Cache-Control", "no-store").json(await service.recipients(tenantOf(req), shortageIdOf(req)));
+  });
   router.post("/:messId/shortages/:shortageId/authorize", authorize, async (req, res) => {
     res.json(await service.authorize(tenantOf(req), shortageIdOf(req), actorOf(req)));
   });

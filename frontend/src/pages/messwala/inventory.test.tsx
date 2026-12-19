@@ -137,4 +137,38 @@ describe("inventory", () => {
     expect(screen.queryByRole("link", { name: "Inventory" })).toBeNull();
     expect(api.calls.some((c) => c.path.includes("/inventory"))).toBe(false);
   });
+  it("searches ingredients by name, filters to low stock, explains an empty result and clears", async () => {
+    setup();
+    const { user } = renderApp(`/m/${MESS_A}/inventory`);
+    const table = await screen.findByRole("table", { name: "Ingredients" });
+    expect(within(table).getAllByRole("row")).toHaveLength(3); // header + 2 ingredients
+
+    await user.type(screen.getByRole("searchbox", { name: "Search ingredients" }), "egg");
+    expect(within(screen.getByRole("table", { name: "Ingredients" })).queryByRole("row", { name: /Basmati rice/ })).toBeNull();
+    expect(screen.getByText("Showing 1 of 2")).toBeTruthy();
+
+    await user.click(screen.getByRole("checkbox", { name: "Low stock only" })); // eggs are not low
+    expect(await screen.findByText("No ingredients match")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Ingredients" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(within(await screen.findByRole("table", { name: "Ingredients" })).getAllByRole("row")).toHaveLength(3);
+  });
+
+  it("asks before marking a batch used up, because that is permanent, and sends nothing if cancelled", async () => {
+    const api = setup();
+    const batch = { id: "0190b0b0-0000-7000-8000-000000000001", itemId: RICE, itemName: "Basmati rice", unit: "KG", quantity: "25", inStock: "8.5", receivedOn: "2026-12-01", expiresOn: "2026-12-12", state: "EXPIRING" };
+    api.on("GET", `${API}/batches`, ok({ businessDate: TODAY, items: [batch] }));
+    api.on("POST", `${API}/batches/${batch.id}/used`, ok({}, 204));
+    const { user } = renderApp(`/m/${MESS_A}/inventory`);
+    await user.click(await screen.findByRole("button", { name: "Mark Basmati rice batch used" }));
+    const dialog = await screen.findByRole("dialog", { name: "Mark Basmati rice batch as used up?" });
+    expect(dialog.textContent).toContain("cannot be undone");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(api.callsTo("POST", `${API}/batches/${batch.id}/used`)).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Mark Basmati rice batch used" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Mark used up" }));
+    await waitFor(() => expect(api.callsTo("POST", `${API}/batches/${batch.id}/used`)).toHaveLength(1));
+  });
 });

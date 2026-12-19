@@ -63,9 +63,13 @@ type Tx = Prisma.TransactionClient;
 const LOCK_TIMEOUT_MS = 3_000;
 const TX_TIMEOUT_MS = 15_000;
 
+/** A fixed answer (mock, tests) or a per-mess one (each mess's own connection). */
+export type DeliveryFlag = boolean | ((messId: string) => Promise<boolean>);
+export const resolveDelivery = async (flag: DeliveryFlag | undefined, messId: string): Promise<boolean> => (typeof flag === "function" ? flag(messId) : (flag ?? false));
+
 export interface WhatsAppServiceOptions extends MenuTxOptions {
-  /** Whether a provider is connected (shown to the messwala). */
-  deliveryEnabled?: boolean;
+  /** Whether this mess's messages can be sent now (shown to the messwala). */
+  deliveryEnabled?: DeliveryFlag;
   /**
    * Asked only when the keywords found nothing (see IntentResolver in domain.ts). Default: none (keywords only).
    * Called OUTSIDE the database transaction; a failure counts as "not understood".
@@ -79,6 +83,8 @@ export interface InboundMessage {
   /** The sender as the provider gives it (digits, with or without "+"). */
   from: string;
   text: string;
+  /** The mess whose connected number received it (set by the webhook from our own registration). */
+  messId?: string;
 }
 
 export type InboundOutcome =
@@ -185,9 +191,11 @@ function stateOf(m: Prisma.MessMemberGetPayload<{ select: typeof memberSelect }>
   return liveInvite ? "INVITED" : "NOT_INVITED";
 }
 
+/** Limits a query to the mess whose number was messaged. */
+const inMess = (scope: string | undefined) => (scope ? { messId: scope } : {});
+
 export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppServiceOptions = {}) {
   assertClockSeamAllowed(options);
-  const deliveryEnabled = options.deliveryEnabled ?? false;
   const resolver = options.intentResolver ?? keywordOnlyResolver;
 
   /** One transaction with a lock timeout and the database clock (or the test seam) read once. */
@@ -246,7 +254,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           invite: invite ? { createdAt: invite.createdAt.toISOString(), expiresAt: invite.expiresAt.toISOString() } : null,
           consents: consents.map((c) => ({ kind: c.kind, source: c.source, at: c.createdAt.toISOString(), recordedByName: c.recorder?.name ?? null })),
           messages: messages.map(messageView),
-          deliveryEnabled,
+          deliveryEnabled: await resolveDelivery(options.deliveryEnabled, tenant.messId),
         };
       });
   }
@@ -286,7 +294,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           ipAddress: actor.ipAddress,
         });
         const shown = formatInviteCode(code);
-        return { code: shown, expiresAt: expiresAt.toISOString(), instruction: `JOIN ${shown}` };
+        const number = await tx.whatsAppConnection.findFirst({ where: { messId: tenant.messId, disconnectedAt: null }, select: { displayPhoneNumber: true } });
+        return { code: shown, expiresAt: expiresAt.toISOString(), instruction: `JOIN ${shown}`, whatsappNumber: number?.displayPhoneNumber ?? null };
       });
     },
 
@@ -340,7 +349,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         const grouped = await tx.whatsAppMessage.groupBy({ by: ["status"], where: { messId: tenant.messId, createdAt: { gte: since } }, _count: { _all: true } });
         const summary = Object.fromEntries(WHATSAPP_MESSAGE_STATUSES.map((s) => [s, 0])) as Record<WhatsAppMessageStatus, number>;
         for (const g of grouped) summary[g.status] = g._count._all;
-        return { deliveryEnabled, summary, messages: rows.map(messageView) };
+        return { deliveryEnabled: await resolveDelivery(options.deliveryEnabled, tenant.messId), summary, messages: rows.map(messageView) };
       });
     },
 
@@ -354,6 +363,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       const phone = normalizeSender(msg.from);
       if (!phone || msg.providerMessageId.length === 0 || msg.providerMessageId.length > 128) return { outcome: "INVALID_SENDER", inboundId: null };
       const senderHash = hashSender(phone);
+      // The mess whose number received the message. Everything below is limited to it. (Undefined only for direct calls.)
+      const scope = msg.messId;
       let parsed = parseCommand(msg.text);
       if (parsed.command === "OTHER" && msg.text.trim().length > 0) {
         try {
@@ -369,35 +380,36 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         // Idempotency: a redelivered message (same provider id) does nothing. A concurrent duplicate waits here for
         // the first transaction and then finds the row.
         const inserted = await tx.$queryRaw<{ id: string }[]>`
-          INSERT INTO whatsapp_inbound (id, provider_message_id, sender_hash, user_id, command, outcome, received_at)
-          VALUES (gen_random_uuid(), ${msg.providerMessageId}, ${senderHash}, ${userId}::uuid, ${parsed.command}, 'PROCESSING', ${now})
+          INSERT INTO whatsapp_inbound (id, provider_message_id, sender_hash, user_id, command, outcome, received_at, mess_id)
+          VALUES (gen_random_uuid(), ${msg.providerMessageId}, ${senderHash}, ${userId}::uuid, ${parsed.command}, 'PROCESSING', ${now}, ${scope ?? null}::uuid)
           ON CONFLICT (provider_message_id) DO NOTHING
           RETURNING id::text`;
         const inboundId = inserted[0]?.id;
         if (!inboundId) return { outcome: "DUPLICATE" as const, inboundId: null };
 
         let outcome: InboundOutcome;
-        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash);
-        else if (parsed.command === "JOIN") outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code);
-        else if (parsed.command === "STOP") outcome = await stop(tx, now, inboundId, userId);
-        else if (parsed.command === "PASS") outcome = await requestPass(tx, now, inboundId, userId);
-        else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed);
+        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, scope);
+        else if (parsed.command === "JOIN") outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code, scope);
+        else if (parsed.command === "STOP") outcome = await stop(tx, now, inboundId, userId, scope);
+        else if (parsed.command === "PASS") outcome = await requestPass(tx, now, inboundId, userId, scope);
+        else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, scope);
         await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
         return { outcome, inboundId };
       });
     },
   };
 
-  async function join(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, typed: string): Promise<InboundOutcome> {
+  async function join(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, typed: string, scope?: string): Promise<InboundOutcome> {
     const since = new Date(now.getTime() - 3_600_000);
     const failures = await tx.whatsAppInbound.count({
-      where: { senderHash, command: "JOIN", outcome: { in: ["JOIN_NO_MATCH", "JOIN_RATE_LIMITED"] }, receivedAt: { gt: since } },
+      where: { senderHash, ...inMess(scope), command: "JOIN", outcome: { in: ["JOIN_NO_MATCH", "JOIN_RATE_LIMITED"] }, receivedAt: { gt: since } },
     });
     if (failures >= WHATSAPP_JOIN_FAILURES_PER_HOUR) return "JOIN_RATE_LIMITED";
     const code = normalizeInviteCode(typed);
     if (!userId || !code) return "JOIN_NO_MATCH";
     const found = await tx.whatsAppInvite.findUnique({ where: { codeHash: hashInviteCode(code) }, select: { id: true, messId: true, memberId: true } });
-    if (!found) return "JOIN_NO_MATCH";
+    // A code of another mess is no match on this number.
+    if (!found || (scope && found.messId !== scope)) return "JOIN_NO_MATCH";
 
     // Lock (mess → membership → code), then decide on fresh data.
     const m = await lockMember(tx, found.messId, found.memberId);
@@ -431,12 +443,13 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     return already ? "ALREADY_OPTED_IN" : "OPTED_IN";
   }
 
-  async function stop(tx: Tx, now: Date, inboundId: string, userId: string | null): Promise<InboundOutcome> {
+  async function stop(tx: Tx, now: Date, inboundId: string, userId: string | null, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "NOTHING_TO_STOP";
-    // Every membership of this number that could receive messages or has a pending code (wrong-number records are frozen).
+    // STOP to a mess's number stops that mess. Every membership of this sender there that could receive messages or has a pending code (wrong-number records are frozen).
     const candidates = await tx.messMember.findMany({
       where: {
         userId,
+        ...inMess(scope),
         role: "STUDENT",
         wrongNumberAt: null,
         whatsappOptedOutAt: null,
@@ -467,18 +480,18 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** The sender's memberships that may be answered: opted in, meal-eligible, in an ACTIVE mess. */
-  function answerableMemberships(tx: Tx, userId: string) {
+  function answerableMemberships(tx: Tx, userId: string, scope?: string) {
     return tx.messMember.findMany({
-      where: { userId, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } },
+      where: { ...inMess(scope), userId, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } },
       orderBy: [{ messId: "asc" }],
       select: { id: true, messId: true, mess: { select: { timeZone: true } } },
     });
   }
 
   /** A flood guard per sender (hash): answers queued in the last hour. */
-  async function infoRateLimited(tx: Tx, now: Date, senderHash: string): Promise<boolean> {
+  async function infoRateLimited(tx: Tx, now: Date, senderHash: string, scope?: string): Promise<boolean> {
     const since = new Date(now.getTime() - 3_600_000);
-    const answered = await tx.whatsAppInbound.count({ where: { senderHash, outcome: { in: ["INFO_QUEUED", "HELP_FALLBACK"] }, receivedAt: { gt: since } } });
+    const answered = await tx.whatsAppInbound.count({ where: { senderHash, ...inMess(scope), outcome: { in: ["INFO_QUEUED", "HELP_FALLBACK"] }, receivedAt: { gt: since } } });
     return answered >= WHATSAPP_INFO_REPLIES_PER_HOUR;
   }
 
@@ -503,11 +516,11 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP: one in total, it is not mess specific). */
-  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand): Promise<InboundOutcome> {
+  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "INFO_NOT_ALLOWED";
-    const memberships = await answerableMemberships(tx, userId);
+    const memberships = await answerableMemberships(tx, userId, scope);
     if (memberships.length === 0) return "INFO_NOT_ALLOWED";
-    if (await infoRateLimited(tx, now, senderHash)) return "INFO_RATE_LIMITED";
+    if (await infoRateLimited(tx, now, senderHash, scope)) return "INFO_RATE_LIMITED";
     for (const m of cmd.command === "HELP" ? memberships.slice(0, 1) : memberships) {
       let date: string | null = null;
       if (cmd.command === "MENU" || cmd.command === "TIMINGS") {
@@ -520,11 +533,11 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** An opted-in student wrote something we do not understand: show what they can ask, at most once an hour. */
-  async function helpFallback(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string): Promise<InboundOutcome> {
+  async function helpFallback(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "IGNORED";
-    const [first] = await answerableMemberships(tx, userId);
+    const [first] = await answerableMemberships(tx, userId, scope);
     if (!first) return "IGNORED";
-    if (await infoRateLimited(tx, now, senderHash)) return "IGNORED";
+    if (await infoRateLimited(tx, now, senderHash, scope)) return "IGNORED";
     const recent = await tx.whatsAppMessage.findFirst({
       where: { messId: first.messId, memberId: first.id, kind: "STUDENT_INFO", infoTopic: "HELP", createdAt: { gt: new Date(now.getTime() - WHATSAPP_HELP_FALLBACK_INTERVAL_MS) } },
       select: { id: true },
@@ -534,10 +547,10 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     return "HELP_FALLBACK";
   }
 
-  async function requestPass(tx: Tx, now: Date, inboundId: string, userId: string | null): Promise<InboundOutcome> {
+  async function requestPass(tx: Tx, now: Date, inboundId: string, userId: string | null, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "PASS_NOT_ALLOWED";
     const memberships = await tx.messMember.findMany({
-      where: { userId, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } },
+      where: { ...inMess(scope), userId, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } },
       orderBy: [{ messId: "asc" }],
       select: { id: true, messId: true, mess: { select: { timeZone: true } } },
     });

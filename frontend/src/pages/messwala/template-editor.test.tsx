@@ -2,7 +2,7 @@ import type { TemplateMealResponse, TemplateResponse } from "@aaharvatika/shared
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { fail, MESS_A, ok, signedIn, type FakeApi } from "../../test/fake-api";
-import { currentUrl, renderApp } from "../../test/render";
+import { currentUrl, renderApp, openSection } from "../../test/render";
 import { activeMealTypes, BREAKFAST, DINNER, editorPage, LUNCH, MEAL_TYPES, SNACK, template, TEMPLATE, templateList, TEMPLATES, templatesPage } from "../../test/template-fixtures";
 
 const cell = (weekday: number, mealTypeId: string, mealTypeName: string, names: string[], o: Partial<TemplateMealResponse> = {}): TemplateMealResponse => ({
@@ -351,6 +351,7 @@ describe("leaving through the main navigation", () => {
     navSetup();
     const { user } = renderApp(editorPage());
     await screen.findByLabelText(/Description/);
+    await openSection(user, "Mess management");
     await user.click(within(mainNav()).getByRole("link", { name: "Students" }));
     await waitFor(() => expect(currentUrl()).toBe(studentsPage));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -360,6 +361,7 @@ describe("leaving through the main navigation", () => {
     navSetup();
     const { user } = renderApp(editorPage());
     await user.type(await screen.findByLabelText(/Description/), "Exam fortnight");
+    await openSection(user, "Mess management");
     await user.click(within(mainNav()).getByRole("link", { name: "Students" }));
     const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
     expect(currentUrl()).toBe(editorPage());
@@ -375,6 +377,7 @@ describe("leaving through the main navigation", () => {
     navSetup();
     const { user } = renderApp(editorPage());
     await user.type(await screen.findByLabelText(/Description/), "x");
+    await openSection(user, "Meals");
     await user.click(within(mainNav()).getByRole("link", { name: "Menu templates" }));
     const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
     await user.click(within(dialog).getByRole("button", { name: "Leave" }));
@@ -390,6 +393,7 @@ describe("leaving through the main navigation", () => {
     await user.type(await screen.findByLabelText(/Description/), "Saved one");
     await user.click(saveButton());
     expect(await screen.findByText("All changes saved")).toBeTruthy();
+    await openSection(user, "Mess management");
     await user.click(within(mainNav()).getByRole("link", { name: "Students" }));
     await waitFor(() => expect(currentUrl()).toBe(studentsPage));
     expect(screen.queryByRole("dialog")).toBeNull();

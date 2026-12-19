@@ -17,6 +17,7 @@ export const SENSITIVE_KEYS = [
   "otp",
   "phone",
   "databaseUrl",
+  "upiId",
 ];
 
 /**

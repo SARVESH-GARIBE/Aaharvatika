@@ -11,9 +11,16 @@ import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
+import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
+import { alertExpiringBatches } from "./modules/inventory/expiry.js";
+import { createRazorpayClient } from "./modules/razorpay/razorpay.client.js";
+import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
+import { createUpiCipher } from "./modules/upi/upi-cipher.js";
+import { createTokenCipher } from "./modules/whatsapp/connection-cipher.js";
+import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
+import { singleSender, type WhatsAppSenders } from "./modules/whatsapp/senders.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
-import { createMetaProvider } from "./modules/whatsapp/meta-provider.js";
 import { createDisabledProvider, createMockProvider, type WhatsAppProvider } from "./modules/whatsapp/provider.js";
 import { createShutdown } from "./shared/shutdown.js";
 
@@ -47,6 +54,25 @@ const PRODUCTION_HEALTH_CHECK_TIMEOUT_MS = 10_000;
 const checkDatabase = createDatabaseHealthCheck(prisma, logger, { timeoutMs: PRODUCTION_HEALTH_CHECK_TIMEOUT_MS });
 // Live in-app notifications: one LISTEN connection (needs a session-mode / direct database URL to receive).
 const notificationHub = createPgNotificationHub(env.DATABASE_URL, logger);
+const upiCipher = env.UPI_ENCRYPTION_KEYS ? createUpiCipher(env.UPI_ENCRYPTION_KEYS) : null;
+if (!upiCipher) logger.warn("UPI_ENCRYPTION_KEYS is not set: messwalas cannot save a UPI ID");
+const razorpayConfig = razorpayConfigForServer(env);
+if (razorpayConfig.status === "invalid") logger.warn({ problems: razorpayConfig.problems }, "Razorpay payments are off: the configuration is incomplete");
+const signupConfig: ConnectionConfig | null =
+  env.WHATSAPP_PROVIDER === "meta" && env.WHATSAPP_TOKEN_KEYS
+    ? {
+        ...(env.WHATSAPP_APP_ID && env.WHATSAPP_ES_CONFIG_ID ? { appId: env.WHATSAPP_APP_ID, configId: env.WHATSAPP_ES_CONFIG_ID } : {}),
+        appSecret: env.WHATSAPP_APP_SECRET ?? "",
+        graphVersion: env.WHATSAPP_GRAPH_API_VERSION,
+        cipher: createTokenCipher(env.WHATSAPP_TOKEN_KEYS),
+        templateLanguage: env.WHATSAPP_TEMPLATE_LANGUAGE,
+        templates: {
+          ...(env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED ? { COLLECTION_CONFIRMED: env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED } : {}),
+          ...(env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE ? { SHORTAGE_NOTICE: env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE } : {}),
+        },
+      }
+    : null;
+
 const app = createApp({
   logger,
   prisma,
@@ -58,16 +84,23 @@ const app = createApp({
       ? { emailSender: createConsoleSender(logger) }
       : {}),
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
+  ...(upiCipher ? { upiCipher } : {}),
+  ...(razorpayConfig.status === "on"
+    ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
+    : {}),
+  ...(env.EXPENSE_AI_STRUCTURING === "true" && env.GEMINI_API_KEY ? { receiptStructurer: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
   config: {
+    emailVerification: env.REQUIRE_EMAIL_VERIFICATION === "true",
     sessionTtlMs: env.SESSION_TTL_HOURS * 60 * 60 * 1000,
     cookieSecure: env.COOKIE_SECURE,
     trustProxyHops: env.TRUST_PROXY_HOPS,
     passwordHashing: DEFAULT_SCRYPT_PARAMS,
     authRateLimits: DEFAULT_AUTH_RATE_LIMITS,
-    whatsappNluEnabled: env.WHATSAPP_NLU_ENABLED === "true" && Boolean(env.GEMINI_API_KEY),
-    whatsappDeliveryEnabled: env.WHATSAPP_PROVIDER !== "disabled",
+    whatsappDeliveryEnabled: env.WHATSAPP_PROVIDER === "mock",
+    ...(signupConfig ? { whatsappSignup: signupConfig } : {}),
+      ...(env.DEMO_ACCOUNT_PASSWORD ? { demoPassword: env.DEMO_ACCOUNT_PASSWORD } : {}),
     ...(env.WHATSAPP_PROVIDER === "meta"
-      ? { whatsappWebhook: { appSecret: env.WHATSAPP_APP_SECRET ?? "", verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "", phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "" } }
+      ? { whatsappWebhook: { appSecret: env.WHATSAPP_APP_SECRET ?? "", verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "" } }
       : {}),
   },
 });
@@ -115,28 +148,29 @@ const outboxSweep = setInterval(() => {
 }, OUTBOX_SWEEP_MS);
 outboxSweep.unref();
 
-// WhatsApp delivery (W2). With the provider disabled nothing is sent and the sweep does not run.
-function createWhatsAppProvider(): WhatsAppProvider {
-  if (env.WHATSAPP_PROVIDER === "mock") return createMockProvider();
-  if (env.WHATSAPP_PROVIDER !== "meta") return createDisabledProvider();
-  const templates = {
-    ...(env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED ? { COLLECTION_CONFIRMED: env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED } : {}),
-    ...(env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE ? { SHORTAGE_NOTICE: env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE } : {}),
-  };
-  if (!templates.SHORTAGE_NOTICE) logger.warn("WhatsApp: no approved shortage template; notices reach only students who wrote in the last 24 hours");
-  return createMetaProvider({
-    accessToken: env.WHATSAPP_ACCESS_TOKEN ?? "",
-    phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "",
-    apiVersion: env.WHATSAPP_GRAPH_API_VERSION,
-    templateLanguage: env.WHATSAPP_TEMPLATE_LANGUAGE,
-    templates,
-  });
+// Hourly housekeeping: expiry alerts for inventory batches, and unsaved receipt photos older than a day.
+const HOUSEKEEPING_MS = 60 * 60_000;
+function housekeeping(): void {
+  alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
+  purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
 }
-const whatsappProvider = createWhatsAppProvider();
-const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappProvider, createMealsService(prisma));
-const ownerDispatcher = createOwnerDispatcher(prisma, whatsappProvider);
+const housekeepingSweep = setInterval(housekeeping, HOUSEKEEPING_MS);
+housekeepingSweep.unref();
+setTimeout(housekeeping, 15_000).unref();
+
+// WhatsApp delivery (W2). Each mess sends from its own connected number; there is no platform-wide sender. With
+// nothing configured, nothing is sent and the sweep does not run.
+function createSenders(): WhatsAppSenders {
+  if (env.WHATSAPP_PROVIDER === "mock") return singleSender(createMockProvider());
+  if (!signupConfig) return singleSender(createDisabledProvider());
+  if (!signupConfig.templates?.SHORTAGE_NOTICE) logger.warn("WhatsApp: no approved shortage template; notices reach only students who wrote in the last 24 hours");
+  return createConnectionService(prisma, signupConfig).senders();
+}
+const whatsappSenders = createSenders();
+const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma));
+const ownerDispatcher = createOwnerDispatcher(prisma, whatsappSenders);
 let dispatching = false;
-const whatsappSweep = whatsappProvider.enabled
+const whatsappSweep = whatsappSenders.enabled
   ? setInterval(() => {
       if (dispatching) return;
       dispatching = true;
@@ -149,7 +183,7 @@ const whatsappSweep = whatsappProvider.enabled
           cancelled: students.cancelled + owners.cancelled,
         }))
         .then((r) => {
-          if (r.sent + r.failed + r.retried + r.cancelled > 0) logger.info({ whatsapp: r, provider: whatsappProvider.name }, "WhatsApp sweep");
+          if (r.sent + r.failed + r.retried + r.cancelled > 0) logger.info({ whatsapp: r, provider: whatsappSenders.name }, "WhatsApp sweep");
         })
         .catch((err: unknown) => logger.error({ err }, "WhatsApp sweep failed"))
         .finally(() => {
@@ -158,12 +192,13 @@ const whatsappSweep = whatsappProvider.enabled
     }, WHATSAPP_SWEEP_MS)
   : null;
 whatsappSweep?.unref();
-if (whatsappProvider.name === "mock") logger.warn("WHATSAPP_PROVIDER=mock: messages are recorded in memory only and never reach anyone");
+if (whatsappSenders.name === "mock") logger.warn("WHATSAPP_PROVIDER=mock: messages are recorded in memory only and never reach anyone");
 
 const shutdown = createShutdown({
   server,
   disconnect: () => {
     clearInterval(outboxSweep);
+    clearInterval(housekeepingSweep);
     if (whatsappSweep) clearInterval(whatsappSweep);
     return notificationHub.close().then(() => prisma.$disconnect());
   },

@@ -82,13 +82,21 @@ model User {
   whatsappOwnerLinks       WhatsAppOwnerLink[]
   whatsappOwnerLinkCodes   WhatsAppOwnerLinkCode[]
   whatsappOwnerActions     WhatsAppOwnerAction[]
+  whatsappConnections      WhatsAppConnection[]
   shortagesReported        MealShortage[]                 @relation("ShortageReporter")
   shortagesDecided         MealShortage[]                 @relation("ShortageDecider")
   cookingStatusesUpdated   MealCookingStatus[]            @relation("CookingStatusUpdater")
 
-  notificationReads      NotificationRead[]
-  inventoryItemsCreated  InventoryItem[]    @relation("InventoryItemCreator")
-  stockMovementsRecorded StockMovement[]    @relation("StockMovementRecorder")
+  notificationReads       NotificationRead[]
+  inventoryItemsCreated   InventoryItem[]    @relation("InventoryItemCreator")
+  stockMovementsRecorded  StockMovement[]    @relation("StockMovementRecorder")
+  expensesCreated         Expense[]          @relation("ExpenseCreator")
+  expensesVoided          Expense[]          @relation("ExpenseVoider")
+  expenseReceipts         ExpenseReceipt[]
+  expenseRevisions        ExpenseRevision[]
+  batchesCleared          InventoryBatch[]   @relation("BatchClearer")
+  razorpayOrdersCreated   RazorpayOrder[]    @relation("RazorpayOrderCreator")
+  studentBillLinksCreated StudentBillLink[]  @relation("StudentBillLinkCreator")
 
   @@map("users")
 }
@@ -190,6 +198,8 @@ model Mess {
   whatsappMessages            WhatsAppMessage[]
   whatsappOwnerMessages       WhatsAppOwnerMessage[]
   whatsappOwnerActions        WhatsAppOwnerAction[]
+  whatsappConnections         WhatsAppConnection[]
+  whatsappInbound             WhatsAppInbound[]
   mealShortages               MealShortage[]
   mealCookingStatuses         MealCookingStatus[]
   notifications               Notification[]
@@ -197,6 +207,13 @@ model Mess {
   stockMovements              StockMovement[]
   assistantUsage              AssistantUsage[]
   staffAttendance             StaffAttendance[]
+  expenses                    Expense[]
+  expenseReceipts             ExpenseReceipt[]
+  inventoryBatches            InventoryBatch[]
+  razorpayOrders              RazorpayOrder[]
+  razorpayPayments            RazorpayPayment[]
+  upiAccounts                 MessUpiAccount[]
+  studentBillLinks            StudentBillLink[]
 
   @@map("messes")
 }
@@ -253,6 +270,9 @@ model MessMember {
   // One membership per person per mess is a PARTIAL unique index in the migration
   // (mess_members_one_current, WHERE wrong_number_at IS NULL), which Prisma cannot declare.
   // Likewise one ACTIVE kitchen membership per user across all messes (mess_members_one_active_kitchen).
+  razorpayOrders RazorpayOrder[]
+  billLinks      StudentBillLink[]
+
   @@unique([messId, id])
   @@index([userId])
   @@index([messId, role])
@@ -952,13 +972,14 @@ model Payment {
   createdBy           String        @map("created_by") @db.Uuid
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  mess              Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
-  member            MessMember    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
-  creator           User          @relation("PaymentRecorder", fields: [createdBy], references: [id], onDelete: Restrict)
-  possibleDuplicate Payment?      @relation("PaymentPossibleDuplicate", fields: [messId, possibleDuplicateOf], references: [messId, id], onDelete: Restrict)
-  flaggedDuplicates Payment[]     @relation("PaymentPossibleDuplicate")
+  mess              Mess             @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member            MessMember       @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  creator           User             @relation("PaymentRecorder", fields: [createdBy], references: [id], onDelete: Restrict)
+  possibleDuplicate Payment?         @relation("PaymentPossibleDuplicate", fields: [messId, possibleDuplicateOf], references: [messId, id], onDelete: Restrict)
+  flaggedDuplicates Payment[]        @relation("PaymentPossibleDuplicate")
   refunds           Refund[]
   ledgerEntries     LedgerEntry[]
+  razorpayPayment   RazorpayPayment?
 
   @@unique([messId, id])
   @@unique([messId, idempotencyKey])
@@ -1461,6 +1482,8 @@ model WhatsAppInbound {
   /// SHA-256 of the sender's E.164 number (rate limiting without storing the number again).
   senderHash        String   @map("sender_hash") @db.Char(64)
   userId            String?  @map("user_id") @db.Uuid
+  /// The mess whose connected number received the message. Null only for messages from before per-mess numbers.
+  messId            String?  @map("mess_id") @db.Uuid
   /// Student: JOIN | STOP | PASS | MENU | TIMINGS | DUES | PLAN | HELP | OTHER.
   /// Messwala (Phase 2A): LINK | UNLINK | O_MESS | O_HELP | O_TODAY | O_ATTEND | O_REVENUE | O_DUES | O_STUDENT | O_MENU | O_STOCK | O_OTHER.
   command           String   @db.VarChar(16)
@@ -1469,6 +1492,7 @@ model WhatsAppInbound {
   receivedAt        DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
 
   user          User?                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  mess          Mess?                  @relation(fields: [messId], references: [id], onDelete: Restrict)
   consents      WhatsAppConsent[]
   messages      WhatsAppMessage[]
   ownerMessages WhatsAppOwnerMessage[]
@@ -1529,6 +1553,39 @@ model WhatsAppMessage {
   @@index([messId, createdAt])
   @@index([messId, memberId, createdAt])
   @@map("whatsapp_messages")
+}
+
+// ───────────── Each mess's own WhatsApp Business number (Embedded Signup) ─────────────
+
+/// The number a mess connected through Meta. Messages to it belong to that mess, and that mess's replies leave from it.
+/// The business token is stored encrypted and is erased on disconnect. Hand-written in the migration: one live
+/// connection per mess and per phone number id, and the token/disconnect CHECK. A row is never deleted.
+model WhatsAppConnection {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  messId             String    @map("mess_id") @db.Uuid
+  wabaId             String    @map("waba_id") @db.VarChar(32)
+  phoneNumberId      String    @map("phone_number_id") @db.VarChar(32)
+  displayPhoneNumber String    @map("display_phone_number") @db.VarChar(32)
+  verifiedName       String?   @map("verified_name") @db.VarChar(128)
+  tokenCiphertext    Bytes?    @map("token_ciphertext")
+  tokenNonce         Bytes?    @map("token_nonce")
+  tokenTag           Bytes?    @map("token_tag")
+  keyVersion         Int?      @map("key_version")
+  tokenExpiresAt     DateTime? @map("token_expires_at") @db.Timestamptz(3)
+  /// Set when Meta refuses the token or removes our access; cleared by connecting again.
+  needsReconnectAt   DateTime? @map("needs_reconnect_at") @db.Timestamptz(3)
+  problem            String?   @db.VarChar(40)
+  connectedById      String    @map("connected_by_id") @db.Uuid
+  connectedAt        DateTime  @default(now()) @map("connected_at") @db.Timestamptz(3)
+  lastCheckedAt      DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  disconnectedAt     DateTime? @map("disconnected_at") @db.Timestamptz(3)
+
+  mess        Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
+  connectedBy User @relation(fields: [connectedById], references: [id], onDelete: Restrict)
+
+  @@index([messId])
+  @@index([wabaId])
+  @@map("whatsapp_connections")
 }
 
 // ───────────── Messwala WhatsApp assistant (Phase 2A) ─────────────
@@ -1816,9 +1873,10 @@ model InventoryItem {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  mess      Mess            @relation(fields: [messId], references: [id], onDelete: Restrict)
-  creator   User            @relation("InventoryItemCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  mess      Mess             @relation(fields: [messId], references: [id], onDelete: Restrict)
+  creator   User             @relation("InventoryItemCreator", fields: [createdBy], references: [id], onDelete: Restrict)
   movements StockMovement[]
+  batches   InventoryBatch[]
 
   @@unique([messId, id])
   @@index([messId, archivedAt])
@@ -1846,9 +1904,12 @@ model StockMovement {
   /// Database clock (trigger).
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  mess     Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
-  item     InventoryItem @relation(fields: [messId, itemId], references: [messId, id], onDelete: Restrict)
-  recorder User          @relation("StockMovementRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  mess           Mess            @relation(fields: [messId], references: [id], onDelete: Restrict)
+  item           InventoryItem   @relation(fields: [messId, itemId], references: [messId, id], onDelete: Restrict)
+  recorder       User            @relation("StockMovementRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  expenseLine    ExpenseLine?
+  batch          InventoryBatch? @relation("BatchReceipt")
+  discardedBatch InventoryBatch? @relation("BatchDiscard")
 
   @@index([messId, createdAt, id])
   @@index([messId, itemId, createdAt, id])
@@ -1920,4 +1981,260 @@ model EmailVerification {
 
   @@index([createdAt])
   @@map("email_verifications")
+}
+
+// ───────────── Expenses (messwala only; separate from the students' billing ledger) ─────────────
+
+enum ExpenseCategory {
+  GROCERY
+  VEGETABLES
+  DAIRY
+  GAS_FUEL
+  UTILITIES
+  RENT
+  SALARY
+  EQUIPMENT
+  MAINTENANCE
+  OTHER
+
+  @@map("expense_category")
+}
+
+enum ExpensePaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  CREDIT
+  OTHER
+
+  @@map("expense_payment_method")
+}
+
+/// A receipt photo, kept in the database so it is scoped, backed up and access-controlled with the mess.
+model ExpenseReceipt {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  messId    String   @map("mess_id") @db.Uuid
+  mimeType  String   @map("mime_type") @db.VarChar(32)
+  /// SHA-256 of the image, to notice the same photo twice.
+  sha256    String   @db.Char(64)
+  data      Bytes
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess     Mess     @relation(fields: [messId], references: [id], onDelete: Restrict)
+  uploader User     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  expense  Expense?
+
+  @@unique([messId, id])
+  @@index([messId, sha256])
+  @@index([messId, createdAt])
+  @@map("expense_receipts")
+}
+
+/// Never deleted: a wrong one is corrected (with history) or voided.
+model Expense {
+  id            String               @id @default(uuid(7)) @db.Uuid
+  messId        String               @map("mess_id") @db.Uuid
+  vendor        String               @db.VarChar(120)
+  spentOn       DateTime             @map("spent_on") @db.Date
+  category      ExpenseCategory
+  paymentMethod ExpensePaymentMethod @map("payment_method")
+  totalPaise    BigInt               @map("total_paise")
+  taxPaise      BigInt               @default(0) @map("tax_paise")
+  notes         String?              @db.VarChar(500)
+  receiptId     String?              @map("receipt_id") @db.Uuid
+  version       Int                  @default(1)
+  voidedAt      DateTime?            @map("voided_at") @db.Timestamptz(3)
+  voidedBy      String?              @map("voided_by") @db.Uuid
+  voidReason    String?              @map("void_reason") @db.VarChar(200)
+  createdBy     String               @map("created_by") @db.Uuid
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess      Mess              @relation(fields: [messId], references: [id], onDelete: Restrict)
+  receipt   ExpenseReceipt?   @relation(fields: [messId, receiptId], references: [messId, id], onDelete: Restrict)
+  creator   User              @relation("ExpenseCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  voider    User?             @relation("ExpenseVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
+  lines     ExpenseLine[]
+  revisions ExpenseRevision[]
+
+  @@unique([messId, id])
+  @@unique([messId, receiptId])
+  @@index([messId, spentOn, id])
+  @@map("expenses")
+}
+
+model ExpenseLine {
+  id              String  @id @default(uuid(7)) @db.Uuid
+  messId          String  @map("mess_id") @db.Uuid
+  expenseId       String  @map("expense_id") @db.Uuid
+  position        Int
+  name            String  @db.VarChar(120)
+  quantityMilli   BigInt? @map("quantity_milli")
+  unitPricePaise  BigInt? @map("unit_price_paise")
+  amountPaise     BigInt  @map("amount_paise")
+  /// The one inventory purchase made from this line; unique, so a line is never stocked twice.
+  stockMovementId String? @unique @map("stock_movement_id") @db.Uuid
+
+  expense       Expense        @relation(fields: [messId, expenseId], references: [messId, id], onDelete: Restrict)
+  stockMovement StockMovement? @relation(fields: [stockMovementId], references: [id], onDelete: Restrict)
+
+  @@index([messId, expenseId])
+  @@map("expense_lines")
+}
+
+/// Append-only history (trigger): the expense as it was after each change.
+model ExpenseRevision {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  messId    String   @map("mess_id") @db.Uuid
+  expenseId String   @map("expense_id") @db.Uuid
+  version   Int
+  action    String   @db.VarChar(16)
+  changes   Json
+  snapshot  Json
+  changedBy String   @map("changed_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  expense Expense @relation(fields: [messId, expenseId], references: [messId, id], onDelete: Restrict)
+  changer User    @relation(fields: [changedBy], references: [id], onDelete: Restrict)
+
+  @@index([messId, expenseId, createdAt])
+  @@map("expense_revisions")
+}
+
+enum InventoryBatchStatus {
+  ACTIVE
+  USED
+  DISCARDED
+
+  @@map("inventory_batch_status")
+}
+
+/// An expiry reminder for one purchase. It does NOT hold stock: balances come only from stock_movements.
+model InventoryBatch {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  messId            String               @map("mess_id") @db.Uuid
+  itemId            String               @map("item_id") @db.Uuid
+  /// The purchase or stock-in that brought the batch.
+  movementId        String               @unique @map("movement_id") @db.Uuid
+  quantityMilli     BigInt               @map("quantity_milli")
+  expiresOn         DateTime             @map("expires_on") @db.Date
+  status            InventoryBatchStatus @default(ACTIVE)
+  /// Set when the one expiry alert for this batch was raised.
+  alertedAt         DateTime?            @map("alerted_at") @db.Timestamptz(3)
+  clearedAt         DateTime?            @map("cleared_at") @db.Timestamptz(3)
+  clearedBy         String?              @map("cleared_by") @db.Uuid
+  /// DISCARDED only: the wastage movement.
+  discardMovementId String?              @unique @map("discard_movement_id") @db.Uuid
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess            Mess           @relation(fields: [messId], references: [id], onDelete: Restrict)
+  item            InventoryItem  @relation(fields: [messId, itemId], references: [messId, id], onDelete: Restrict)
+  movement        StockMovement  @relation("BatchReceipt", fields: [movementId], references: [id], onDelete: Restrict)
+  discardMovement StockMovement? @relation("BatchDiscard", fields: [discardMovementId], references: [id], onDelete: Restrict)
+  clearer         User?          @relation("BatchClearer", fields: [clearedBy], references: [id], onDelete: Restrict)
+
+  @@index([messId, status, expiresOn])
+  @@map("inventory_batches")
+}
+
+// ───────────── Razorpay (Test Mode): orders and payment attempts. Money itself lives only in payments/ledger_entries. ─────────────
+
+enum RazorpayPaymentStatus {
+  PENDING
+  FAILED
+  CAPTURED
+  RECORDED
+  NEEDS_REVIEW
+
+  @@map("razorpay_payment_status")
+}
+
+/// A Razorpay order for one student's outstanding balance at the time it was created.
+model RazorpayOrder {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  messId          String   @map("mess_id") @db.Uuid
+  memberId        String   @map("member_id") @db.Uuid
+  providerOrderId String   @unique @map("provider_order_id") @db.VarChar(64)
+  amountPaise     BigInt   @map("amount_paise")
+  /// SHA-256 of the student's pay token; the token itself is never stored.
+  tokenHash       String   @unique @map("token_hash") @db.Char(64)
+  expiresAt       DateTime @map("expires_at") @db.Timestamptz(3)
+  createdBy       String   @map("created_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess     Mess              @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member   MessMember        @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  creator  User              @relation("RazorpayOrderCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  payments RazorpayPayment[]
+
+  @@unique([messId, id])
+  @@index([messId, memberId, createdAt])
+  @@map("razorpay_orders")
+}
+
+/// One Razorpay payment attempt, as reported by signed webhooks. RECORDED = it has its row in `payments`.
+model RazorpayPayment {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  messId            String                @map("mess_id") @db.Uuid
+  orderId           String                @map("order_id") @db.Uuid
+  providerPaymentId String                @unique @map("provider_payment_id") @db.VarChar(64)
+  status            RazorpayPaymentStatus
+  amountPaise       BigInt                @map("amount_paise")
+  currency          String                @db.VarChar(8)
+  method            String                @db.VarChar(32)
+  paidAt            DateTime              @map("paid_at") @db.Timestamptz(3)
+  /// Why it is not recorded yet (CAPTURED) or will not be recorded automatically (NEEDS_REVIEW). A code, never provider text.
+  problem           String?               @db.VarChar(64)
+  paymentId         String?               @unique @map("payment_id") @db.Uuid
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess    Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  order   RazorpayOrder @relation(fields: [messId, orderId], references: [messId, id], onDelete: Restrict)
+  payment Payment?      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([messId, status, createdAt])
+  @@map("razorpay_payments")
+}
+
+// ───────────── Direct UPI payment (student → messwala). No money and no payment state is stored here. ─────────────
+
+/// The UPI IDs a mess can be paid on, encrypted with AES-256-GCM (modules/upi/upi-cipher.ts). Exactly one is primary
+/// whenever there are any (a partial unique index allows at most one); students' QR codes use the primary.
+model MessUpiAccount {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  messId     String   @map("mess_id") @db.Uuid
+  isPrimary  Boolean  @default(false) @map("is_primary")
+  /// Legacy plaintext, only for rows saved before encryption and not yet backfilled. A trigger refuses new values.
+  upiId      String?  @map("upi_id") @db.VarChar(256)
+  ciphertext Bytes?
+  nonce      Bytes?
+  authTag    Bytes?   @map("auth_tag")
+  keyVersion Int?     @map("key_version")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
+
+  @@index([messId, createdAt])
+  @@map("mess_upi_accounts")
+}
+
+/// The one live link to a student's bill page; only the token's SHA-256 is stored.
+model StudentBillLink {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  messId    String   @map("mess_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess    Mess       @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member  MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  creator User       @relation("StudentBillLinkCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, memberId])
+  @@map("student_bill_links")
 }

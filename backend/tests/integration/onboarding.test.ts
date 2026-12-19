@@ -62,23 +62,24 @@ beforeEach(async () => {
 });
 
 describe("signup and a new mess", () => {
-  it("a new account creates a mess as its messwala; the mess waits PENDING for the operator, with setup but no students", async () => {
+  it("a new account creates a mess as its messwala; the mess is ACTIVE at once and fully usable, with no approval step", async () => {
     const owner = await person("Newbie");
     const created = await as(owner).post("/api/v1/messes", { name: "Sai Tiffins", timeZone: "Asia/Kolkata" });
     expect(created.status).toBe(201);
-    expect(created.body).toMatchObject({ name: "Sai Tiffins", status: "PENDING", timeZone: "Asia/Kolkata" });
+    expect(created.body).toMatchObject({ name: "Sai Tiffins", status: "ACTIVE", timeZone: "Asia/Kolkata" });
     const id = created.body.id as string;
     const me = await as(owner).get("/api/v1/auth/me");
-    expect(me.body.memberships).toEqual([{ messId: id, messName: "Sai Tiffins", messStatus: "PENDING", role: "MESSWALA" }]);
-    // Setup works while pending: meal types (the three defaults), service windows, staff.
+    expect(me.body.memberships).toEqual([{ messId: id, messName: "Sai Tiffins", messStatus: "ACTIVE", role: "MESSWALA" }]);
+    // Setup works: meal types (the three defaults), service windows, staff.
     const types = await as(owner).get(`/api/v1/messes/${id}/meal-types`);
     expect(types.status).toBe(200);
     expect(types.body.items.map((t: { name: string }) => t.name)).toEqual(["Breakfast", "Lunch", "Dinner"]);
     expect((await as(owner).post(`/api/v1/messes/${id}/members`, { email: (await person("Cook")).email, role: "KITCHEN_STAFF" })).status).toBe(201);
-    // Operational data waits for approval; nothing the messwala sends can approve it.
-    expect((await as(owner).post(students(id), { name: "Ravi", phone: national(1) })).body.error.code).toBe("MESS_NOT_ACTIVE");
-    expect((await as(owner).post(`${students(id)}/import`, { rows: [{ line: 2, name: "Ravi", phone: national(1) }] })).body.error.code).toBe("MESS_NOT_ACTIVE");
-    expect((await as(owner).post("/api/v1/messes", { name: "Second", status: "ACTIVE" })).body.status).toBe("PENDING");
+    // Operational data works straight away: students can be added, with no operator approval.
+    expect((await as(owner).post(students(id), { name: "Ravi", phone: national(1) })).status).toBe(201);
+    expect((await as(owner).get(students(id))).status).toBe(200);
+    // A client cannot choose the status: the field is ignored, the mess is ACTIVE either way.
+    expect((await as(owner).post("/api/v1/messes", { name: "Second", status: "SUSPENDED" })).body.status).toBe("ACTIVE");
   });
 
   it("a mess is in a Maharashtra city: set at creation or in setup, audited, and anything else is refused", async () => {

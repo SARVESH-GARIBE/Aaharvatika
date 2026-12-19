@@ -45,6 +45,15 @@ const REASONS: Record<string, string> = {
   MESS_NOT_ACTIVE: "the mess is not active",
 };
 
+/** What is submitted to Meta for each mess, with sample values. Parameter order as documented above. */
+export const TEMPLATE_DEFINITIONS = {
+  COLLECTION_CONFIRMED: { text: "Hello from {{1}}: your {{2}} for {{3}} was collected at {{4}}. Thank you.", example: ["Annapurna Mess", "Lunch", "Sat, 19 Dec", "13:05"] },
+  SHORTAGE_NOTICE: {
+    text: "Notice from {{1}}: {{2}} on {{3}} has run short ({{4}}). If you have not collected your meal yet, please check with the mess.",
+    example: ["Annapurna Mess", "Lunch", "Sat, 19 Dec", "Dal"],
+  },
+} as const;
+
 const day = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 const time = (at: Date, timeZone: string) => at.toLocaleTimeString("en-IN", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const shortOf = (items: string[]) => (items.length ? items.join(", ") : "some dishes");

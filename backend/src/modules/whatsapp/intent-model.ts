@@ -13,7 +13,7 @@ import type { OwnerCommand } from "./owner-intents.js";
  *  - It can never produce JOIN, STOP, LINK, UNLINK, MESS, YES, NO, or any command that changes something: students
  *    get questions and PASS; messwalas get read-only questions. Changes stay keyword-only and need `YES <code>`.
  *  - Bounded cost: a global and a per-sender limit; over the limit, or on any failure, the answer is "not understood".
- *  - It is off unless WHATSAPP_NLU_ENABLED=true and a Gemini key is configured.
+ *  - NOT CONNECTED: nothing in the app creates these resolvers yet, so only keyword commands are understood.
  */
 
 const MAX_TEXT = 300;

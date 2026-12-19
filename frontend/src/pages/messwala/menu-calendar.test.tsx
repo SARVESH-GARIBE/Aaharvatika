@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { fail, membership, MESS_A, ok, signedIn, type FakeApi } from "../../test/fake-api";
 import { BREAKFAST, calendarMeal, calendarPage, calendarView, DAY, DAY_API, DAYS, dayPage, dayView, TODAY } from "../../test/menu-day-fixtures";
-import { currentUrl, renderApp } from "../../test/render";
+import { currentUrl, renderApp, openSection } from "../../test/render";
 import { publishedMenus } from "../../test/publishing-fixtures";
 import { activeMealTypes, MEAL_TYPES } from "../../test/template-fixtures";
 
@@ -23,6 +23,7 @@ describe("the menu calendar", () => {
     });
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 20, offset: 0 }));
     const { user } = renderApp(`/m/${MESS_A}/students`);
+    await openSection(user, "Meals");
     await user.click(await screen.findByRole("link", { name: "Menus" }));
     expect(await screen.findByRole("heading", { name: "Menus", level: 1 })).toBeTruthy();
     expect(currentUrl()).toBe(calendarPage);

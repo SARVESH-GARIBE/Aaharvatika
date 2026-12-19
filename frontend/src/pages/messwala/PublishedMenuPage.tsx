@@ -35,7 +35,7 @@ export function PublishedMenuPage() {
   if (membership.messStatus !== "ACTIVE") {
     return (
       <Alert tone="info" title="This mess is not active yet">
-        Nothing has been published: menus can be published once the mess is approved.
+        Nothing has been published: menus can be published once the mess is active.
       </Alert>
     );
   }

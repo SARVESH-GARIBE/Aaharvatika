@@ -8,6 +8,7 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { buttonClass, linkClass } from "../../components/ui/styles";
 import { analyticsCsvUrl } from "../../features/analytics/analytics.api";
+import { CustomRange } from "../../features/analytics/CustomRange";
 import { useAnalytics } from "../../features/analytics/analytics.queries";
 import { ColumnChart, type ChartSeries } from "../../features/analytics/ColumnChart";
 import { compactRupees, countText, growthText, longBucketLabel, shiftDay, shortBucketLabel } from "../../features/analytics/format";
@@ -38,8 +39,8 @@ export function AnalyticsPage() {
   }
   if (membership.messStatus !== "ACTIVE") {
     return (
-      <Alert tone="warning" title="Waiting for approval">
-        Analytics are available once this mess has been approved.
+      <Alert tone="warning" title="This mess is not active">
+        Analytics are available once this mess is active.
       </Alert>
     );
   }
@@ -81,6 +82,8 @@ function Analytics({ messId }: { messId: string }) {
         }
       />
 
+      {a ? <CustomRange from={a.range.from} to={a.range.to} today={a.businessDate} onApply={({ from, to }) => set({ from, to })} /> : null}
+
       {query.isPending ? (
         <ListSkeleton label="Loading analytics…" rows={4} />
       ) : query.isError && !a ? (
@@ -93,7 +96,7 @@ function Analytics({ messId }: { messId: string }) {
           {query.isError ? <Alert tone="error">{describeError(query.error).message}</Alert> : null}
           <Kpis a={a} messId={messId} />
           <Charts a={a} selected={selected} onSelect={(k) => setSelected((s) => (s === k ? null : k))} />
-          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
             <MealPerformance a={a} />
             <Balances a={a} messId={messId} />
             <Section title="Breakdown">
@@ -187,7 +190,7 @@ function Charts({ a, selected, onSelect }: { a: AnalyticsResponse; selected: str
     [],
   );
   return (
-    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
       <Section title="Money">
         <ColumnChart title="Billed vs received" buckets={a.buckets} series={money} format={formatPaise} axisFormat={compactRupees} {...labels} />
       </Section>

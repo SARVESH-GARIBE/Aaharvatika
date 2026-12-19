@@ -21,8 +21,11 @@ import type { InboundMessage } from "./whatsapp.service.js";
  */
 
 export interface WebhookEvents {
-  messages: InboundMessage[];
-  statuses: Array<{ providerMessageId: string; status: DeliveryStatus; at: Date; errorCode?: string }>;
+  /** `phoneNumberId` is the business number the message was sent TO: it decides the mess. */
+  messages: Array<InboundMessage & { phoneNumberId: string }>;
+  statuses: Array<{ providerMessageId: string; status: DeliveryStatus; at: Date; errorCode?: string; phoneNumberId: string }>;
+  /** WhatsApp Business accounts that removed our access. */
+  removedAccounts: string[];
 }
 
 const STATUS: Record<string, DeliveryStatus> = { delivered: "DELIVERED", read: "READ", failed: "FAILED" };
@@ -40,15 +43,23 @@ export function verifySignature(raw: Buffer, header: string | undefined, appSecr
 const asArray = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null) : []);
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
-/** The events of one webhook payload for OUR phone number; anything else is ignored. */
-export function parseWebhook(payload: unknown, phoneNumberId: string): WebhookEvents {
-  const out: WebhookEvents = { messages: [], statuses: [] };
+const REMOVAL_EVENTS = new Set(["PARTNER_REMOVED", "ACCOUNT_OFFBOARDED"]);
+
+/** The events of one webhook payload, each tagged with the business number it belongs to. */
+export function parseWebhook(payload: unknown): WebhookEvents {
+  const out: WebhookEvents = { messages: [], statuses: [], removedAccounts: [] };
   if (typeof payload !== "object" || payload === null || (payload as { object?: unknown }).object !== "whatsapp_business_account") return out;
   for (const entry of asArray((payload as { entry?: unknown }).entry)) {
     for (const change of asArray(entry["changes"])) {
-      if (change["field"] !== "messages") continue;
       const value = (change["value"] ?? {}) as Record<string, unknown>;
-      if (str((value["metadata"] as Record<string, unknown> | undefined)?.["phone_number_id"]) !== phoneNumberId) continue;
+      if ((change["field"] === "account_update" || change["field"] === "account_offboarded") && REMOVAL_EVENTS.has(str(value["event"]) ?? "")) {
+        const waba = str((value["waba_info"] as Record<string, unknown> | undefined)?.["waba_id"]) ?? str(entry["id"]);
+        if (waba) out.removedAccounts.push(waba);
+        continue;
+      }
+      if (change["field"] !== "messages") continue;
+      const phoneNumberId = str((value["metadata"] as Record<string, unknown> | undefined)?.["phone_number_id"]);
+      if (!phoneNumberId) continue;
       for (const m of asArray(value["messages"])) {
         const id = str(m["id"]);
         const from = str(m["from"]);
@@ -58,7 +69,7 @@ export function parseWebhook(payload: unknown, phoneNumberId: string): WebhookEv
           str((m["button"] as Record<string, unknown> | undefined)?.["text"]) ??
           str(((m["interactive"] as Record<string, unknown> | undefined)?.["button_reply"] as Record<string, unknown> | undefined)?.["title"]) ??
           ""; // images, voice notes…: recorded once and ignored
-        out.messages.push({ providerMessageId: id, from, text: text.slice(0, 1000) });
+        out.messages.push({ providerMessageId: id, from, text: text.slice(0, 1000), phoneNumberId });
       }
       for (const s of asArray(value["statuses"])) {
         const id = str(s["id"]);
@@ -68,6 +79,7 @@ export function parseWebhook(payload: unknown, phoneNumberId: string): WebhookEv
         const code = asArray(s["errors"])[0]?.["code"];
         out.statuses.push({
           providerMessageId: id,
+          phoneNumberId,
           status,
           at: new Date(seconds * 1000),
           ...(status === "FAILED" ? { errorCode: typeof code === "number" ? mapMetaError(400, code).code : "PROVIDER_FAILED" } : {}),
@@ -81,10 +93,11 @@ export function parseWebhook(payload: unknown, phoneNumberId: string): WebhookEv
 export interface WebhookOptions {
   appSecret: string;
   verifyToken: string;
-  phoneNumberId: string;
+  /** The connected numbers. A number that is not registered here is not ours: its events change nothing. */
+  numbers: { messForNumber(phoneNumberId: string): Promise<string | null>; accessRemoved(wabaId: string): Promise<void> };
   inbound: { handleInbound(m: InboundMessage): Promise<unknown> };
   receipts: {
-    recordStatus(input: WebhookEvents["statuses"][number]): Promise<boolean>;
+    recordStatus(input: Omit<WebhookEvents["statuses"][number], "phoneNumberId">): Promise<boolean>;
     knows(providerMessageId: string): Promise<boolean>;
   };
   logger: Logger;
@@ -128,10 +141,16 @@ export function whatsappWebhookRouter(o: WebhookOptions): Router {
         res.sendStatus(400);
         return;
       }
-      const events = parseWebhook(payload, o.phoneNumberId);
-      for (const m of events.messages) await o.inbound.handleInbound(m);
+      const events = parseWebhook(payload);
+      for (const waba of events.removedAccounts) await o.numbers.accessRemoved(waba);
+      for (const { phoneNumberId, ...m } of events.messages) {
+        // The tenant comes from OUR registration of the number, never from anything else in the payload.
+        const messId = await o.numbers.messForNumber(phoneNumberId);
+        if (messId) await o.inbound.handleInbound({ ...m, messId });
+      }
       let redeliver = false;
-      for (const s of events.statuses) {
+      for (const { phoneNumberId, ...s } of events.statuses) {
+        if (!(await o.numbers.messForNumber(phoneNumberId))) continue;
         if (await o.receipts.recordStatus(s)) continue;
         if (clock().getTime() - s.at.getTime() < FRESH_RECEIPT_MS && !(await o.receipts.knows(s.providerMessageId))) redeliver = true;
       }

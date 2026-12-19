@@ -5,9 +5,11 @@ import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { LogoMark, UndoIcon } from "../components/ui/icons";
 import { Photo } from "../components/ui/Photo";
+import { SearchableSelect } from "../components/ui/SearchableSelect";
 import { backLinkClass, cardClass, glassDark, glassLight, hintClass, inputClass, labelClass, linkClass } from "../components/ui/styles";
 import { AuthShell } from "../features/auth/AuthShell";
-import { useMe, useResendCode, useStartRegistration, useVerifyEmail } from "../features/auth/auth.hooks";
+import { useMe, useRegister, useResendCode, useStartRegistration, useVerifyEmail } from "../features/auth/auth.hooks";
+import { getAuthConfig } from "../features/auth/auth.api";
 import { PasswordInput } from "../components/ui/PasswordInput";
 import { useCreateMess } from "../features/mess/mess.queries";
 import { describeError } from "../lib/errors";
@@ -29,6 +31,9 @@ function ErrorBox({ message, requestId }: { message: string; requestId?: string 
 export function SignupPage() {
   const me = useMe();
   const start = useStartRegistration();
+  const direct = useRegister();
+  /** Looking up how sign-up works (code or direct) just before submitting. */
+  const [checking, setChecking] = useState(false);
   const resend = useResendCode();
   const verify = useVerifyEmail();
   const navigate = useNavigate();
@@ -52,7 +57,16 @@ export function SignupPage() {
       return;
     }
     setErrors({});
-    start.mutate(parsed.data, { onSuccess: (r) => (setSent(r), setCode("")) });
+    setChecking(true);
+    // The server says whether an emailed code is needed. If it cannot be asked (an older server), the code flow is
+    // used, as before. Without an email provider the server answers "no code": the account is created directly.
+    getAuthConfig()
+      .then((c) => c.emailVerificationRequired, () => true)
+      .then((needsCode) => {
+        setChecking(false);
+        if (needsCode) start.mutate(parsed.data, { onSuccess: (r) => (setSent(r), setCode("")) });
+        else direct.mutate(parsed.data, { onSuccess: () => void navigate("/", { replace: true }) });
+      });
   }
 
   function submitCode() {
@@ -64,12 +78,12 @@ export function SignupPage() {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (start.isPending || verify.isPending) return;
+    if (checking || start.isPending || direct.isPending || verify.isPending) return;
     if (sent) submitCode();
     else submitDetails();
   }
 
-  const failure = [start, verify, resend].find((m) => m.isError);
+  const failure = [start, direct, verify, resend].find((m) => m.isError);
   const shown = failure ? describeError(failure.error) : null;
   const wait = sent ? Math.max(0, Math.ceil((Date.parse(sent.resendAvailableAt) - now) / 1000)) : 0;
 
@@ -129,7 +143,7 @@ export function SignupPage() {
           <Field id="signup-password" label="Password" error={errors["password"]} hint="At least 10 characters.">
             <PasswordInput id="signup-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={errors["password"] ? true : undefined} />
           </Field>
-          <Button type="submit" variant="primary" loading={start.isPending} className="w-full">
+          <Button type="submit" variant="primary" loading={checking || start.isPending || direct.isPending} className="w-full">
             Create account
           </Button>
           <p className="text-sm text-slate-700">
@@ -169,8 +183,8 @@ function Field({ id, label, error, hint, children }: { id: string; label: string
 }
 
 /**
- * A new messwala creates their mess. It starts PENDING: setup (time zone, meal times, menus, plans, staff) works at
- * once; students and meal operations start after the platform operator approves it.
+ * A new messwala creates their mess. It is ACTIVE at once (no approval step): setup, students and meal operations
+ * are all available straight away.
  */
 export function NewMessPage() {
   const create = useCreateMess();
@@ -210,16 +224,7 @@ export function NewMessPage() {
           <input id="mess-name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} aria-invalid={error ? true : undefined} />
         </Field>
         <Field id="mess-city" label="City" error={cityError ?? undefined}>
-          <select id="mess-city" value={city} onChange={(e) => (setCity(e.target.value), setCityError(null))} className={inputClass} aria-invalid={cityError ? true : undefined}>
-            <option value="" disabled>
-              Choose a city
-            </option>
-            {MAHARASHTRA_CITIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          <SearchableSelect id="mess-city" value={city} onChange={(c) => (setCity(c), setCityError(null))} options={MAHARASHTRA_CITIES} placeholder="Choose a city" invalid={Boolean(cityError)} />
         </Field>
         <Button type="submit" variant="primary" loading={create.isPending} className="w-full">
           Create mess

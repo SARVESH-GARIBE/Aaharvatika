@@ -25,7 +25,7 @@ import {
   TODAY,
   allMealTypes,
 } from "../../test/publishing-fixtures";
-import { currentUrl, renderApp } from "../../test/render";
+import { currentUrl, renderApp, openSection } from "../../test/render";
 
 function setup(memberships = [membership()]): FakeApi {
   const api = signedIn(memberships);
@@ -326,6 +326,7 @@ describe("publishing: mess status, roles and navigation", () => {
     const { user } = renderApp(publishPage);
     await previewNow(user);
 
+    await openSection(user, "Mess management");
     await user.click(screen.getByRole("link", { name: "Students" }));
     const ask = screen.getByRole("dialog", { name: "Leave without saving?" });
     await user.click(within(ask).getByRole("button", { name: "Cancel" }));
@@ -336,6 +337,7 @@ describe("publishing: mess status, roles and navigation", () => {
     expect(screen.getByRole("dialog", { name: "Leave without saving?" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
+    await openSection(user, "Mess management");
     await user.click(screen.getByRole("link", { name: "Students" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Leave" }));
     await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/students`));

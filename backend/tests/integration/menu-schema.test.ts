@@ -549,10 +549,12 @@ describe("service windows", () => {
     const messId = await mkMess("UTC");
     const userId = await mkUser();
     const type = await mkMealType(messId);
+    // "Latest change" is decided by created_at: set it, so two inserts in one millisecond cannot tie on random ids.
+    let change = 0;
     const add = (s: string, e: string, from: string) =>
       prisma.$executeRawUnsafe(
-        `INSERT INTO meal_service_windows (id, mess_id, meal_type_id, starts_at, ends_at, effective_from, created_by)
-         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::time, $5::time, $6::date, $7::uuid)`, randomUUID(), messId, type, s, e, from, userId);
+        `INSERT INTO meal_service_windows (id, mess_id, meal_type_id, starts_at, ends_at, effective_from, created_by, created_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::time, $5::time, $6::date, $7::uuid, now() + make_interval(secs => $8::int))`, randomUUID(), messId, type, s, e, from, userId, ++change);
     const at = async (date: string) => {
       const rows = await prisma.$queryRawUnsafe<{ s: string; e: string }[]>(
         `SELECT to_char(starts_at AT TIME ZONE 'UTC', 'HH24:MI') AS s, to_char(ends_at AT TIME ZONE 'UTC', 'HH24:MI') AS e FROM meal_window($1::uuid, $2::uuid, $3::date)`, messId, type, date);
