@@ -608,8 +608,90 @@ once; a send interrupted by a crash is retried after 5 minutes (its delivery is 
 only the newest pass works). Each inbound provider message id is processed once.
 
 **Provider.** `WHATSAPP_PROVIDER=disabled` (default: nothing is sent, messages wait) or `mock` (development and tests
-only; refused in production). There is no live Meta provider and no inbound webhook route yet; in development,
+only; refused in production). A `meta` provider and signed webhook exist in code (W5) but have no automated tests and have not been run against Meta; in development,
 `npm run whatsapp:inbound -w @aaharvatika/backend -- <phone> "<text>"` simulates one verified inbound message.
+
+## WhatsApp — student questions (Phase 1)
+
+A student who has opted in can ask short questions from the enrolled number. No HTTP route is involved: the sender
+comes from the verified webhook (or `npm run whatsapp:inbound` in development), and every answer goes through the
+same send queue, consent re-check, retries and delivery list as passes. The answer is built **at send time** from
+the same services the panel uses; the queue row stores only the topic (`info_topic`) and, for MENU and TIMINGS, the
+date. No answer text, phone number or amount is stored or logged.
+
+| Topic | Examples (whole message; case, punctuation and filler words are ignored) | Answer |
+|---|---|---|
+| `MENU` | `menu`, `menu tomorrow`, `aaj ka menu`, `kal ka menu`, `आजचा मेनू`, `उद्या चा मेनू` | The day's published meals with times and dishes; closures override (whole day, or the closed meal is marked); "not published yet" otherwise. `MENU` is today, `tomorrow`, `kal`, `udya`, `उद्या` is the mess's next day. A named meal ("dinner menu") shows the whole day. |
+| `TIMINGS` | `timings`, `meal time`, `वेळ`, `समय` | The same day's meal times (only for published meals). |
+| `DUES` | `dues`, `balance`, `payment status`, `mera balance`, `baki kiti ahe`, `बाकी` | The amount owed or the credit, and the last payment (amount and date; a reversed payment does not count). **Never** ledger entries, references or methods. Billing not set up: says so. |
+| `PLAN` | `plan`, `subscription`, `maza plan`, `प्लान` | Plan names and start/end dates of the current and upcoming subscriptions. No prices, no add-ons. |
+| `HELP` | `help`, `hi`, `hello`, `namaste`, `मदत` | The list of commands (once, even for a number in several messes). |
+
+- **Several messes.** MENU, TIMINGS, DUES and PLAN are answered once per opted-in mess, each starting with the mess name.
+- **Who is answered.** Only a number that is an opted-in, meal-eligible student of an `ACTIVE` mess. Anyone else (unknown,
+  never opted in, opted out, deactivated, wrong number) gets nothing and learns nothing; the inbound outcome is
+  `INFO_NOT_ALLOWED`. A student who stops (`STOP`) before a queued answer is sent has it cancelled.
+- **Unrecognised messages.** From an opted-in student, any other text gets the `HELP` text, at most once an hour per
+  membership (outcome `HELP_FALLBACK`; otherwise `IGNORED`). Media and empty messages get nothing. Unknown senders get nothing.
+- **Limits.** At most 30 answers per sender per hour (`INFO_RATE_LIMITED`; further unrecognised messages are ignored).
+  Each provider message id is processed once.
+- **`STOP` and `PASS`** also accept `रोको`, `थांबा`, `बंद करो`, `band karo` and `पास`, `मील पास`, `क्यूआर` (whole message only; "is the mess
+  closed?" is not an opt-out). `JOIN` is unchanged. Keywords are always decided before any language model.
+- **Language model seam.** `WhatsAppServiceOptions.intentResolver` (`IntentResolver` in `modules/whatsapp/domain.ts`) is
+  asked only when the keywords found nothing, outside the database transaction, and may only return a question or `PASS`:
+  `JOIN` and `STOP` from it are discarded, and a failure counts as "not understood". None is connected yet.
+- **Known limits.** Replies are in English. "kal" is read as tomorrow. TIMINGS shows only published meals.
+
+## WhatsApp — messwala assistant (Phase 2A, read-only)
+
+A messwala can link their own phone and ask short, read-only questions. **Nothing is changed from WhatsApp** in this
+phase: there is no command that writes data, sends to students or confirms an action (those are Phase 2B). Kitchen
+staff and students are never answered by this assistant.
+
+**Linking** (dashboard, signed in as a messwala; the user always comes from the session):
+
+| Route | Result |
+|---|---|
+| `GET /api/v1/whatsapp/owner-link` | `{ linked, phoneMasked, linkedAt, lastUsedAt, deliveryEnabled }`. The number is only ever masked. |
+| `POST /api/v1/whatsapp/owner-link/code` | `201 { code, expiresAt, instruction }`. A one-time code `XXXX-XXXX`, valid 15 minutes, single use, at most 5 an hour (`429 TOO_MANY_REQUESTS`); only its hash is stored, and a new code withdraws older unused ones. `403` unless the caller is an active messwala. `Cache-Control: no-store`. |
+| `POST /api/v1/whatsapp/owner-link/unlink` | Disconnects the number, withdraws unused codes and cancels queued replies. Harmless when nothing is linked. |
+
+The messwala then sends `LINK <code>` from their phone (through the signed webhook). A wrong, used, expired or
+withdrawn code, a code of someone who is no longer an active messwala, and a number that is already linked to another
+person all give the same silent "no match"; five failures an hour from one number block further tries. A person has one
+live number (linking a new one replaces the old); a number never serves two people. `UNLINK` over WhatsApp also works.
+Link, replace and unlink are audited (`whatsapp.owner_link_code_created`, `whatsapp.owner_linked`, `whatsapp.owner_unlinked`).
+
+**Who is answered, every time.** The link is to the *user*; the messes are read from the user's live `MESSWALA`
+memberships (not deactivated, not a wrong-number record, account `ACTIVE`, mess `ACTIVE`) when the question arrives
+**and again when the reply is sent**. A reply that is no longer allowed is cancelled, never sent. The mess is always
+one of the sender's own; the message text can only choose among them (`MESS 2` or a name part) and never supplies an id.
+`JOIN`, `STOP` and `PASS` always go to the student path, even from a linked number. Anything from a number that is not
+linked (apart from `LINK`) is not handled here and writes nothing.
+
+| Command (whole message; filler words and case ignored) | Answer | Needs |
+|---|---|---|
+| `TODAY`, `summary` | Per meal: collected of expected, still to come, kitchen status, closures; items needing attention | `meals:view` |
+| `ATTENDANCE` | Today's kitchen staff and whether each is marked | `attendance:manage` |
+| `REVENUE`, `income`, `payments` | Payments received today, and the month so far (received, refunded, billed) | `billing:view` |
+| `DUES`, `pending`, `baki` | Total owed, the number of students, the five largest by name | `billing:view` |
+| `STUDENT <name>` | Up to five matches: status, WhatsApp on/off; the balance for a single match. Never a phone number | `students:view` |
+| `MENU`, `MENU TOMORROW` | The published menu (same wording as the student's) | `menus:manage` |
+| `STOCK`, `inventory` | Low ingredients only | `inventory:manage` |
+| `MESS`, `MESS 2`, `MESS annapurna` | Lists the messes / chooses one. Remembered 4 hours, re-checked against live memberships | — |
+| `HELP`, anything else | The command list (read-only wording) | — |
+| `UNLINK` | Stops the assistant for this number | — |
+
+With one mess no choice is needed; with several, a data question asks the messwala to choose first. Replies are built
+at send time from the same services the dashboard uses, through their own queue (`whatsapp_owner_messages`: the same
+claim, retry, backoff and receipt rules as the students' queue). Only the topic is stored, never the answer; a student
+search text is cleared as soon as the reply is finished. At most 60 replies per linked number per hour (`RATE_LIMITED`).
+No phone number, code, message text or answer is logged. Not connected yet: a language model (Phase 2C); the
+`IntentResolver` seam is the place for it. Going live also needs the Meta credentials and number (see Phase 1 notes).
+
+`GET …/whatsapp/messages` lists these as kind `STUDENT_INFO` (no text). Database: kind `STUDENT_INFO` and the column
+`whatsapp_messages.info_topic` (CHECK: only for that kind, one of the five topics, MENU/TIMINGS carry a date);
+`whatsapp_inbound.command` also accepts `MENU`, `TIMINGS`, `DUES`, `PLAN`, `HELP`.
 
 ## Manual meal pass
 

@@ -28,7 +28,11 @@ export type OutboundMessage =
   | { kind: "PASS_UNAVAILABLE"; to: string; messName: string; reason: string }
   | { kind: "COLLECTION_CONFIRMED"; to: string; messName: string; mealName: string; date: string; collectedAt: Date; timeZone: string }
   /** D14 fixed wording: the meal and the affected item names only, phrased "if you have not collected yet". */
-  | { kind: "SHORTAGE_NOTICE"; to: string; messName: string; mealName: string; date: string; itemNames: string[] };
+  | { kind: "SHORTAGE_NOTICE"; to: string; messName: string; mealName: string; date: string; itemNames: string[] }
+  /** A reply to the student's own question (MENU, TIMINGS, DUES, PLAN, HELP): the text is built at send time. */
+  | { kind: "STUDENT_INFO"; to: string; messName: string; text: string }
+  /** A reply to a linked messwala's own question (Phase 2A): the text is built at send time and is never stored. */
+  | { kind: "OWNER_INFO"; to: string; text: string };
 
 export interface WhatsAppProvider {
   readonly name: "disabled" | "mock" | "meta";

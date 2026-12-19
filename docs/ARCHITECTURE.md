@@ -436,7 +436,9 @@ requests are not audited.
 | WhatsApp · W1–W2 | Opt-in with an in-person code, opt-out, consent history; pass requests and the send queue (mock/disabled provider; no live Meta provider or webhook yet) | Implemented, awaiting review |
 | Manual meal pass | Messwala shows a pass (QR + print) on the student page; same issuing rules, no WhatsApp needed | Implemented, awaiting review |
 | WhatsApp · W3–W4 | Collection confirmations; kitchen shortage reports, messwala-authorized notices to students who have not collected | Implemented, awaiting review |
-| WhatsApp · W5 | Live Meta provider, signed webhook, delivery receipts, approved templates | Not started (needs credentials and approval) |
+| WhatsApp · Phase 1 | Student questions over WhatsApp: MENU, TIMINGS, DUES, PLAN, HELP in English, romanized Hindi/Marathi and Devanagari, through the existing queue; an `IntentResolver` seam for a language model later | Implemented, awaiting review |
+| WhatsApp · Phase 2A | Messwala assistant, read-only: a dashboard-made one-time code links the messwala's phone (`LINK <code>`); questions (TODAY, ATTENDANCE, REVENUE, DUES, STUDENT, MENU, STOCK, MESS) are answered from the live services with the tenant rebuilt from the user's current MESSWALA memberships on every command and again at send time; own reply queue and tables, students' path untouched | Implemented, awaiting review (migration not applied to any hosted database) |
+| WhatsApp · W5 | Live Meta provider, signed webhook, delivery receipts, approved templates | Code present (`meta-provider.ts`, `webhook.ts`) but **no automated tests** and never run against Meta; needs credentials, a number and approved templates |
 
 ### Future platform operations (roadmap)
 

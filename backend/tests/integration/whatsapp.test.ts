@@ -232,7 +232,8 @@ describe("W2 · meal-pass delivery", () => {
     const queued = await prisma.whatsAppMessage.count();
     expect((await inbound(t, "+919876500099", "PASS")).outcome).toBe("PASS_NOT_ALLOWED");
     expect((await inbound(t, BEN, "PASS")).outcome).toBe("PASS_NOT_ALLOWED");
-    expect((await inbound(t, BEN, "hello")).outcome).toBe("IGNORED");
+    expect((await inbound(t, BEN, "hello")).outcome).toBe("INFO_NOT_ALLOWED"); // a question, but Ben never opted in: silence
+    expect((await inbound(t, BEN, "thanks")).outcome).toBe("IGNORED");
     expect(await prisma.whatsAppMessage.count()).toBe(queued);
   });
 

@@ -7,6 +7,10 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
+import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
+import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
+import { ownerLinkRouter } from "./modules/whatsapp/owner.routes.js";
+import { createOwnerService } from "./modules/whatsapp/owner.service.js";
 import { createDisabledProvider } from "./modules/whatsapp/provider.js";
 import { whatsappWebhookRouter } from "./modules/whatsapp/webhook.js";
 import { activityRouter } from "./modules/audit/activity.routes.js";
@@ -143,14 +147,21 @@ export function createApp(deps: AppDependencies): Express {
   const todayService = createTodayService(prisma);
   const shortageService = createShortageService(prisma);
   const whatsappService = createWhatsAppService(prisma, { deliveryEnabled: config.whatsappDeliveryEnabled ?? false });
+  const ownerService = createOwnerService(prisma, { deliveryEnabled: config.whatsappDeliveryEnabled ?? false });
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
   app.use(helmet());
   // The Meta webhook reads its RAW body (signature) and is not JSON-gated or session-authenticated, so it comes first.
   if (config.whatsappWebhook) {
-    const receipts = createWhatsAppDispatcher(prisma, createDisabledProvider(), mealsService);
-    app.use("/api/v1/whatsapp/webhook", whatsappWebhookRouter({ ...config.whatsappWebhook, inbound: whatsappService, receipts, logger: deps.logger }));
+    const receipts = combineReceipts(
+      createWhatsAppDispatcher(prisma, createDisabledProvider(), mealsService),
+      createOwnerDispatcher(prisma, createDisabledProvider()),
+    );
+    app.use(
+      "/api/v1/whatsapp/webhook",
+      whatsappWebhookRouter({ ...config.whatsappWebhook, inbound: createInboundRouter(ownerService, whatsappService), receipts, logger: deps.logger }),
+    );
   }
   app.use(requireJsonForMutations);
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
@@ -176,6 +187,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
+  app.use("/api/v1/whatsapp/owner-link", ownerLinkRouter(ownerService));
   app.use("/api/v1/messes", shortageRouter(prisma, shortageService));
   app.use("/api/v1/messes", activityRouter(prisma, createActivityService(prisma)));
   app.use("/api/v1/messes", menuShareRouter(prisma, menuShareService));

@@ -17,6 +17,7 @@ import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
 import { openMealsAt } from "../meals/open-meals.js";
+import { addDays } from "../menus/domain/calendar.js";
 import { fromDbDate, toDbDate } from "../menus/menu-read.js";
 import { assertClockSeamAllowed, isLockTimeout, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import type { Actor } from "../mess/mess.service.js";
@@ -25,11 +26,17 @@ import {
   formatInviteCode,
   hashInviteCode,
   hashSender,
+  keywordOnlyResolver,
   newInviteCode,
   normalizeInviteCode,
   normalizeSender,
   parseCommand,
+  resolvedCommand,
+  WHATSAPP_HELP_FALLBACK_INTERVAL_MS,
+  WHATSAPP_INFO_REPLIES_PER_HOUR,
   WHATSAPP_JOIN_FAILURES_PER_HOUR,
+  type InfoCommand,
+  type IntentResolver,
 } from "./domain.js";
 
 /**
@@ -44,6 +51,10 @@ import {
  *   STOP         opt out of every membership of the sender (nothing is sent afterwards);
  *   PASS         queue a meal pass for each meal whose collection window is open now, in each mess the sender has
  *                opted in to; the pass itself is issued at send time by the meal-pass service.
+ *   MENU, TIMINGS, DUES, PLAN, HELP (Phase 1; English, romanized Hindi/Marathi and Devanagari words, intents.ts)
+ *                queue one STUDENT_INFO reply per opted-in membership (HELP: one). The answer is built from live data
+ *                at send time by student-info.ts. Unknown senders and students who have not opted in get nothing.
+ *   anything else from an opted-in student: the HELP text, at most once an hour per membership (never for media).
  * Consent changes lock the mess row (KEY SHARE, like billing) and then the membership row, so they serialize with
  * deactivation, reactivation and wrong-number marks (which hold the mess row FOR UPDATE). All are audited.
  */
@@ -55,6 +66,11 @@ const TX_TIMEOUT_MS = 15_000;
 export interface WhatsAppServiceOptions extends MenuTxOptions {
   /** Whether a provider is connected (shown to the messwala). */
   deliveryEnabled?: boolean;
+  /**
+   * Asked only when the keywords found nothing (see IntentResolver in domain.ts). Default: none (keywords only).
+   * Called OUTSIDE the database transaction; a failure counts as "not understood".
+   */
+  intentResolver?: IntentResolver;
 }
 
 /** A message from the provider adapter, AFTER its signature has been verified. */
@@ -77,7 +93,11 @@ export type InboundOutcome =
   | "NOTHING_TO_STOP"
   | "PASS_QUEUED"
   | "PASS_NONE_OPEN"
-  | "PASS_NOT_ALLOWED";
+  | "PASS_NOT_ALLOWED"
+  | "INFO_QUEUED"
+  | "INFO_NOT_ALLOWED"
+  | "INFO_RATE_LIMITED"
+  | "HELP_FALLBACK";
 
 const NOT_FOUND = () => AppError.notFound("Student not found");
 const INACTIVE = () => AppError.conflict("STUDENT_INACTIVE", "This student is deactivated or has a wrong number: WhatsApp cannot be set up");
@@ -168,6 +188,7 @@ function stateOf(m: Prisma.MessMemberGetPayload<{ select: typeof memberSelect }>
 export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppServiceOptions = {}) {
   assertClockSeamAllowed(options);
   const deliveryEnabled = options.deliveryEnabled ?? false;
+  const resolver = options.intentResolver ?? keywordOnlyResolver;
 
   /** One transaction with a lock timeout and the database clock (or the test seam) read once. */
   async function inTx<T>(messId: string | null, work: (tx: Tx, now: Date) => Promise<T>): Promise<T> {
@@ -331,9 +352,16 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
      */
     async handleInbound(msg: InboundMessage): Promise<{ outcome: InboundOutcome; inboundId: string | null }> {
       const phone = normalizeSender(msg.from);
-      const parsed = parseCommand(msg.text);
       if (!phone || msg.providerMessageId.length === 0 || msg.providerMessageId.length > 128) return { outcome: "INVALID_SENDER", inboundId: null };
       const senderHash = hashSender(phone);
+      let parsed = parseCommand(msg.text);
+      if (parsed.command === "OTHER" && msg.text.trim().length > 0) {
+        try {
+          parsed = resolvedCommand(await resolver.resolve(msg.text));
+        } catch {
+          // A resolver (a language model, later) must never make a message fail: it was simply not understood.
+        }
+      }
 
       return inTx(null, async (tx, now) => {
         const user = await tx.user.findUnique({ where: { phone }, select: { id: true, status: true } });
@@ -349,10 +377,11 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         if (!inboundId) return { outcome: "DUPLICATE" as const, inboundId: null };
 
         let outcome: InboundOutcome;
-        if (parsed.command === "OTHER") outcome = "IGNORED";
+        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash);
         else if (parsed.command === "JOIN") outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code);
         else if (parsed.command === "STOP") outcome = await stop(tx, now, inboundId, userId);
-        else outcome = await requestPass(tx, now, inboundId, userId);
+        else if (parsed.command === "PASS") outcome = await requestPass(tx, now, inboundId, userId);
+        else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed);
         await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
         return { outcome, inboundId };
       });
@@ -435,6 +464,74 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       stopped += 1;
     }
     return stopped > 0 ? "OPTED_OUT" : "NOTHING_TO_STOP";
+  }
+
+  /** The sender's memberships that may be answered: opted in, meal-eligible, in an ACTIVE mess. */
+  function answerableMemberships(tx: Tx, userId: string) {
+    return tx.messMember.findMany({
+      where: { userId, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } },
+      orderBy: [{ messId: "asc" }],
+      select: { id: true, messId: true, mess: { select: { timeZone: true } } },
+    });
+  }
+
+  /** A flood guard per sender (hash): answers queued in the last hour. */
+  async function infoRateLimited(tx: Tx, now: Date, senderHash: string): Promise<boolean> {
+    const since = new Date(now.getTime() - 3_600_000);
+    const answered = await tx.whatsAppInbound.count({ where: { senderHash, outcome: { in: ["INFO_QUEUED", "HELP_FALLBACK"] }, receivedAt: { gt: since } } });
+    return answered >= WHATSAPP_INFO_REPLIES_PER_HOUR;
+  }
+
+  /** One STUDENT_INFO reply for a membership; the answer itself is built when it is sent. */
+  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null) {
+    return tx.whatsAppMessage.createMany({
+      data: [
+        {
+          messId,
+          memberId,
+          kind: "STUDENT_INFO",
+          infoTopic: topic,
+          date: date ? toDbDate(date) : null,
+          dedupeKey: `info:${inboundId}:${memberId}`,
+          inboundId,
+          nextAttemptAt: now,
+          createdAt: now,
+        },
+      ],
+      skipDuplicates: true,
+    });
+  }
+
+  /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP: one in total, it is not mess specific). */
+  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand): Promise<InboundOutcome> {
+    if (!userId) return "INFO_NOT_ALLOWED";
+    const memberships = await answerableMemberships(tx, userId);
+    if (memberships.length === 0) return "INFO_NOT_ALLOWED";
+    if (await infoRateLimited(tx, now, senderHash)) return "INFO_RATE_LIMITED";
+    for (const m of cmd.command === "HELP" ? memberships.slice(0, 1) : memberships) {
+      let date: string | null = null;
+      if (cmd.command === "MENU" || cmd.command === "TIMINGS") {
+        const { businessDate } = await readClock(tx, m.mess.timeZone, options);
+        date = cmd.day === "TOMORROW" ? addDays(businessDate, 1) : businessDate;
+      }
+      await queueInfo(tx, now, inboundId, m.id, m.messId, cmd.command, date);
+    }
+    return "INFO_QUEUED";
+  }
+
+  /** An opted-in student wrote something we do not understand: show what they can ask, at most once an hour. */
+  async function helpFallback(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string): Promise<InboundOutcome> {
+    if (!userId) return "IGNORED";
+    const [first] = await answerableMemberships(tx, userId);
+    if (!first) return "IGNORED";
+    if (await infoRateLimited(tx, now, senderHash)) return "IGNORED";
+    const recent = await tx.whatsAppMessage.findFirst({
+      where: { messId: first.messId, memberId: first.id, kind: "STUDENT_INFO", infoTopic: "HELP", createdAt: { gt: new Date(now.getTime() - WHATSAPP_HELP_FALLBACK_INTERVAL_MS) } },
+      select: { id: true },
+    });
+    if (recent) return "IGNORED";
+    await queueInfo(tx, now, inboundId, first.id, first.messId, "HELP", null);
+    return "HELP_FALLBACK";
   }
 
   async function requestPass(tx: Tx, now: Date, inboundId: string, userId: string | null): Promise<InboundOutcome> {

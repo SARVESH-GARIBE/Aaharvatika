@@ -1,5 +1,6 @@
 import { createHash, randomInt } from "node:crypto";
 import { phoneSchema, WHATSAPP_INVITE_CODE_ALPHABET, WHATSAPP_INVITE_CODE_LENGTH } from "@aaharvatika/shared";
+import { parseInfoIntent, type InfoCommand } from "./intents.js";
 
 /**
  * Pure rules of the WhatsApp channel (W1–W2): opt-in codes, sender handling, commands and retry timing.
@@ -43,17 +44,49 @@ export function normalizeSender(from: string): string | null {
 
 export const hashSender = (phone: string): string => createHash("sha256").update(`whatsapp-sender:${phone}`, "utf8").digest("hex");
 
-export type InboundCommand = { command: "JOIN"; code: string } | { command: "STOP" } | { command: "PASS" } | { command: "OTHER" };
+/** Answers to a student's questions per hour per sender (a flood guard; the sender is a hash, see hashSender). */
+export const WHATSAPP_INFO_REPLIES_PER_HOUR = 30;
+/** An opted-in student's unrecognised message is answered with the HELP text at most this often, per membership. */
+export const WHATSAPP_HELP_FALLBACK_INTERVAL_MS = 60 * 60_000;
 
-/** The commands a student can send. Anything else is ignored (no reply). */
+export type InboundCommand =
+  | { command: "JOIN"; code: string }
+  | { command: "STOP" }
+  | { command: "PASS" }
+  | InfoCommand
+  | { command: "OTHER" };
+
+export type { InfoCommand } from "./intents.js";
+
+/**
+ * The commands a student can send. JOIN, STOP and PASS are exact and are decided first (in English, with a few
+ * Devanagari / romanized Hindi-Marathi words for STOP and PASS); then the questions (intents.ts). Anything else is
+ * OTHER.
+ */
 export function parseCommand(text: string): InboundCommand {
   const t = text.trim().replace(/\s+/g, " ");
   const join = /^(?:JOIN|START)\s+(.+)$/i.exec(t);
   if (join?.[1]) return { command: "JOIN", code: join[1] };
-  if (/^(?:STOP|UNSUBSCRIBE)$/i.test(t)) return { command: "STOP" };
-  if (/^(?:PASS|QR|MEAL PASS)$/i.test(t)) return { command: "PASS" };
-  return { command: "OTHER" };
+  if (/^(?:STOP|UNSUBSCRIBE|रोको|थांबा|बंद करो|band karo)$/iu.test(t)) return { command: "STOP" };
+  if (/^(?:PASS|QR|MEAL PASS|पास|मील पास|क्यूआर)$/iu.test(t)) return { command: "PASS" };
+  return parseInfoIntent(t) ?? { command: "OTHER" };
 }
+
+/**
+ * Turns a message into a command. The default is the keyword parser above. This is the seam for a language model
+ * (Gemini, a later phase): it is asked only when the keywords found nothing (OTHER), it may only return a question
+ * or PASS, and JOIN / STOP are never taken from it (the service refuses them), so a model can neither opt a person
+ * in or out nor spend an opt-in code. It must never touch the database.
+ */
+export interface IntentResolver {
+  resolve(text: string): Promise<InboundCommand>;
+}
+
+/** What may come from a resolver beyond the keywords. */
+export const resolvedCommand = (c: InboundCommand): InboundCommand => (c.command === "JOIN" || c.command === "STOP" ? { command: "OTHER" } : c);
+
+/** The default: no model, so "not understood" stays OTHER. */
+export const keywordOnlyResolver: IntentResolver = { resolve: () => Promise.resolve({ command: "OTHER" }) };
 
 /** Delay before retry n (1-based): 30 s, 1, 2, 4 … minutes, at most 10 minutes (passes are time-sensitive). */
 export function retryDelayMs(attempt: number): number {
