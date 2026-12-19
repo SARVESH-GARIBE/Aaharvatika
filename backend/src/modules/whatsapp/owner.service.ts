@@ -23,7 +23,7 @@ import { createShortageService } from "../shortages/shortage.service.js";
 import { actionParam, loadOwnerAccesses, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
 import { isStudentOnlyCommand, parseOwnerCommand, type OwnerCommand } from "./owner-intents.js";
 import type { OwnerIntentResolver } from "./intent-model.js";
-import type { InboundMessage } from "./whatsapp.service.js";
+import { resolveDelivery, type DeliveryFlag, type InboundMessage } from "./whatsapp.service.js";
 
 /**
  * The messwala's WhatsApp assistant, LINKING a number to a messwala account, questions (Phase 2A) and confirmed changes (Phase 2B).
@@ -111,9 +111,14 @@ type Mutating = Extract<OwnerCommand, { command: "O_AUTH" | "O_DISMISS" | "O_USE
 /** What a confirmed action does after the transaction that claimed it. */
 interface PendingExec { actionId: string; inboundId: string; linkId: string; userId: string; access: OwnerAccess; kind: OwnerActionKind; params: unknown }
 
-export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions & { deliveryEnabled?: boolean; intentResolver?: OwnerIntentResolver } = {}) {
+/** The sender's own messes, limited to the one whose number was messaged. */
+async function scopedAccesses(db: Parameters<typeof loadOwnerAccesses>[0], userId: string, scope: string | undefined) {
+  const all = await loadOwnerAccesses(db, userId);
+  return scope ? all.filter((a) => a.messId === scope) : all;
+}
+
+export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions & { deliveryEnabled?: DeliveryFlag; intentResolver?: OwnerIntentResolver } = {}) {
   assertClockSeamAllowed(options);
-  const deliveryEnabled = options.deliveryEnabled ?? false;
   const shortages = createShortageService(prisma, options);
   const inventory = createInventoryService(prisma, options);
   const BUSY = () => AppError.conflict("WHATSAPP_BUSY", "Another change is in progress. Try again");
@@ -161,7 +166,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     });
   }
 
-  async function link(tx: Tx, now: Date, inboundId: string, phone: string, senderHash: string, typed: string, existing: { id: string; userId: string } | null) {
+  async function link(tx: Tx, now: Date, inboundId: string, phone: string, senderHash: string, typed: string, existing: { id: string; userId: string } | null, scope?: string) {
     const since = new Date(now.getTime() - 3_600_000);
     const failures = await tx.whatsAppInbound.count({ where: { senderHash, command: "LINK", outcome: { in: ["LINK_NO_MATCH", "LINK_RATE_LIMITED"] }, receivedAt: { gt: since } } });
     if (failures >= WHATSAPP_JOIN_FAILURES_PER_HOUR) return { outcome: "LINK_RATE_LIMITED" as const, userId: null };
@@ -176,7 +181,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     if (!c || c.used_at || c.revoked_at || c.expires_at.getTime() <= now.getTime()) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
     // The code's owner must still be an active messwala somewhere; a number that is already linked to someone else is
     // never taken over (the same "no match", nothing is revealed).
-    const accesses = await loadOwnerAccesses(tx, found.userId);
+    const accesses = await scopedAccesses(tx, found.userId, scope);
     if (accesses.length === 0 || (existing && existing.userId !== found.userId)) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
 
     await tx.whatsAppOwnerLinkCode.update({ where: { id: found.id }, data: { usedAt: now } });
@@ -199,7 +204,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         phoneMasked: live ? MASKED(live.phone) : null,
         linkedAt: live?.createdAt.toISOString() ?? null,
         lastUsedAt: live?.lastUsedAt?.toISOString() ?? null,
-        deliveryEnabled,
+        deliveryEnabled: (await Promise.all((await loadOwnerAccesses(prisma, userId)).map((a) => resolveDelivery(options.deliveryEnabled, a.messId)))).some(Boolean),
       };
   }
 
@@ -267,10 +272,12 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
           select: { id: true, userId: true, selectedMessId: true, selectedAt: true, user: { select: { status: true } } },
         });
         if (!live && cmd.command !== "LINK") return null;
+        // On another mess's number (where this person is, say, a student) they are not its owner: the student path decides.
+        if (live && msg.messId && cmd.command !== "LINK" && cmd.command !== "UNLINK" && (await scopedAccesses(tx, live.userId, msg.messId)).length === 0) return null;
 
         const inserted = await tx.$queryRaw<{ id: string }[]>`
-          INSERT INTO whatsapp_inbound (id, provider_message_id, sender_hash, user_id, command, outcome, received_at)
-          VALUES (gen_random_uuid(), ${msg.providerMessageId}, ${senderHash}, ${live?.userId ?? null}::uuid, ${cmd.command}, 'PROCESSING', ${now})
+          INSERT INTO whatsapp_inbound (id, provider_message_id, sender_hash, user_id, command, outcome, received_at, mess_id)
+          VALUES (gen_random_uuid(), ${msg.providerMessageId}, ${senderHash}, ${live?.userId ?? null}::uuid, ${cmd.command}, 'PROCESSING', ${now}, ${msg.messId ?? null}::uuid)
           ON CONFLICT (provider_message_id) DO NOTHING
           RETURNING id::text`;
         const inboundId = inserted[0]?.id;
@@ -279,7 +286,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         let outcome: OwnerInboundOutcome;
         let userId: string | null = live?.userId ?? null;
         if (cmd.command === "LINK") {
-          const r = await link(tx, now, inboundId, phone, senderHash, cmd.code, live ? { id: live.id, userId: live.userId } : null);
+          const r = await link(tx, now, inboundId, phone, senderHash, cmd.code, live ? { id: live.id, userId: live.userId } : null, msg.messId);
           outcome = r.outcome;
           userId = r.userId ?? userId;
         } else if (!live || live.user.status !== "ACTIVE") {
@@ -292,7 +299,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         } else if (msg.text.trim().length === 0) {
           outcome = "IGNORED";
         } else {
-          const r = await answer(tx, now, inboundId, live, cmd);
+          const r = await answer(tx, now, inboundId, live, cmd, msg.messId);
           outcome = r.outcome;
           exec = r.exec;
         }
@@ -377,6 +384,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     live: { id: string; userId: string },
     cmd: { command: "O_YES"; code: string | null } | { command: "O_NO" },
     accesses: readonly OwnerAccess[],
+    scope?: string,
   ): Promise<{ outcome: OwnerInboundOutcome; exec: PendingExec | null }> {
     const none = async () => {
       await queueReply(tx, now, inboundId, live.id, "NO_PENDING");
@@ -387,7 +395,8 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       SELECT id::text FROM whatsapp_owner_actions WHERE link_id = ${live.id}::uuid AND consumed_at IS NULL AND cancelled_at IS NULL FOR UPDATE`;
     const found = rows[0];
     const action = found ? await tx.whatsAppOwnerAction.findUnique({ where: { id: found.id } }) : null;
-    if (!action) return none();
+    // A request made about another mess is not confirmed (or cancelled) on this mess's number.
+    if (!action || (scope && action.messId !== scope)) return none();
     const reply = (topic: string) =>
       tx.whatsAppOwnerMessage.create({ data: { linkId: live.id, topic, messId: action.messId, actionId: action.id, dedupeKey: `owner:${inboundId}`, inboundId, nextAttemptAt: now, createdAt: now } });
 
@@ -451,8 +460,9 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     inboundId: string,
     live: { id: string; userId: string; selectedMessId: string | null; selectedAt: Date | null },
     cmd: Exclude<OwnerCommand, { command: "LINK" } | { command: "UNLINK" }>,
+    scope?: string,
   ): Promise<{ outcome: OwnerInboundOutcome; exec: PendingExec | null }> {
-    const r = await answerInner(tx, now, inboundId, live, cmd);
+    const r = await answerInner(tx, now, inboundId, live, cmd, scope);
     return typeof r === "string" ? { outcome: r, exec: null } : r;
   }
 
@@ -462,13 +472,14 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     inboundId: string,
     live: { id: string; userId: string; selectedMessId: string | null; selectedAt: Date | null },
     cmd: Exclude<OwnerCommand, { command: "LINK" } | { command: "UNLINK" }>,
+    scope?: string,
   ): Promise<OwnerInboundOutcome | { outcome: OwnerInboundOutcome; exec: PendingExec | null }> {
     const since = new Date(now.getTime() - 3_600_000);
     if ((await tx.whatsAppOwnerMessage.count({ where: { linkId: live.id, createdAt: { gt: since } } })) >= WHATSAPP_OWNER_REPLIES_PER_HOUR) return "RATE_LIMITED";
     await tx.whatsAppOwnerLink.update({ where: { id: live.id }, data: { lastUsedAt: now } });
 
     // The messes THIS user may be answered for, read now. Everything below chooses among these and nothing else.
-    const accesses = await loadOwnerAccesses(tx, live.userId);
+    const accesses = await scopedAccesses(tx, live.userId, scope);
     if (accesses.length === 0) {
       await queueReply(tx, now, inboundId, live.id, "NO_ACCESS");
       return "NO_ACCESS";
@@ -492,7 +503,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       return "MESS_SET";
     }
 
-    if (cmd.command === "O_YES" || cmd.command === "O_NO") return decide(tx, now, inboundId, live, cmd, accesses);
+    if (cmd.command === "O_YES" || cmd.command === "O_NO") return decide(tx, now, inboundId, live, cmd, accesses, scope);
 
     // A data question or a request: one mess, from the sender's own list. One mess: that one. Several: the remembered choice, if it
     // is still theirs and recent; otherwise they are asked to choose.

@@ -297,7 +297,13 @@ access. Since W1 it is set only when the student sends a one-time code (handed o
 the enrolled number; see [API_DOCUMENTATION.md](API_DOCUMENTATION.md#whatsapp--opt-in-opt-out-and-pass-delivery-w1w2).
 **WhatsApp is optional:** meal eligibility never depends on it (`modules/students/eligibility.ts`).
 
-Requirements before any WhatsApp feature is built (not implemented):
+**One number per mess.** `whatsapp_connections` maps a Meta phone number id to exactly one mess (partial unique
+indexes: one live number per mess, one live mess per number) and holds that mess's access token, AES-256-GCM encrypted
+with the mess id bound in (`WHATSAPP_TOKEN_KEYS`). The signed webhook takes the tenant from this mapping, never from
+anything else in the payload, and the send queues pick the sender per mess. See
+[API_DOCUMENTATION.md](API_DOCUMENTATION.md#whatsapp--each-messs-own-number-embedded-signup).
+
+Requirements set before the WhatsApp features were built:
 
 1. **Sender verification:** verify the provider's HMAC signature over the raw request body
    (constant-time), reject otherwise; process each event once (idempotency key); take the sender

@@ -12,6 +12,7 @@ import { createMealsService } from "../../src/modules/meals/meals.service.js";
 import { buildTestApp } from "../helpers/app.js";
 import { actorOf, as, at, buildWorld, day, openCycle, person, messwala, publishRange, servicesAt, type World } from "../helpers/billing-engine.js";
 import { createTestPrisma } from "../helpers/db.js";
+import { connectNumber } from "../helpers/whatsapp-connection.js";
 
 /**
  * The messwala's WhatsApp assistant (Phase 2A) against the real disposable database: linking a number from the
@@ -626,8 +627,9 @@ describe("through the signed webhook", () => {
       .send(raw);
   };
 
-  beforeEach(() => {
-    hook = buildTestApp({ prisma, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "owner-test-verify-token-01", phoneNumberId: PHONE_ID } } });
+  beforeEach(async () => {
+    await connectNumber(prisma, w.messA, PHONE_ID, w.boss.id);
+    hook = buildTestApp({ prisma, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "owner-test-verify-token-01" } } });
   });
 
   it("links and answers a messwala, and still serves students, over the one webhook", async () => {

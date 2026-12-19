@@ -117,6 +117,17 @@ const KNOWN: Record<string, string> = {
   STOCK_COUNT_UNCHANGED: "The count matches the current stock: nothing to adjust.",
   STOCK_DATE_IN_FUTURE: "Stock cannot be recorded for a future date.",
   STOCK_DATE_TOO_OLD: "Stock can be recorded for the last 31 days only.",
+  // WhatsApp number connection
+  WHATSAPP_SIGNUP_UNAVAILABLE: "Connecting WhatsApp is not set up on this server yet.",
+  WHATSAPP_NUMBER_IN_USE: "This WhatsApp number is already connected to another mess.",
+  WHATSAPP_NUMBER_NOT_FOUND: "We couldn't find that number. Please connect again.",
+  META_CODE_REJECTED: "That took too long. Please connect again.",
+  META_ACCOUNT_REFUSED: "Meta didn't give permission. Please connect again and approve.",
+  META_NUMBER_REFUSED: "Meta didn't give permission for that number. Please connect again and approve.",
+  META_SUBSCRIBE_FAILED: "Meta couldn't finish the connection. Please try again.",
+  META_REGISTER_FAILED: "This number couldn't be connected. If it is on WhatsApp or WhatsApp Business, delete that account on the phone first, then try again.",
+  META_PIN_MISMATCH: "This number already has a WhatsApp PIN. Enter it below and connect once more.",
+  META_UNAVAILABLE: "Meta couldn't be reached. Please try again.",
 };
 
 /** A message safe and useful to show to a messwala. Never shows raw server text for unknown codes. */

@@ -16,6 +16,8 @@ import { createRazorpayService } from "./modules/razorpay/razorpay.service.js";
 import { publicBillRouter, upiRouter } from "./modules/upi/upi.routes.js";
 import type { UpiCipher } from "./modules/upi/upi-cipher.js";
 import { createUpiService } from "./modules/upi/upi.service.js";
+import { connectionRouter } from "./modules/whatsapp/connection.routes.js";
+import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
@@ -99,7 +101,9 @@ export interface AppConfig {
   /** Whether a WhatsApp provider is connected (shown to the messwala; default false). */
   whatsappDeliveryEnabled?: boolean;
   /** W5: the signed Meta webhook. Absent = no webhook route (providers "disabled" and "mock"). */
-  whatsappWebhook?: { appSecret: string; verifyToken: string; phoneNumberId: string };
+  whatsappWebhook?: { appSecret: string; verifyToken: string };
+  /** Embedded Signup: each mess connects its own number. Absent = connecting is not set up on this server. */
+  whatsappSignup?: ConnectionConfig;
   /**
    * Email OTP before an account is created. Left unset it is ON (safe default for any embedder); server.ts sets it from
    * REQUIRE_EMAIL_VERIFICATION. False: POST /auth/register creates accounts directly.
@@ -169,9 +173,12 @@ export function createApp(deps: AppDependencies): Express {
   const outboxWorker = createOutboxWorker(prisma);
   const closureService = createClosureService(prisma);
   const todayService = createTodayService(prisma);
-  const shortageService = createShortageService(prisma, { deliveryEnabled: config.whatsappDeliveryEnabled ?? false });
-  const whatsappService = createWhatsAppService(prisma, { deliveryEnabled: config.whatsappDeliveryEnabled ?? false });
-  const ownerService = createOwnerService(prisma, { deliveryEnabled: config.whatsappDeliveryEnabled ?? false });
+  const connections = createConnectionService(prisma, config.whatsappSignup ?? null);
+  // With real numbers, "can send" is a fact about each mess; the development mock answers for all of them.
+  const deliveryEnabled = config.whatsappSignup ? connections.deliverable : (config.whatsappDeliveryEnabled ?? false);
+  const shortageService = createShortageService(prisma, { deliveryEnabled });
+  const whatsappService = createWhatsAppService(prisma, { deliveryEnabled });
+  const ownerService = createOwnerService(prisma, { deliveryEnabled });
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -184,7 +191,7 @@ export function createApp(deps: AppDependencies): Express {
     );
     app.use(
       "/api/v1/whatsapp/webhook",
-      whatsappWebhookRouter({ ...config.whatsappWebhook, inbound: createInboundRouter(ownerService, whatsappService), receipts, logger: deps.logger }),
+      whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService), receipts, logger: deps.logger }),
     );
   }
   const razorpay = deps.razorpay ? { client: deps.razorpay.client, service: createRazorpayService(prisma, { ...deps.razorpay, ledger: ledgerService }) } : null;
@@ -225,6 +232,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
+  app.use("/api/v1/messes", connectionRouter(prisma, connections));
   app.use("/api/v1/whatsapp/owner-link", ownerLinkRouter(ownerService));
   app.use("/api/v1/messes", shortageRouter(prisma, shortageService));
   app.use("/api/v1/messes", activityRouter(prisma, createActivityService(prisma)));

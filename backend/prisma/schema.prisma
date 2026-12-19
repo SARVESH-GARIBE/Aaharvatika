@@ -82,6 +82,7 @@ model User {
   whatsappOwnerLinks       WhatsAppOwnerLink[]
   whatsappOwnerLinkCodes   WhatsAppOwnerLinkCode[]
   whatsappOwnerActions     WhatsAppOwnerAction[]
+  whatsappConnections      WhatsAppConnection[]
   shortagesReported        MealShortage[]                 @relation("ShortageReporter")
   shortagesDecided         MealShortage[]                 @relation("ShortageDecider")
   cookingStatusesUpdated   MealCookingStatus[]            @relation("CookingStatusUpdater")
@@ -197,6 +198,8 @@ model Mess {
   whatsappMessages            WhatsAppMessage[]
   whatsappOwnerMessages       WhatsAppOwnerMessage[]
   whatsappOwnerActions        WhatsAppOwnerAction[]
+  whatsappConnections         WhatsAppConnection[]
+  whatsappInbound             WhatsAppInbound[]
   mealShortages               MealShortage[]
   mealCookingStatuses         MealCookingStatus[]
   notifications               Notification[]
@@ -1479,6 +1482,8 @@ model WhatsAppInbound {
   /// SHA-256 of the sender's E.164 number (rate limiting without storing the number again).
   senderHash        String   @map("sender_hash") @db.Char(64)
   userId            String?  @map("user_id") @db.Uuid
+  /// The mess whose connected number received the message. Null only for messages from before per-mess numbers.
+  messId            String?  @map("mess_id") @db.Uuid
   /// Student: JOIN | STOP | PASS | MENU | TIMINGS | DUES | PLAN | HELP | OTHER.
   /// Messwala (Phase 2A): LINK | UNLINK | O_MESS | O_HELP | O_TODAY | O_ATTEND | O_REVENUE | O_DUES | O_STUDENT | O_MENU | O_STOCK | O_OTHER.
   command           String   @db.VarChar(16)
@@ -1487,6 +1492,7 @@ model WhatsAppInbound {
   receivedAt        DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
 
   user          User?                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  mess          Mess?                  @relation(fields: [messId], references: [id], onDelete: Restrict)
   consents      WhatsAppConsent[]
   messages      WhatsAppMessage[]
   ownerMessages WhatsAppOwnerMessage[]
@@ -1547,6 +1553,39 @@ model WhatsAppMessage {
   @@index([messId, createdAt])
   @@index([messId, memberId, createdAt])
   @@map("whatsapp_messages")
+}
+
+// ───────────── Each mess's own WhatsApp Business number (Embedded Signup) ─────────────
+
+/// The number a mess connected through Meta. Messages to it belong to that mess, and that mess's replies leave from it.
+/// The business token is stored encrypted and is erased on disconnect. Hand-written in the migration: one live
+/// connection per mess and per phone number id, and the token/disconnect CHECK. A row is never deleted.
+model WhatsAppConnection {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  messId             String    @map("mess_id") @db.Uuid
+  wabaId             String    @map("waba_id") @db.VarChar(32)
+  phoneNumberId      String    @map("phone_number_id") @db.VarChar(32)
+  displayPhoneNumber String    @map("display_phone_number") @db.VarChar(32)
+  verifiedName       String?   @map("verified_name") @db.VarChar(128)
+  tokenCiphertext    Bytes?    @map("token_ciphertext")
+  tokenNonce         Bytes?    @map("token_nonce")
+  tokenTag           Bytes?    @map("token_tag")
+  keyVersion         Int?      @map("key_version")
+  tokenExpiresAt     DateTime? @map("token_expires_at") @db.Timestamptz(3)
+  /// Set when Meta refuses the token or removes our access; cleared by connecting again.
+  needsReconnectAt   DateTime? @map("needs_reconnect_at") @db.Timestamptz(3)
+  problem            String?   @db.VarChar(40)
+  connectedById      String    @map("connected_by_id") @db.Uuid
+  connectedAt        DateTime  @default(now()) @map("connected_at") @db.Timestamptz(3)
+  lastCheckedAt      DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  disconnectedAt     DateTime? @map("disconnected_at") @db.Timestamptz(3)
+
+  mess        Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
+  connectedBy User @relation(fields: [connectedById], references: [id], onDelete: Restrict)
+
+  @@index([messId])
+  @@index([wabaId])
+  @@map("whatsapp_connections")
 }
 
 // ───────────── Messwala WhatsApp assistant (Phase 2A) ─────────────

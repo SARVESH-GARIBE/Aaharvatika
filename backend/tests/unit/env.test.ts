@@ -108,3 +108,20 @@ describe("parseEnv", () => {
     expect(JSON.stringify(error.problems)).not.toContain("Sup3rS3cret");
   });
 });
+
+describe("WhatsApp Embedded Signup variables", () => {
+  const meta = { DATABASE_URL: SECRET_URL, WHATSAPP_PROVIDER: "meta", WHATSAPP_APP_SECRET: "a".repeat(32), WHATSAPP_WEBHOOK_VERIFY_TOKEN: "v".repeat(32) };
+  const signup = { WHATSAPP_APP_ID: "123456789", WHATSAPP_ES_CONFIG_ID: "987654321", WHATSAPP_TOKEN_KEYS: `1:${Buffer.alloc(32, 7).toString("base64")}` };
+
+  it("meta needs no platform-wide token or number, with or without signup", () => {
+    expect(parseEnv(meta).WHATSAPP_PROVIDER).toBe("meta");
+    expect(parseEnv({ ...meta, ...signup }).WHATSAPP_APP_ID).toBe("123456789");
+  });
+
+  it("accepts token keys alone, and wants the button's variables together with a valid key", () => {
+    expect(parseEnv({ ...meta, WHATSAPP_TOKEN_KEYS: signup.WHATSAPP_TOKEN_KEYS }).WHATSAPP_TOKEN_KEYS).toBeDefined();
+    for (const name of Object.keys(signup)) expect(() => parseEnv({ ...meta, ...signup, [name]: undefined })).toThrow(/WHATSAPP/);
+    expect(() => parseEnv({ DATABASE_URL: SECRET_URL, ...signup })).toThrow(/WHATSAPP/);
+    expect(() => parseEnv({ ...meta, ...signup, WHATSAPP_TOKEN_KEYS: "1:too-short" })).toThrow(/WHATSAPP_TOKEN_KEYS/);
+  });
+});

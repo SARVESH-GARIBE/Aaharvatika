@@ -10,6 +10,7 @@ import { canReceiveWhatsApp } from "../students/eligibility.js";
 import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "./domain.js";
 import { createNotifications } from "../notifications/notify.js";
 import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
+import { asSenders, type WhatsAppSenders } from "./senders.js";
 import { createStudentInfoReader, isInfoTopic } from "./student-info.js";
 
 /**
@@ -59,8 +60,9 @@ export interface DispatchResult {
 
 export type DeliveryStatus = "DELIVERED" | "READ" | "FAILED";
 
-export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAppProvider, meals: MealsService, options: MenuTxOptions = {}) {
+export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppProvider | WhatsAppSenders, meals: MealsService, options: MenuTxOptions = {}) {
   assertClockSeamAllowed(options);
+  const senders = asSenders(sender);
   const nowOf = async () => (await readClock(prisma, "UTC", options)).now;
   const closures = createClosureLookup(prisma);
   const info = createStudentInfoReader(prisma, options);
@@ -167,6 +169,14 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
       message = { kind: "OPT_IN_CONFIRMED", to, messName: member.mess.name };
     }
 
+    const provider = await senders.forMess(row.mess_id);
+    if (!provider) {
+      // Disconnected since it was claimed: wait, without spending an attempt.
+      await finish(row.id, { status: "QUEUED", attempts: row.attempts - 1, nextAttemptAt: new Date(now.getTime() + 60_000), lastError: "NOT_CONNECTED", passId });
+      result.retried += 1;
+      return;
+    }
+
     try {
       const accepted = await provider.send(message, `${row.id}:${row.attempts}`);
       const at = await nowOf();
@@ -176,6 +186,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
       const at = await nowOf();
       const code = err instanceof WhatsAppSendError ? err.code.slice(0, 100) : "SEND_ERROR";
       const retryable = err instanceof WhatsAppSendError ? err.retryable : true;
+      if (code === "PROVIDER_AUTH_FAILED") await senders.authFailed?.(row.mess_id);
       if (!retryable || row.attempts >= WHATSAPP_MAX_ATTEMPTS) {
         await finish(row.id, { status: "FAILED", failedAt: at, lastError: code, passId });
         result.failed += 1;
@@ -202,7 +213,8 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
     /** Sends what is due, up to `limit` messages. Never throws for one message's failure. */
     async run(limit = 20): Promise<DispatchResult> {
       const result: DispatchResult = { sent: 0, failed: 0, retried: 0, cancelled: 0 };
-      if (!provider.enabled) return result;
+      if (!senders.enabled) return result;
+      const ready = await senders.readyMessIds();
       const now = await nowOf();
       const stale = new Date(now.getTime() - WHATSAPP_STALE_SENDING_MS);
       // A crashed sender: its delivery is unknown. Out of attempts → FAILED, else try again.
@@ -227,6 +239,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, provider: WhatsAp
         WITH due AS (
           SELECT id FROM whatsapp_messages w
            WHERE status = 'QUEUED' AND next_attempt_at <= ${now}::timestamptz
+             AND (${ready === null} OR w.mess_id::text = ANY(${ready ?? []}::text[]))
              AND (w.kind <> 'SHORTAGE_NOTICE' OR NOT EXISTS (
                    SELECT 1 FROM meal_collections c
                     WHERE c.mess_id = w.mess_id AND c.member_id = w.member_id AND c.date = w.date AND c.meal_type_id = w.meal_type_id

@@ -6,6 +6,7 @@ import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "
 import { createOwnerInfoReader, isOwnerDataTopic, loadOwnerAccesses } from "./owner-info.js";
 import { linkedText, messListText, messSetText, noAccessText, noPendingText, ownerHelpText, unlinkedText } from "./owner-text.js";
 import { WhatsAppSendError, type WhatsAppProvider } from "./provider.js";
+import { asSenders, type WhatsAppSenders } from "./senders.js";
 import type { DeliveryStatus, DispatchResult } from "./dispatcher.js";
 
 /**
@@ -29,10 +30,13 @@ interface ClaimedRow {
   arg: string | null;
   action_id: string | null;
   attempts: number;
+  /** The mess whose number was messaged: the reply leaves from that number. */
+  via_mess_id: string | null;
 }
 
-export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppProvider, options: MenuTxOptions = {}) {
+export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProvider | WhatsAppSenders, options: MenuTxOptions = {}) {
   assertClockSeamAllowed(options);
+  const senders = asSenders(sender);
   const nowOf = async () => (await readClock(prisma, "UTC", options)).now;
   const reader = createOwnerInfoReader(prisma, options);
 
@@ -51,7 +55,8 @@ export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppPr
       return;
     }
 
-    const accesses = await loadOwnerAccesses(prisma, link.userId);
+    const all = await loadOwnerAccesses(prisma, link.userId);
+    const accesses = row.via_mess_id && row.topic !== "UNLINKED" ? all.filter((a) => a.messId === row.via_mess_id) : all;
     const access = row.mess_id ? accesses.find((a) => a.messId === row.mess_id) : undefined;
     let text: string;
     switch (row.topic) {
@@ -94,6 +99,13 @@ export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppPr
       }
     }
 
+    const provider = row.via_mess_id || senders.name !== "meta" ? await senders.forMess(row.via_mess_id ?? "") : null;
+    if (!provider) {
+      await finish(row.id, { status: "QUEUED", attempts: row.attempts - 1, nextAttemptAt: new Date(now.getTime() + 60_000), lastError: "NOT_CONNECTED" }, false);
+      result.retried += 1;
+      return;
+    }
+
     try {
       const accepted = await provider.send({ kind: "OWNER_INFO", to: link.phone, text }, `owner:${row.id}:${row.attempts}`);
       await finish(row.id, { status: "SENT", sentAt: await nowOf(), providerMessageId: accepted.providerMessageId, lastError: null });
@@ -102,6 +114,7 @@ export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppPr
       const at = await nowOf();
       const code = err instanceof WhatsAppSendError ? err.code.slice(0, 100) : "SEND_ERROR";
       const retryable = err instanceof WhatsAppSendError ? err.retryable : true;
+      if (code === "PROVIDER_AUTH_FAILED" && row.via_mess_id) await senders.authFailed?.(row.via_mess_id);
       if (!retryable || row.attempts >= WHATSAPP_MAX_ATTEMPTS) {
         await finish(row.id, { status: "FAILED", failedAt: at, lastError: code });
         result.failed += 1;
@@ -121,7 +134,8 @@ export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppPr
     /** Sends what is due, up to `limit` replies. Never throws for one reply's failure. */
     async run(limit = 20): Promise<DispatchResult> {
       const result: DispatchResult = { sent: 0, failed: 0, retried: 0, cancelled: 0 };
-      if (!provider.enabled) return result;
+      if (!senders.enabled) return result;
+      const ready = await senders.readyMessIds();
       const now = await nowOf();
       const stale = new Date(now.getTime() - WHATSAPP_STALE_SENDING_MS);
       await prisma.$executeRaw`
@@ -133,8 +147,9 @@ export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppPr
          WHERE status = 'SENDING' AND last_attempt_at < ${stale}::timestamptz`;
       const claimed = await prisma.$queryRaw<ClaimedRow[]>`
         WITH due AS (
-          SELECT id FROM whatsapp_owner_messages
+          SELECT id FROM whatsapp_owner_messages o
            WHERE status = 'QUEUED' AND next_attempt_at <= ${now}::timestamptz
+             AND (${ready === null} OR COALESCE((SELECT i.mess_id FROM whatsapp_inbound i WHERE i.id = o.inbound_id), o.mess_id)::text = ANY(${ready ?? []}::text[]))
            ORDER BY next_attempt_at, id
            LIMIT ${limit}
            FOR UPDATE SKIP LOCKED
@@ -142,7 +157,8 @@ export function createOwnerDispatcher(prisma: PrismaClient, provider: WhatsAppPr
         UPDATE whatsapp_owner_messages m
            SET status = 'SENDING', attempts = m.attempts + 1, last_attempt_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
           FROM due WHERE m.id = due.id
-        RETURNING m.id::text, m.link_id::text, m.mess_id::text, m.topic, m.date, m.arg, m.action_id::text, m.attempts`;
+        RETURNING m.id::text, m.link_id::text, m.mess_id::text, m.topic, m.date, m.arg, m.action_id::text, m.attempts,
+          COALESCE((SELECT i.mess_id FROM whatsapp_inbound i WHERE i.id = m.inbound_id), m.mess_id)::text AS via_mess_id`;
       for (const row of claimed) {
         try {
           await processRow(row, result);

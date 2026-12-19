@@ -1,3 +1,4 @@
+import { resolveDelivery, type DeliveryFlag } from "../whatsapp/whatsapp.service.js";
 import { WHATSAPP_MESSAGE_STATUSES, type ShortageListResponse, type ShortageRecipientsResponse, type ShortageView, type WhatsAppMessageStatus } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
@@ -70,7 +71,7 @@ function viewOf(r: Prisma.MealShortageGetPayload<{ select: typeof shortageSelect
 export interface ShortageOptions extends MenuTxOptions {
   closures?: ClosureLookup;
   /** Whether a WhatsApp provider is connected (default false: nothing is sent). */
-  deliveryEnabled?: boolean;
+  deliveryEnabled?: DeliveryFlag;
 }
 
 /**
@@ -109,7 +110,6 @@ function expectedNotCollected(messId: string, date: string, mealTypeId: string):
 export function createShortageService(prisma: PrismaClient, options: ShortageOptions = {}) {
   assertClockSeamAllowed(options);
   const closures = options.closures ?? createClosureLookup(prisma);
-  const deliveryEnabled = options.deliveryEnabled ?? false;
 
   async function inTx<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
     try {
@@ -157,7 +157,7 @@ export function createShortageService(prisma: PrismaClient, options: ShortageOpt
     const day = date ?? clock.businessDate;
     const rows = await prisma.mealShortage.findMany({ where: { messId: tenant.messId, date: toDbDate(day) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: shortageSelect });
     const counts = withNotices ? await noticeCounts(tenant.messId, rows.filter((r) => r.status === "AUTHORIZED").map((r) => r.id)) : new Map();
-    return { deliveryEnabled, date: day, timeZone: clock.timeZone, items: rows.map((r) => viewOf(r, counts.get(r.id) ?? null)) };
+    return { deliveryEnabled: await resolveDelivery(options.deliveryEnabled, tenant.messId), date: day, timeZone: clock.timeZone, items: rows.map((r) => viewOf(r, counts.get(r.id) ?? null)) };
   }
 
   /** Messwala only: who has not collected and was not sent a message. Names only. */
@@ -172,6 +172,7 @@ export function createShortageService(prisma: PrismaClient, options: ShortageOpt
         FROM waiting x
         LEFT JOIN whatsapp_messages n ON n.mess_id = ${tenant.messId}::uuid AND n.member_id = x.id AND n.shortage_id = ${shortageId}::uuid
        ORDER BY x.display_name, x.id`;
+    const deliveryEnabled = await resolveDelivery(options.deliveryEnabled, tenant.messId);
     const students: ShortageRecipientsResponse["students"] = [];
     let waiting = 0;
     for (const r of rows) {

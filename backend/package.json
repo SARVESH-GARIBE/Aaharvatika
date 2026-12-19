@@ -23,6 +23,7 @@
     "meal:pass": "npm run shared:build && npm run db:generate && tsx src/scripts/issue-meal-pass.ts",
     "meal:retention": "npm run shared:build && npm run db:generate && tsx src/scripts/purge-meal-passes.ts",
     "billing:outbox": "npm run shared:build && npm run db:generate && tsx src/scripts/billing-outbox.ts",
+    "whatsapp:connect": "npm run shared:build && npm run db:generate && tsx src/scripts/whatsapp-connect-number.ts",
     "whatsapp:inbound": "npm run shared:build && npm run db:generate && tsx src/scripts/whatsapp-inbound.ts"
   },
   "dependencies": {

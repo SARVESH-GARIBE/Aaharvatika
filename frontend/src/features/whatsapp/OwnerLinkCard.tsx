@@ -45,7 +45,7 @@ export function OwnerLinkCard() {
 
           {code ? (
             <div role="status" className="rounded-md border border-brand-200 bg-brand-50 px-4 py-3">
-              <p className="font-medium">Send this message from your phone to the mess WhatsApp number. It is shown only once.</p>
+              <p className="font-medium">Send this message from your phone to your mess&apos;s connected WhatsApp number. It is shown only once.</p>
               <p className="my-2 font-mono text-2xl font-semibold tracking-widest" aria-label="Link message">
                 {code.instruction}
               </p>

@@ -9,6 +9,7 @@ import { createWhatsAppService } from "../../src/modules/whatsapp/whatsapp.servi
 import { buildTestApp } from "../helpers/app.js";
 import { as, at, buildWorld, day, publishRange, type World } from "../helpers/billing-engine.js";
 import { createTestPrisma } from "../helpers/db.js";
+import { connectNumber } from "../helpers/whatsapp-connection.js";
 import { accepted, fakeFetch, json, metaError, text, type FetchCall } from "../helpers/fake-fetch.js";
 
 /**
@@ -70,7 +71,8 @@ const confirmed = async (memberId: string) => (await prisma.messMember.findUniqu
 
 beforeEach(async () => {
   w = await buildWorld(prisma);
-  hook = buildTestApp({ prisma, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN, phoneNumberId: PHONE_ID } } });
+  await connectNumber(prisma, w.messA, PHONE_ID, w.boss.id);
+  hook = buildTestApp({ prisma, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN } } });
 }, 60_000);
 
 describe("the webhook: signed inbound messages", () => {
@@ -111,7 +113,7 @@ describe("the webhook: signed inbound messages", () => {
     expect((await prisma.whatsAppInbound.findMany({ orderBy: { receivedAt: "asc" }, select: { providerMessageId: true, outcome: true } })).map((r) => [r.providerMessageId, r.outcome])).toEqual([
       ["wamid.B-1", "OPTED_IN"],
       ["wamid.B-2", "OPTED_OUT"],
-      ["wamid.B-3", "INFO_QUEUED"],
+      ["wamid.B-3", "INFO_NOT_ALLOWED"], // Bina is a student of the OTHER mess: nothing for them on this number
     ]);
   });
 
@@ -201,7 +203,7 @@ describe("the webhook: requests that must change nothing", () => {
         return Reflect.get(target, property, receiver) as unknown;
       },
     });
-    const failing = buildTestApp({ prisma: broken, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN, phoneNumberId: PHONE_ID } } });
+    const failing = buildTestApp({ prisma: broken, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN } } });
     const body = payload({ messages: [message(RAVI, "help", "wamid.RETRY-1")] });
     const res = await deliver(failing.app, body);
     expect(res.status).toBe(500);

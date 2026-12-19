@@ -67,7 +67,12 @@ describe("verifySignature", () => {
 });
 
 describe("parseWebhook", () => {
-  const parse = (p: unknown) => parseWebhook(p, PHONE_ID);
+  /** The events of one of our numbers, without the number tag (which has its own test below). */
+  const parse = (p: unknown) => {
+    const e = parseWebhook(p);
+    const ours = <T extends { phoneNumberId: string }>(list: T[]) => list.filter((x) => x.phoneNumberId === PHONE_ID).map(({ phoneNumberId: _n, ...rest }) => rest);
+    return { messages: ours(e.messages), statuses: ours(e.statuses) };
+  };
 
   it("reads text, button and button-reply messages; anything else is recorded with empty text", () => {
     const events = parse(
@@ -204,7 +209,7 @@ describe("the webhook router", () => {
     capture = createCapturingLogger();
     app = express();
     app.use(requestLogger(capture.logger));
-    app.use("/api/v1/whatsapp/webhook", whatsappWebhookRouter({ appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN, phoneNumberId: PHONE_ID, inbound, receipts, logger: capture.logger, clock: () => NOW }));
+    app.use("/api/v1/whatsapp/webhook", whatsappWebhookRouter({ appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN, numbers: { messForNumber: (id) => Promise.resolve(id === PHONE_ID ? "mess-1" : null), accessRemoved: vi.fn() }, inbound, receipts, logger: capture.logger, clock: () => NOW }));
     app.use(notFoundHandler);
     app.use(errorHandler);
   });
@@ -264,7 +269,7 @@ describe("the webhook router", () => {
       const res = await signed(JSON.parse(body));
       expect(res.status).toBe(200);
       expect(inbound.handleInbound).toHaveBeenCalledTimes(1);
-      expect(inbound.handleInbound).toHaveBeenCalledWith({ providerMessageId: "wamid.1", from: SENDER, text: "MENU" });
+      expect(inbound.handleInbound).toHaveBeenCalledWith({ providerMessageId: "wamid.1", from: SENDER, text: "MENU", messId: "mess-1" });
     });
 
     it.each([
@@ -338,7 +343,7 @@ describe("the webhook router", () => {
     it("handles a message with no text (an image) without failing the request", async () => {
       const res = await signed(payload({ messages: [{ id: "wamid.img", from: SENDER, type: "image", image: { id: "m1" } }] }));
       expect(res.status).toBe(200);
-      expect(inbound.handleInbound).toHaveBeenCalledWith({ providerMessageId: "wamid.img", from: SENDER, text: "" });
+      expect(inbound.handleInbound).toHaveBeenCalledWith({ providerMessageId: "wamid.img", from: SENDER, text: "", messId: "mess-1" });
     });
 
     it("answers 413 for a body over 1 MB and processes nothing", async () => {

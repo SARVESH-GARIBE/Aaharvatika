@@ -51,8 +51,11 @@ const envSchema = z.object({
    * the app runs and UPI IDs cannot be saved. Set but malformed: the app refuses to start.
    */
   UPI_ENCRYPTION_KEYS: z.string().optional(),
-  WHATSAPP_ACCESS_TOKEN: z.string().min(20).optional(),
-  WHATSAPP_PHONE_NUMBER_ID: z.string().regex(/^\d{5,30}$/, "must be the numeric phone number id").optional(),
+  /** Embedded Signup (the dashboard's Connect button). Set both, with WHATSAPP_TOKEN_KEYS, or neither. */
+  WHATSAPP_APP_ID: z.string().regex(/^\d{5,32}$/, "must be the numeric Meta app id").optional(),
+  WHATSAPP_ES_CONFIG_ID: z.string().regex(/^\d{5,32}$/, "must be the Embedded Signup configuration id").optional(),
+  /** Encrypts each mess's WhatsApp token: "1:<base64 of 32 random bytes>", comma-separated when rotating. */
+  WHATSAPP_TOKEN_KEYS: z.string().optional(),
   WHATSAPP_APP_SECRET: z.string().min(16).optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().min(16, "must be at least 16 characters").optional(),
   WHATSAPP_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/, "must look like v23.0").default("v23.0"),
@@ -96,8 +99,20 @@ const envSchema = z.object({
     const keys = parseUpiKeys(env.UPI_ENCRYPTION_KEYS);
     if ("problem" in keys) ctx.addIssue({ code: "custom", message: keys.problem, path: ["UPI_ENCRYPTION_KEYS"] });
   }
+  // TOKEN_KEYS alone is valid: numbers are then connected by the operator only (scripts/whatsapp-connect-number.ts).
+  const button = ["WHATSAPP_APP_ID", "WHATSAPP_ES_CONFIG_ID"] as const;
+  if (button.some((key) => env[key])) {
+    for (const key of [...button, "WHATSAPP_TOKEN_KEYS"] as const) if (!env[key]) ctx.addIssue({ code: "custom", message: "is required to connect WhatsApp numbers", path: [key] });
+  }
+  if ((env.WHATSAPP_TOKEN_KEYS || button.some((key) => env[key])) && env.WHATSAPP_PROVIDER !== "meta") {
+    ctx.addIssue({ code: "custom", message: "must be meta when WhatsApp numbers can be connected", path: ["WHATSAPP_PROVIDER"] });
+  }
+  if (env.WHATSAPP_TOKEN_KEYS !== undefined) {
+    const keys = parseUpiKeys(env.WHATSAPP_TOKEN_KEYS);
+    if ("problem" in keys) ctx.addIssue({ code: "custom", message: keys.problem, path: ["WHATSAPP_TOKEN_KEYS"] });
+  }
   if (env.WHATSAPP_PROVIDER === "meta") {
-    for (const key of ["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"] as const) {
+    for (const key of ["WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", message: "is required when WHATSAPP_PROVIDER=meta", path: [key] });
     }
   }

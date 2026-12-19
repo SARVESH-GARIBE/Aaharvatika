@@ -73,6 +73,8 @@ export interface CreateWhatsAppInviteResponse {
   expiresAt: string;
   /** What the student sends, e.g. "JOIN ABCD-EFGH". */
   instruction: string;
+  /** THIS mess's connected number to send it to; null when none is connected. */
+  whatsappNumber: string | null;
 }
 
 export const recordWhatsAppOptOutSchema = z.object({
@@ -121,3 +123,27 @@ export interface CreateWhatsAppOwnerLinkCodeResponse {
   /** What to send from the phone to link, e.g. "LINK ABCD-EFGH". */
   instruction: string;
 }
+
+// ───────────── Each mess's own WhatsApp Business number (Embedded Signup) ─────────────
+
+export type WhatsAppConnectionStatus = "CONNECTED" | "NEEDS_RECONNECT";
+
+export interface WhatsAppConnectionResponse {
+  /** The public values the Meta popup needs; null when the server is not set up for connecting numbers. */
+  signup: { appId: string; configId: string; graphVersion: string } | null;
+  connection: {
+    status: WhatsAppConnectionStatus;
+    displayPhoneNumber: string;
+    problem: string | null;
+  } | null;
+}
+
+/** What the browser hands back after Meta's popup. The server verifies the ids with Meta before storing anything. */
+export const completeWhatsAppSignupSchema = z.object({
+  code: z.string().min(1).max(2048),
+  wabaId: z.string().regex(/^\d{5,32}$/),
+  phoneNumberId: z.string().regex(/^\d{5,32}$/).optional(),
+  /** Only when the number already has a two-step PIN of its own; otherwise the server picks one. Never stored. */
+  pin: z.string().regex(/^\d{6}$/, "The PIN is six digits").optional(),
+});
+export type CompleteWhatsAppSignupRequest = z.infer<typeof completeWhatsAppSignupSchema>;

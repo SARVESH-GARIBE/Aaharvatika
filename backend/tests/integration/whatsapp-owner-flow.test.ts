@@ -6,6 +6,7 @@ import { createOwnerDispatcher } from "../../src/modules/whatsapp/owner-dispatch
 import { buildTestApp } from "../helpers/app.js";
 import { as, buildWorld, type World } from "../helpers/billing-engine.js";
 import { createTestPrisma } from "../helpers/db.js";
+import { connectNumber } from "../helpers/whatsapp-connection.js";
 import { accepted, fakeFetch } from "../helpers/fake-fetch.js";
 
 /**
@@ -38,7 +39,8 @@ const webhook = (from: string, body: string, secret = APP_SECRET) => {
 
 beforeEach(async () => {
   w = await buildWorld(prisma);
-  hook = buildTestApp({ prisma, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "test-verify-token-0123456789", phoneNumberId: PHONE_ID } } });
+  await connectNumber(prisma, w.messA, PHONE_ID, w.boss.id);
+  hook = buildTestApp({ prisma, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "test-verify-token-0123456789" } } });
 }, 60_000);
 
 describe("dashboard code → webhook → answer", () => {

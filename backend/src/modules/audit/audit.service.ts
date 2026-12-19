@@ -81,6 +81,8 @@ export type AuditAction =
   | "whatsapp.invite_revoked"
   | "whatsapp.opted_in"
   | "whatsapp.opted_out"
+  | "whatsapp.number_connected"
+  | "whatsapp.number_disconnected"
   | "whatsapp.owner_link_code_created"
   | "whatsapp.owner_linked"
   | "whatsapp.owner_unlinked"

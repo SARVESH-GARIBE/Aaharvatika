@@ -485,6 +485,7 @@ on("POST", `${M}/students/:/meal-passes`, ({ s, params, body }) => {
   const rows = fakeQrRows(token);
   return { passId: id(25, s.passes.size), token, qr: { size: rows.length, rows }, studentName: m.name, date: s.today, mealTypeId: meal.id, mealName: meal.name, validFrom: at(s.today, meal.starts), validUntil: at(s.today, meal.ends), replaced: 0 };
 });
+on("GET", `${M}/whatsapp/connection`, () => ({ signup: null, connection: null }));
 on("GET", `${M}/whatsapp/messages`, ({ s, query }) => messagesView(s, str(query["status"])));
 // No number can be linked from the demo: it always shows as not linked.
 on("GET", "/whatsapp/owner-link", () => ({ linked: false, phoneMasked: null, linkedAt: null, lastUsedAt: null, deliveryEnabled: false }));

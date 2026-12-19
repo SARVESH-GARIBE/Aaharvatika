@@ -116,6 +116,7 @@ export function ProfilePage() {
         <ul className="grid gap-2 sm:grid-cols-2">
           {[
             ["setup", "Mess setup", "Meal types, service times and time zone"],
+            ["whatsapp", "WhatsApp", "Connect your mess's own WhatsApp number"],
             ["menus/templates", "Menu templates", "Weekly menus and the default template"],
             ["closures", "Closures and holidays", "Days and meals when the mess is closed"],
             ["billing/policy", "Billing policy", "Skip and closure credits"],
