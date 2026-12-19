@@ -64,6 +64,7 @@ const app = createApp({
     trustProxyHops: env.TRUST_PROXY_HOPS,
     passwordHashing: DEFAULT_SCRYPT_PARAMS,
     authRateLimits: DEFAULT_AUTH_RATE_LIMITS,
+    whatsappNluEnabled: env.WHATSAPP_NLU_ENABLED === "true" && Boolean(env.GEMINI_API_KEY),
     whatsappDeliveryEnabled: env.WHATSAPP_PROVIDER !== "disabled",
     ...(env.WHATSAPP_PROVIDER === "meta"
       ? { whatsappWebhook: { appSecret: env.WHATSAPP_APP_SECRET ?? "", verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "", phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID ?? "" } }

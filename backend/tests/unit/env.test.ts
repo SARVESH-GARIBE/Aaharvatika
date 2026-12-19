@@ -23,6 +23,7 @@ describe("parseEnv", () => {
       SESSION_TTL_HOURS: 168,
       COOKIE_SECURE: false,
       TRUST_PROXY_HOPS: 0,
+      WHATSAPP_NLU_ENABLED: "false",
       WHATSAPP_PROVIDER: "disabled",
       WHATSAPP_GRAPH_API_VERSION: "v23.0",
       WHATSAPP_TEMPLATE_LANGUAGE: "en",

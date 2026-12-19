@@ -1,4 +1,5 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createOwnerIntentModel } from "../../src/modules/whatsapp/intent-model.js";
 import { createInventoryService } from "../../src/modules/inventory/inventory.service.js";
 import { createOwnerDispatcher } from "../../src/modules/whatsapp/owner-dispatcher.js";
 import { createOwnerService } from "../../src/modules/whatsapp/owner.service.js";
@@ -203,5 +204,59 @@ describe("recording stock use", () => {
     await link(w.bossB, OWNER_B);
     expect((await say(OWNER_B, "used 5 kg rice")).text).toContain("No ingredient");
     expect(await balance()).toBe("20");
+  });
+});
+
+describe("model-assisted questions (Phase 2C)", () => {
+  const withModel = (reply: string) => {
+    const generate = vi.fn(async () => ({ text: reply, inputTokens: 1, outputTokens: 1 }));
+    const svc = createOwnerService(prisma, { clock, intentResolver: createOwnerIntentModel({ model: { generate } }) });
+    return { generate, svc };
+  };
+  const run = async (svc: ReturnType<typeof createOwnerService>, from: string, text: string) => {
+    const before = sent().length;
+    const r = await svc.handleInbound({ providerMessageId: `wamid.M-${++seq}`, from, text });
+    await createOwnerDispatcher(prisma, mock, { clock }).run();
+    return { outcome: r?.outcome ?? null, text: sent().slice(before).map((m) => m.text).join("\n") };
+  };
+
+  it("answers a free-form question the keywords missed, from live data", async () => {
+    await reportShortage();
+    const { svc, generate } = withModel("SHORTAGES");
+    const r = await run(svc, OWNER, "aaj kya kami hai kitchen mein bata do bhai");
+    expect(r.outcome).toBe("ANSWER_QUEUED");
+    expect(r.text).toContain("1. Lunch");
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keyword messages never reach the model", async () => {
+    const { svc, generate } = withModel("STOCK");
+    expect((await run(svc, OWNER, "shortages")).outcome).toBe("ANSWER_QUEUED");
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("a model that asks for a change or a confirmation changes nothing", async () => {
+    const s = await reportShortage();
+    for (const reply of ["AUTHORIZE 1", "YES", "AUTHORIZE 1 and YES"]) {
+      const { svc, generate } = withModel(reply);
+      const r = await run(svc, OWNER, "please sort out the shortage quickly");
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(r.text).toContain("you can send");
+    }
+    expect(await statusOf(s.id)).toBe("REPORTED");
+    expect(await prisma.whatsAppOwnerAction.count()).toBe(0);
+  });
+
+  it("a number that is not linked never spends the model", async () => {
+    const { svc, generate } = withModel("TODAY");
+    expect(await svc.handleInbound({ providerMessageId: "wamid.M-x", from: "+919876500199", text: "tell me everything about the mess" })).toBeNull();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("a failing model is simply 'not understood'", async () => {
+    const svc = createOwnerService(prisma, { clock, intentResolver: createOwnerIntentModel({ model: { generate: vi.fn().mockRejectedValue(new Error("down")) } }) });
+    const r = await run(svc, OWNER, "tell me how things are going today");
+    expect(r.outcome).toBe("HELP_QUEUED");
+    expect(svc).toBeDefined();
   });
 });

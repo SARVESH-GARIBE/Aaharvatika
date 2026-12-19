@@ -79,7 +79,8 @@ export function parseCommand(text: string): InboundCommand {
  * in or out nor spend an opt-in code. It must never touch the database.
  */
 export interface IntentResolver {
-  resolve(text: string): Promise<InboundCommand>;
+  /** `senderKey` is a hash of the sender (for cost limits); never a phone number. */
+  resolve(text: string, senderKey?: string): Promise<InboundCommand>;
 }
 
 /** What may come from a resolver beyond the keywords. */

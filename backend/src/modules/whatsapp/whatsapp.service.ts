@@ -357,7 +357,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       let parsed = parseCommand(msg.text);
       if (parsed.command === "OTHER" && msg.text.trim().length > 0) {
         try {
-          parsed = resolvedCommand(await resolver.resolve(msg.text));
+          parsed = resolvedCommand(await resolver.resolve(msg.text, hashSender(phone)));
         } catch {
           // A resolver (a language model, later) must never make a message fail: it was simply not understood.
         }

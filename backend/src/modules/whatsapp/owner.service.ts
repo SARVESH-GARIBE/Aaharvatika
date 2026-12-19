@@ -22,6 +22,7 @@ import { createInventoryService } from "../inventory/inventory.service.js";
 import { createShortageService } from "../shortages/shortage.service.js";
 import { actionParam, loadOwnerAccesses, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
 import { isStudentOnlyCommand, parseOwnerCommand, type OwnerCommand } from "./owner-intents.js";
+import type { OwnerIntentResolver } from "./intent-model.js";
 import type { InboundMessage } from "./whatsapp.service.js";
 
 /**
@@ -110,7 +111,7 @@ type Mutating = Extract<OwnerCommand, { command: "O_AUTH" | "O_DISMISS" | "O_USE
 /** What a confirmed action does after the transaction that claimed it. */
 interface PendingExec { actionId: string; inboundId: string; linkId: string; userId: string; access: OwnerAccess; kind: OwnerActionKind; params: unknown }
 
-export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions & { deliveryEnabled?: boolean } = {}) {
+export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions & { deliveryEnabled?: boolean; intentResolver?: OwnerIntentResolver } = {}) {
   assertClockSeamAllowed(options);
   const deliveryEnabled = options.deliveryEnabled ?? false;
   const shortages = createShortageService(prisma, options);
@@ -244,8 +245,19 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       const phone = normalizeSender(msg.from);
       if (!phone || msg.providerMessageId.length === 0 || msg.providerMessageId.length > 128) return null;
       if (isStudentOnlyCommand(msg.text)) return null;
-      const cmd = parseOwnerCommand(msg.text);
+      let cmd = parseOwnerCommand(msg.text);
       const senderHash = hashSender(phone);
+      // Not understood by the keywords: a language model may pick a READ-ONLY question for a linked messwala (never a
+      // stranger, so strangers cannot spend it). Called outside the transaction; a failure means "not understood".
+      if (cmd.command === "O_OTHER" && options.intentResolver && msg.text.trim().length > 0) {
+        try {
+          if (await prisma.whatsAppOwnerLink.findFirst({ where: { phone, revokedAt: null, user: { status: "ACTIVE" } }, select: { id: true } })) {
+            cmd = await options.intentResolver.resolve(msg.text, senderHash);
+          }
+        } catch {
+          /* not understood */
+        }
+      }
 
       let exec: PendingExec | null = null;
       const handled = await inTx(async (tx, now) => {

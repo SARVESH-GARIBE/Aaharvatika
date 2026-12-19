@@ -8,6 +8,7 @@ import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
+import { createOwnerIntentModel, createStudentIntentModel } from "./modules/whatsapp/intent-model.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
 import { ownerLinkRouter } from "./modules/whatsapp/owner.routes.js";
 import { createOwnerService } from "./modules/whatsapp/owner.service.js";
@@ -86,6 +87,8 @@ export interface AppConfig {
   scanRateLimits?: ScanRateLimits;
   /** Whether a WhatsApp provider is connected (shown to the messwala; default false). */
   whatsappDeliveryEnabled?: boolean;
+  /** Phase 2C: use the assistant model to classify WhatsApp messages the keywords did not understand. */
+  whatsappNluEnabled?: boolean;
   /** W5: the signed Meta webhook. Absent = no webhook route (providers "disabled" and "mock"). */
   whatsappWebhook?: { appSecret: string; verifyToken: string; phoneNumberId: string };
   /** Email OTP before an account is created. Default true; only tests that build accounts directly turn it off. */

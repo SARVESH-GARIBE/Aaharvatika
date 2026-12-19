@@ -31,6 +31,8 @@ const envSchema = z.object({
    * WhatsApp provider (W2). "disabled" (default): nothing is sent, messages wait. "mock": development only, records
    * messages in memory and never claims delivery; refused in production. A live Meta provider does not exist yet.
    */
+  /** Phase 2C: let Gemini classify WhatsApp messages the keywords did not understand (sends the message text to Google). Needs GEMINI_API_KEY. */
+  WHATSAPP_NLU_ENABLED: z.enum(["true", "false"]).default("false"),
   WHATSAPP_PROVIDER: z.enum(["disabled", "mock", "meta"]).default("disabled"),
   /** W5 (Meta WhatsApp Cloud API). All four are required when WHATSAPP_PROVIDER=meta; never logged. */
   WHATSAPP_ACCESS_TOKEN: z.string().min(20).optional(),
