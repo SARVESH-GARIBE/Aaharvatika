@@ -4,6 +4,7 @@ import type {
   AttendanceRecordView,
   CorrectAttendanceRequest,
   MarkAttendanceRequest,
+  OwnAttendanceResponse,
 } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
@@ -28,6 +29,8 @@ const recordSelect = {
   memberId: true,
   date: true,
   status: true,
+  checkInAt: true,
+  checkOutAt: true,
   updatedAt: true,
   correctedAt: true,
   markedBy: { select: { name: true } },
@@ -41,13 +44,86 @@ const toView = (r: RecordRow): AttendanceRecordView => ({
   name: r.member.displayName ?? r.member.user.name,
   date: isoDate(r.date),
   status: r.status,
+  checkInAt: r.checkInAt?.toISOString() ?? null,
+  checkOutAt: r.checkOutAt?.toISOString() ?? null,
   markedByName: r.markedBy.name,
   updatedAt: r.updatedAt.toISOString(),
   corrected: r.correctedAt !== null,
 });
 
+export interface SelfAttendance {
+  messId: string;
+  memberId: string;
+  userId: string;
+  date: string;
+  /** When; defaults to now. */
+  at?: Date | undefined;
+  ipAddress?: string | undefined;
+}
+
 /**
- * Kitchen staff attendance, messwala only. The mess always comes from the verified tenant. A date is marked once
+ * A staff member marking THEMSELVES present, from the kitchen screen or WhatsApp. The caller has already established
+ * that the member is this user's own active kitchen membership. An existing record is never changed: only the messwala
+ * corrects. Safe inside a larger transaction (a duplicate does not abort it).
+ */
+export async function recordSelfPresent(tx: Prisma.TransactionClient, input: SelfAttendance): Promise<{ created: boolean }> {
+  const [row] = await tx.staffAttendance.createManyAndReturn({
+    data: [{ messId: input.messId, memberId: input.memberId, date: dateOnly(input.date), status: "PRESENT", markedById: input.userId, checkInAt: input.at ?? new Date() }],
+    skipDuplicates: true,
+    select: { id: true },
+  });
+  if (!row) return { created: false };
+  await recordAudit(tx, {
+    action: "attendance.marked",
+    actorUserId: input.userId,
+    messId: input.messId,
+    targetType: "staff_attendance",
+    targetId: row.id,
+    metadata: { memberId: input.memberId, date: input.date, status: "PRESENT", self: true },
+    ipAddress: input.ipAddress,
+  });
+  return { created: true };
+}
+
+/**
+ * Checking out: once, only after the member's own check-in today. A record the messwala made (or corrected to absent)
+ * has no check-in and is left alone.
+ */
+export async function recordSelfCheckout(tx: Prisma.TransactionClient, input: SelfAttendance): Promise<{ checkedOut: boolean }> {
+  const where = { messId: input.messId, memberId: input.memberId, date: dateOnly(input.date), status: "PRESENT" as const, checkInAt: { not: null }, checkOutAt: null };
+  const found = await tx.staffAttendance.findFirst({ where, select: { id: true } });
+  if (!found) return { checkedOut: false };
+  const at = input.at ?? new Date();
+  const { count } = await tx.staffAttendance.updateMany({ where: { ...where, id: found.id }, data: { checkOutAt: at } });
+  if (count === 0) return { checkedOut: false };
+  await recordAudit(tx, {
+    action: "attendance.checked_out",
+    actorUserId: input.userId,
+    messId: input.messId,
+    targetType: "staff_attendance",
+    targetId: found.id,
+    metadata: { memberId: input.memberId, date: input.date },
+    ipAddress: input.ipAddress,
+  });
+  return { checkedOut: true };
+}
+
+/** One member's own records for the month of `date`. Always filtered by mess AND member. */
+export async function readOwnAttendance(db: Pick<Prisma.TransactionClient, "staffAttendance">, messId: string, memberId: string, date: string): Promise<OwnAttendanceResponse> {
+  const month = date.slice(0, 7);
+  const rows = await db.staffAttendance.findMany({
+    where: { messId, memberId, date: { gte: dateOnly(`${month}-01`), lt: nextMonth(month) } },
+    select: { date: true, status: true, checkInAt: true, checkOutAt: true },
+    orderBy: { date: "asc" },
+  });
+  const records = rows.map((r) => ({ date: isoDate(r.date), status: r.status }));
+  const mine = rows.find((r) => isoDate(r.date) === date);
+  const of = (s: (typeof records)[number]["status"]) => records.filter((r) => r.status === s).length;
+  return { date, today: mine?.status ?? null, checkInAt: mine?.checkInAt?.toISOString() ?? null, checkOutAt: mine?.checkOutAt?.toISOString() ?? null, month: { month, present: of("PRESENT"), absent: of("ABSENT"), onLeave: of("ON_LEAVE"), records } };
+}
+
+/**
+ * Kitchen staff attendance. Marking others and correcting are messwala only. The mess always comes from the verified tenant. A date is marked once
  * (a second mark is refused); changing it is an explicit correction with a reason, audited with before and after.
  * Future dates cannot be marked. Nothing is ever deleted.
  */
@@ -152,7 +228,25 @@ export function createAttendanceService(prisma: PrismaClient, options: { clock?:
     };
   }
 
-  return { day, mark, correct, month, csv };
+  async function own(tenant: TenantContext): Promise<OwnAttendanceResponse> {
+    return readOwnAttendance(prisma, tenant.messId, tenant.membershipId, await today(tenant.messId));
+  }
+
+  async function markSelf(tenant: TenantContext, actor: Actor): Promise<OwnAttendanceResponse> {
+    const date = await today(tenant.messId);
+    const { created } = await prisma.$transaction((tx) => recordSelfPresent(tx, { messId: tenant.messId, memberId: tenant.membershipId, userId: actor.userId, date, ipAddress: actor.ipAddress }));
+    if (!created) throw AppError.conflict("ALREADY_MARKED", "Attendance is already marked for today. Ask your messwala if it needs correcting");
+    return own(tenant);
+  }
+
+  async function checkoutSelf(tenant: TenantContext, actor: Actor): Promise<OwnAttendanceResponse> {
+    const date = await today(tenant.messId);
+    const { checkedOut } = await prisma.$transaction((tx) => recordSelfCheckout(tx, { messId: tenant.messId, memberId: tenant.membershipId, userId: actor.userId, date, ipAddress: actor.ipAddress }));
+    if (!checkedOut) throw AppError.conflict("NOT_CHECKED_IN", "Check in first. Checking out is possible once a day");
+    return own(tenant);
+  }
+
+  return { day, mark, correct, month, csv, own, markSelf, checkoutSelf };
 }
 
 export type AttendanceService = ReturnType<typeof createAttendanceService>;

@@ -76,6 +76,18 @@ describe("questions in Devanagari", () => {
   });
 });
 
+describe("payment history is asked apart from what is owed", () => {
+  it.each(["payments", "my payments", "show my payments", "Show my payments please", "payment history", "my payment history", "show payment history", "can i see my complete payment history", "all payments", "transaction history", "पेमेंट हिस्ट्री", "माझे पेमेंट रेकॉर्ड"])("%s → PAYMENTS", (text) => {
+    expect(parseCommand(text)).toEqual({ command: "PAYMENTS" });
+  });
+  it.each(["payment", "my payment", "payment status", "pending payments", "payments due", "have i paid", "bill payment"])("%s → DUES", (text) => {
+    expect(parseCommand(text)).toEqual(text === "have i paid" ? { command: "OTHER" } : { command: "DUES" });
+  });
+  it.each(["history", "menu history", "show all", "menu payments", "can i see the menu"])("%j is not guessed", (text) => {
+    expect(parseInfoIntent(text)).toBeNull();
+  });
+});
+
 describe("what is never guessed", () => {
   it.each([
     "",

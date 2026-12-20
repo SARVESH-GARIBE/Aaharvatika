@@ -111,7 +111,7 @@ describe("a student's WhatsApp", () => {
 describe("the WhatsApp delivery page", () => {
   const page = (o: Partial<WhatsAppMessagesResponse> = {}): WhatsAppMessagesResponse => ({
     deliveryEnabled: false,
-    summary: { QUEUED: 2, SENDING: 0, SENT: 5, DELIVERED: 3, READ: 1, FAILED: 1, CANCELLED: 0 },
+    summary: { QUEUED: 2, SENDING: 0, SENT: 5, DELIVERED: 3, READ: 1, FAILED: 1, UNCERTAIN: 0, CANCELLED: 0, TEMPLATE_REQUIRED: 0 },
     messages: [message(), message({ id: "m2", studentName: "Priya Sharma", status: "FAILED", lastError: "PROVIDER_UNAVAILABLE", attempts: 5 })],
     ...o,
   });

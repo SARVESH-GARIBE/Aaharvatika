@@ -12,9 +12,9 @@ import { useOwnerLink, useOwnerLinkActions } from "./owner-link.queries";
 /**
  * The messwala's own WhatsApp assistant (Phase 2A): link THEIR phone to THEIR account with a one-time code, then ask
  * questions (today's meals, dues, stock…) over WhatsApp. The code is shown once and only its hash is stored;
- * the number is only ever shown masked. Kitchen staff and students have no such assistant.
+ * the number is only ever shown masked. Kitchen staff use the same link for their own attendance only (`staff`).
  */
-export function OwnerLinkCard() {
+export function OwnerLinkCard({ staff = false }: { staff?: boolean } = {}) {
   const q = useOwnerLink();
   const actions = useOwnerLinkActions();
   const toast = useToast();
@@ -22,7 +22,7 @@ export function OwnerLinkCard() {
   const code = actions.makeCode.data;
 
   return (
-    <Section title="Your WhatsApp assistant">
+    <Section title={staff ? "Attendance on WhatsApp" : "Your WhatsApp assistant"}>
       {q.isPending ? <p className="text-sm text-slate-600">Loading…</p> : null}
       {q.isError ? (
         <div className="space-y-2">
@@ -38,8 +38,8 @@ export function OwnerLinkCard() {
             {q.data.linked && q.data.lastUsedAt ? <span className="text-xs text-slate-600">{`last used ${formatDateTime(q.data.lastUsedAt)}`}</span> : null}
           </div>
           <p className="text-slate-700">
-            Ask about today&apos;s meals, attendance, payments, dues, a student, the menu or low stock from your own phone. You can also record stock used
-            or decide a shortage: nothing changes until you reply YES with the code sent to you.
+            {staff ? "Link your phone, then send PRESENT to mark yourself present or ATTENDANCE to see your own attendance." : <>Ask about today&apos;s meals, attendance, payments, dues, a student, the menu or low stock from your own phone. You can also record stock used
+            or decide a shortage: nothing changes until you reply YES with the code sent to you.</>}
           </p>
           {!q.data.deliveryEnabled ? <p className="text-xs text-amber-800">WhatsApp is not connected yet, so answers cannot be sent.</p> : null}
 

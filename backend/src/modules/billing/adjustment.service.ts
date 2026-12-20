@@ -139,7 +139,7 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
     return { cycle, policy };
   }
 
-  return {
+  const api = {
     async list(tenant: TenantContext, query: { memberId?: string | undefined; from?: string | undefined; to?: string | undefined }): Promise<MealAdjustmentListResponse> {
       const { businessDate, timeZone } = await readMessToday(prisma, tenant.messId, options);
       const from = query.from ?? firstDayOf(monthOf(businessDate));
@@ -152,7 +152,7 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
       return { timeZone, from, to, items: rows.map(adjustmentView) };
     },
 
-    async record(tenant: TenantContext, input: RecordMealAdjustmentRequest, actor: Actor): Promise<MealAdjustmentView> {
+    async record(tenant: TenantContext, input: RecordMealAdjustmentRequest, actor: Actor, dryRun = false): Promise<MealAdjustmentView> {
       const { messId } = tenant;
       return withBillingTx(prisma, messId, options, async ({ tx, now }) => {
         // Validate the ids before any lock (another mess's ids are simply "not found").
@@ -239,6 +239,8 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
           }
         }
 
+        // Every rule above has passed; a dry run stops here and writes nothing.
+        if (dryRun) return { cutoffAt: window.cutoff_at.toISOString(), unitPricePaise: unitPricePaise === null ? null : paiseToJson(unitPricePaise) } as MealAdjustmentView;
         const row = await tx.mealAdjustment.create({
           data: {
             messId,
@@ -283,7 +285,7 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
       });
     },
 
-    async cancel(tenant: TenantContext, adjustmentId: string, input: CancelMealAdjustmentRequest, actor: Actor): Promise<MealAdjustmentView> {
+    async cancel(tenant: TenantContext, adjustmentId: string, input: CancelMealAdjustmentRequest, actor: Actor, dryRun = false): Promise<MealAdjustmentView> {
       const { messId } = tenant;
       return withBillingTx(prisma, messId, options, async ({ tx, now }) => {
         const found = await tx.mealAdjustment.findFirst({ where: { messId, id: adjustmentId }, select: { memberId: true, date: true, mealTypeId: true } });
@@ -310,6 +312,7 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
           if (cycle?.state !== "OPEN") throw AppError.conflict("CYCLE_NOT_OPEN", "A late change needs the month's billing cycle to be open");
           timeliness = "LATE_OVERRIDE";
         }
+        if (dryRun) return {} as MealAdjustmentView;
         await tx.mealAdjustmentCancellation.create({
           data: {
             messId,
@@ -340,6 +343,21 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
         if (options.pause) await options.pause("beforeCommit");
         return read(tx, messId, adjustmentId);
       });
+    },
+  };
+
+  return {
+    ...api,
+    record: (tenant: TenantContext, input: RecordMealAdjustmentRequest, actor: Actor) => api.record(tenant, input, actor),
+    cancel: (tenant: TenantContext, adjustmentId: string, input: CancelMealAdjustmentRequest, actor: Actor) => api.cancel(tenant, adjustmentId, input, actor),
+    /** Whether cancel() would accept this now. Writes nothing. */
+    async checkCancel(tenant: TenantContext, adjustmentId: string, input: CancelMealAdjustmentRequest, actor: Actor): Promise<void> {
+      await api.cancel(tenant, adjustmentId, input, actor, true);
+    },
+    /** Whether record() would accept this now, with the same rules and locks. Writes nothing. */
+    async check(tenant: TenantContext, input: RecordMealAdjustmentRequest, actor: Actor): Promise<{ cutoffAt: string; unitPricePaise: number | null }> {
+      const r = await api.record(tenant, input, actor, true);
+      return { cutoffAt: r.cutoffAt, unitPricePaise: r.unitPricePaise };
     },
   };
 }

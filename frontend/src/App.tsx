@@ -23,6 +23,8 @@ const MenuDayPage = lazyPage(() => import("./pages/messwala/MenuDayPage"), "Menu
 const MenuCalendarPage = lazyPage(() => import("./pages/messwala/MenuCalendarPage"), "MenuCalendarPage");
 const ClosuresPage = lazyPage(() => import("./pages/messwala/ClosuresPage"), "ClosuresPage");
 const WhatsAppPage = lazyPage(() => import("./pages/messwala/WhatsAppPage"), "WhatsAppPage");
+const MealRequestsPage = lazyPage(() => import("./pages/messwala/MealRequestsPage"), "MealRequestsPage");
+const AnnouncementsPage = lazyPage(() => import("./pages/messwala/AnnouncementsPage"), "AnnouncementsPage");
 const ShortagesPage = lazyPage(() => import("./pages/messwala/ShortagesPage"), "ShortagesPage");
 const ActivityPage = lazyPage(() => import("./pages/messwala/ActivityPage"), "ActivityPage");
 const ReportsPage = lazyPage(() => import("./pages/messwala/ReportsPage"), "ReportsPage");
@@ -35,6 +37,8 @@ const InventoryPage = lazyPage(loadInventoryPage, "InventoryPage");
 const InventoryItemPage = lazyPage(loadInventoryPage, "InventoryItemPage");
 const PublishedMenuPage = lazyPage(() => import("./pages/messwala/PublishedMenuPage"), "PublishedMenuPage");
 const StudentMenuLinkPage = lazyPage(() => import("./pages/messwala/StudentMenuLinkPage"), "StudentMenuLinkPage");
+const StudentJoiningPage = lazyPage(() => import("./pages/messwala/StudentJoiningPage"), "StudentJoiningPage");
+const JoinPage = lazyPage(() => import("./pages/public/JoinPage"), "JoinPage");
 const PublicMenuPage = lazyPage(() => import("./pages/public/PublicMenuPage"), "PublicMenuPage");
 const BillPage = lazyPage(() => import("./pages/public/BillPage"), "BillPage");
 const KitchenCollectPage = lazyPage(() => import("./pages/kitchen/KitchenCollectPage"), "KitchenCollectPage");
@@ -93,6 +97,8 @@ export function AppRoutes() {
         <Route path="/demo/student" element={<DemoStudentPage />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}
         <Route path="/menu/:token" element={<PublicMenuPage />} />
+        {/* Students: asking to join a mess, from its QR code. */}
+        <Route path="/join/:token" element={<JoinPage />} />
         {/* Students: their bill and the UPI QR to pay it, by the link their mess sends; the token is after the #. */}
         <Route path="/pay" element={<BillPage />} />
         <Route element={<RequireAuth />}>
@@ -118,6 +124,7 @@ export function AppRoutes() {
               <Route path="profile" element={<ProfilePage />} />
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="expenses/:expenseId" element={<ExpenseDetailPage />} />
+              <Route path="join" element={<StudentJoiningPage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="closures" element={<ClosuresPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
@@ -138,6 +145,8 @@ export function AppRoutes() {
               <Route path="menus/templates/:templateId" element={<TemplateEditorPage />} />
               <Route path="collections" element={<MealCollectionsPage />} />
               <Route path="shortages" element={<ShortagesPage />} />
+              <Route path="announcements" element={<AnnouncementsPage />} />
+              <Route path="meal-requests" element={<MealRequestsPage />} />
               <Route path="activity" element={<ActivityPage />} />
               <Route path="reports" element={<ReportsPage />} />
               <Route path="analytics" element={<AnalyticsPage />} />

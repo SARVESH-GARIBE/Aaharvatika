@@ -1,3 +1,5 @@
+import { paymentPages } from "./info-text.js";
+import { createMealRequestService } from "../meal-requests/meal-request.service.js";
 import {
   PERMISSIONS,
   ROLE_PERMISSIONS,
@@ -51,7 +53,7 @@ import {
  *   STOP         opt out of every membership of the sender (nothing is sent afterwards);
  *   PASS         queue a meal pass for each meal whose collection window is open now, in each mess the sender has
  *                opted in to; the pass itself is issued at send time by the meal-pass service.
- *   MENU, TIMINGS, DUES, PLAN, HELP (Phase 1; English, romanized Hindi/Marathi and Devanagari words, intents.ts)
+ *   MENU, TIMINGS, DUES, PAYMENTS, PLAN, HELP (Phase 1; English, romanized Hindi/Marathi and Devanagari words, intents.ts)
  *                queue one STUDENT_INFO reply per opted-in membership (HELP: one). The answer is built from live data
  *                at send time by student-info.ts. Unknown senders and students who have not opted in get nothing.
  *   anything else from an opted-in student: the HELP text, at most once an hour per membership (never for media).
@@ -97,6 +99,7 @@ export type InboundOutcome =
   | "JOIN_RATE_LIMITED"
   | "OPTED_OUT"
   | "NOTHING_TO_STOP"
+  | "REQUEST_ANSWERED"
   | "PASS_QUEUED"
   | "PASS_NONE_OPEN"
   | "PASS_NOT_ALLOWED"
@@ -197,6 +200,7 @@ const inMess = (scope: string | undefined) => (scope ? { messId: scope } : {});
 export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppServiceOptions = {}) {
   assertClockSeamAllowed(options);
   const resolver = options.intentResolver ?? keywordOnlyResolver;
+  const requests = createMealRequestService(prisma, options);
 
   /** One transaction with a lock timeout and the database clock (or the test seam) read once. */
   async function inTx<T>(messId: string | null, work: (tx: Tx, now: Date) => Promise<T>): Promise<T> {
@@ -338,7 +342,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     async messages(tenant: TenantContext, query: ListWhatsAppMessagesQuery): Promise<WhatsAppMessagesResponse> {
       return inTx(tenant.messId, async (tx, now) => {
         const status: Prisma.WhatsAppMessageWhereInput =
-          query.status === "problems" ? { status: { in: ["FAILED", "CANCELLED"] } } : query.status ? { status: query.status } : {};
+          query.status === "problems" ? { status: { in: ["FAILED", "UNCERTAIN", "CANCELLED"] } } : query.status ? { status: query.status } : {};
         const rows = await tx.whatsAppMessage.findMany({
           where: { messId: tenant.messId, ...status },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -374,7 +378,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         }
       }
 
-      return inTx(null, async (tx, now) => {
+      let confirmed: string | null = null;
+      const result = await inTx(null, async (tx, now) => {
         const user = await tx.user.findUnique({ where: { phone }, select: { id: true, status: true } });
         const userId = user?.status === "ACTIVE" ? user.id : null;
         // Idempotency: a redelivered message (same provider id) does nothing. A concurrent duplicate waits here for
@@ -392,10 +397,17 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         else if (parsed.command === "JOIN") outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code, scope);
         else if (parsed.command === "STOP") outcome = await stop(tx, now, inboundId, userId, scope);
         else if (parsed.command === "PASS") outcome = await requestPass(tx, now, inboundId, userId, scope);
-        else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, scope);
+        else if (parsed.command === "YES" || parsed.command === "NO") {
+          const answered = await answerRequest(tx, now, inboundId, userId, senderHash, { yes: parsed.command === "YES", code: parsed.command === "YES" ? parsed.code : null }, scope);
+          outcome = answered.outcome;
+          confirmed = answered.execute;
+        } else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, scope);
         await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
         return { outcome, inboundId };
       });
+      // The change runs after the claim is committed: it takes the meal and account locks in its own transaction.
+      if (confirmed) await requests.execute(confirmed);
+      return result;
     },
   };
 
@@ -480,6 +492,22 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** The sender's memberships that may be answered: opted in, meal-eligible, in an ACTIVE mess. */
+  /**
+   * YES <code> / NO from a student, for the one request they were asked about on this mess's number. With nothing
+   * waiting it is just a message we do not understand. The reply is queued before the change runs and reads the
+   * request's state when it is sent.
+   */
+  async function answerRequest(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, answer: { yes: boolean; code: string | null }, scope?: string): Promise<{ outcome: InboundOutcome; execute: string | null }> {
+    for (const m of userId ? await answerableMemberships(tx, userId, scope) : []) {
+      if (await infoRateLimited(tx, now, senderHash, scope)) return { outcome: "INFO_RATE_LIMITED", execute: null };
+      const claimed = await requests.claim(tx, now, m.messId, m.id, answer);
+      if (!claimed) continue;
+      await tx.whatsAppMessage.create({ data: { messId: m.messId, memberId: m.id, kind: "REQUEST_DECISION", mealRequestId: claimed.requestId, inboundId, dedupeKey: `request:${inboundId}`, nextAttemptAt: now, createdAt: now } });
+      return { outcome: "REQUEST_ANSWERED", execute: claimed.execute ? claimed.requestId : null };
+    }
+    return { outcome: await helpFallback(tx, now, inboundId, userId, senderHash, scope), execute: null };
+  }
+
   function answerableMemberships(tx: Tx, userId: string, scope?: string) {
     return tx.messMember.findMany({
       where: { ...inMess(scope), userId, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } },
@@ -491,12 +519,12 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   /** A flood guard per sender (hash): answers queued in the last hour. */
   async function infoRateLimited(tx: Tx, now: Date, senderHash: string, scope?: string): Promise<boolean> {
     const since = new Date(now.getTime() - 3_600_000);
-    const answered = await tx.whatsAppInbound.count({ where: { senderHash, ...inMess(scope), outcome: { in: ["INFO_QUEUED", "HELP_FALLBACK"] }, receivedAt: { gt: since } } });
+    const answered = await tx.whatsAppInbound.count({ where: { senderHash, ...inMess(scope), outcome: { in: ["INFO_QUEUED", "HELP_FALLBACK", "REQUEST_ANSWERED"] }, receivedAt: { gt: since } } });
     return answered >= WHATSAPP_INFO_REPLIES_PER_HOUR;
   }
 
   /** One STUDENT_INFO reply for a membership; the answer itself is built when it is sent. */
-  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null) {
+  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null, page: number | null = null) {
     return tx.whatsAppMessage.createMany({
       data: [
         {
@@ -505,7 +533,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           kind: "STUDENT_INFO",
           infoTopic: topic,
           date: date ? toDbDate(date) : null,
-          dedupeKey: `info:${inboundId}:${memberId}`,
+          infoPage: page,
+          dedupeKey: `info:${inboundId}:${memberId}${page && page > 1 ? `:${page}` : ""}`,
           inboundId,
           nextAttemptAt: now,
           createdAt: now,
@@ -515,7 +544,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     });
   }
 
-  /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP: one in total, it is not mess specific). */
+  /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP: one in total, it is not mess specific). A long payment history is several. */
   async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "INFO_NOT_ALLOWED";
     const memberships = await answerableMemberships(tx, userId, scope);
@@ -526,6 +555,12 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       if (cmd.command === "MENU" || cmd.command === "TIMINGS") {
         const { businessDate } = await readClock(tx, m.mess.timeZone, options);
         date = cmd.day === "TOMORROW" ? addDays(businessDate, 1) : businessDate;
+      }
+      if (cmd.command === "PAYMENTS") {
+        const pages = paymentPages(await tx.payment.count({ where: { messId: m.messId, memberId: m.id } }));
+        // A millisecond apart, so the parts are sent in order.
+        for (let page = 1; page <= pages; page += 1) await queueInfo(tx, new Date(now.getTime() + page - 1), inboundId, m.id, m.messId, cmd.command, date, page);
+        continue;
       }
       await queueInfo(tx, now, inboundId, m.id, m.messId, cmd.command, date);
     }

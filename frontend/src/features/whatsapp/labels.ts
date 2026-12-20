@@ -16,6 +16,8 @@ export const KIND: Record<WhatsAppMessageKind, string> = {
   COLLECTION_CONFIRMED: "Collection confirmation",
   SHORTAGE_NOTICE: "Shortage notice",
   STUDENT_INFO: "Reply to a question",
+  REQUEST_DECISION: "Answer to a meal request",
+  ANNOUNCEMENT: "Notification from you",
 };
 
 /** "Sent" means handed to WhatsApp, not delivered: only a delivery receipt says that. */
@@ -26,7 +28,9 @@ export const STATUS: Record<WhatsAppMessageStatus, { label: string; tone: BadgeT
   DELIVERED: { label: "Delivered", tone: "success" },
   READ: { label: "Read", tone: "success" },
   FAILED: { label: "Failed", tone: "danger" },
+  UNCERTAIN: { label: "Delivery unknown (not resent)", tone: "warning" },
   CANCELLED: { label: "Not sent", tone: "neutral" },
+  TEMPLATE_REQUIRED: { label: "Template required (not sent)", tone: "warning" },
 };
 
 const REASONS: Record<string, string> = {
