@@ -9,6 +9,7 @@ import { KitchenMenuPage } from "./pages/kitchen/KitchenMenuPage";
 import { DemoBar } from "./features/demo/DemoBar";
 import { AuthLayout } from "./features/auth/AuthShell";
 import { LoginPage } from "./pages/LoginPage";
+import { ForgotPasswordPage, ResetPasswordPage } from "./pages/PasswordPages";
 import { NewMessPage, SignupPage } from "./pages/OnboardingPages";
 import { StudentsPage } from "./pages/messwala/StudentsPage";
 import { HomeRedirect } from "./routes/HomeRedirect";
@@ -100,6 +101,8 @@ export function AppRoutes() {
         <Route element={<AuthLayout />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           {/* Demo Mode: fictional data held in this tab; no account and no requests to the server. */}
           <Route path="/demo" element={<DemoEntryPage />} />
         </Route>

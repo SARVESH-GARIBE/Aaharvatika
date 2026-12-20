@@ -32,7 +32,7 @@ describe("signup and a new mess", () => {
     const loginPanel = (await screen.findByRole("button", { name: "Sign In" }), panel());
     expect(screen.queryByText(/Run your mess kitchen/)).toBeNull(); // the info box is gone
     const photo = document.querySelector("main img");
-    await u.click(await screen.findByRole("link", { name: "Create an account" }));
+    await u.click(await screen.findByRole("link", { name: "Create Account" }));
     expect(currentUrl()).toBe("/signup");
     expect(panel()).toBe(loginPanel); // the same fixed panel on both pages
     expect(document.querySelector("main img")).toBe(photo); // the background stays mounted (no reload flash)

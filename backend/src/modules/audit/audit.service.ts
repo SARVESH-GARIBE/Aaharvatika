@@ -11,6 +11,8 @@ export type AuditAction =
   | "auth.profile_updated"
   | "auth.language_changed"
   | "auth.password_changed"
+  | "auth.password_reset_requested"
+  | "auth.password_reset"
   | "expense.created"
   | "expense.updated"
   | "expense.voided"

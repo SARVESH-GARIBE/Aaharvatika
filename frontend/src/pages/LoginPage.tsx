@@ -76,6 +76,11 @@ export function LoginPage() {
         <WithIcon icon={LockIcon}>
           <PasswordInput id="password" textToggle autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
         </WithIcon>
+        <div className="mt-2 text-right text-sm">
+          <Link to="/forgot-password" className={linkClass}>
+            Forgot Password?
+          </Link>
+        </div>
       </div>
       <Button type="submit" variant="primary" loading={login.isPending} className={`${AUTH_BUTTON} shadow-[0_10px_24px_-14px_var(--color-brand-600)]`}>
         Sign In

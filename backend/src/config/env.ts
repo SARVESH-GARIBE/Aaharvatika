@@ -84,6 +84,8 @@ const envSchema = z.object({
    * password. Turn it on once an email provider is configured.
    */
   REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false"),
+  /** Public address of the web app, used for links in emails (password reset). Unset: password reset is unavailable. */
+  APP_BASE_URL: z.url({ protocol: /^https?$/, message: "must be an http(s) address" }).optional(),
   RESEND_API_KEY: z.string().min(10).optional(),
   EMAIL_FROM: z.string().min(3).max(200).optional(),
   /** Assistant (optional). Without a key the chat button is hidden. The key never leaves the server. */

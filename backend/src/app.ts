@@ -54,6 +54,7 @@ import { createAnalyticsService } from "./modules/analytics/analytics.service.js
 import { createReportService } from "./modules/reports/report.service.js";
 import { requireJsonForMutations } from "./middleware/require-json.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
+import { createPasswordResetService } from "./modules/auth/password-reset.service.js";
 import { createEmailVerificationService } from "./modules/auth/email-verification.service.js";
 import type { EmailSender } from "./modules/email/email.js";
 import { createAuthService } from "./modules/auth/auth.service.js";
@@ -132,6 +133,8 @@ export interface AppConfig {
    * REQUIRE_EMAIL_VERIFICATION. False: POST /auth/register creates accounts directly.
    */
   emailVerification?: boolean;
+  /** Where the web app is served, for links in emails (APP_BASE_URL). Absent: password reset is unavailable. */
+  appBaseUrl?: string;
   /** Assistant questions per user; defaults to DEFAULT_ASSISTANT_RATE_LIMIT. */
   assistantRateLimit?: RateLimitRule;
 }
@@ -264,8 +267,9 @@ export function createApp(deps: AppDependencies): Express {
     config.emailVerification === false
       ? null
       : createEmailVerificationService(prisma, authService, deps.emailSender ?? null, { passwordHashing: config.passwordHashing });
+  const passwordReset = createPasswordResetService(prisma, deps.emailSender ?? null, { appBaseUrl: config.appBaseUrl ?? null, passwordHashing: config.passwordHashing });
   app.use("/api/v1", studentAuthRouter(prisma, authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
-  app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
+  app.use("/api/v1/auth", authRouter(authService, { passwordReset, cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.

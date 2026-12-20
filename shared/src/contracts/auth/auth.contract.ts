@@ -65,6 +65,20 @@ export interface RegistrationStartedResponse {
   resendAvailableAt: string;
 }
 
+/** Forgotten password: ask for a link by email, then set a new password with the token from that link. */
+export const forgotPasswordRequestSchema = z.object({ email: emailSchema });
+export type ForgotPasswordRequest = z.infer<typeof forgotPasswordRequestSchema>;
+export const resetPasswordRequestSchema = z.object({ token: z.string().min(20).max(200), newPassword: passwordSchema });
+export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;
+export interface PasswordResetAvailabilityResponse {
+  /** False: no email provider (or app address) is configured, so no reset link can be sent. */
+  available: boolean;
+}
+export interface PasswordResetRequestedResponse {
+  /** False only with the development console sender, which writes the email to the server log instead of sending it. */
+  delivered: boolean;
+}
+
 export const loginRequestSchema = z.object({
   email: emailSchema,
   // Do not apply the length rules here: a wrong password should get the same

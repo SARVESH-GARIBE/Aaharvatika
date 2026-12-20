@@ -1,5 +1,5 @@
 import type { AuthConfigResponse } from "@aaharvatika/shared";
-import { updateLanguageSchema, changePasswordSchema, updateProfileSchema, loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
+import { forgotPasswordRequestSchema, resetPasswordRequestSchema, updateLanguageSchema, changePasswordSchema, updateProfileSchema, loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
 import { AppError } from "../../shared/errors/app-error.js";
 import { Router, type Response } from "express";
 import { requireAuth } from "../../middleware/authenticate.js";
@@ -8,6 +8,7 @@ import type { AuthService, IssuedSession } from "./auth.service.js";
 import type { EmailVerificationService } from "./email-verification.service.js";
 import { DEMO_EMAIL } from "../demo/demo-account.js";
 import type { AuthRateLimits } from "./rate-limits.js";
+import type { PasswordResetService } from "./password-reset.service.js";
 import { createAuthRateLimiters } from "./rate-limits.js";
 import { readCookie, sessionCookieName, sessionCookieOptions } from "./session-token.js";
 
@@ -16,6 +17,7 @@ export interface AuthRouterOptions {
   rateLimits: AuthRateLimits;
   /** Email OTP registration. Null: sign-up creates the account directly (REQUIRE_EMAIL_VERIFICATION=false, or tests). */
   verification: EmailVerificationService | null;
+  passwordReset: PasswordResetService;
   /** The public demo password, or null when the demo account is off. */
   demoPassword?: string | null;
 }
@@ -27,6 +29,9 @@ export interface AuthRouterOptions {
  * POST /register  direct sign-up with email + password → 201 CurrentUserResponse + cookie; refused
  *                  (400 EMAIL_VERIFICATION_REQUIRED) while email verification is required
  * GET  /config    how sign-up works here: { emailVerificationRequired }                              → 200
+ * GET  /password/reset-availability  { available }    → 200
+ * POST /password/forgot { email }  email a reset link; the same 202 whether or not the account exists; 503 if not set up
+ * POST /password/reset  { token, newPassword }        → 204; every session of the account is signed out
  * POST /login     sign in                              → 200 CurrentUserResponse + cookie
  * POST /logout    sign out (revokes the session)       → 204, cookie cleared
  * GET  /me        the signed-in user and their messes  → 200 CurrentUserResponse
@@ -69,6 +74,18 @@ export function authRouter(authService: AuthService, options: AuthRouterOptions)
     const { userId, session } = await authService.register(input, req.ip);
     setSessionCookie(res, session);
     res.status(201).json(await authService.currentUser(userId));
+  });
+
+  router.get("/password/reset-availability", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({ available: options.passwordReset.available });
+  });
+  router.post("/password/forgot", limits.perIp, async (req, res) => {
+    const { email } = validate(forgotPasswordRequestSchema, req.body);
+    res.status(202).json(await options.passwordReset.request(email, req.ip));
+  });
+  router.post("/password/reset", limits.perIp, async (req, res) => {
+    await options.passwordReset.reset(validate(resetPasswordRequestSchema, req.body), req.ip);
+    res.status(204).end();
   });
 
   router.post("/login", limits.perIp, limits.failedLoginsPerEmail, async (req, res) => {

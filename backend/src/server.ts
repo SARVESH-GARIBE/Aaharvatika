@@ -106,6 +106,7 @@ const app = createApp({
   ...(env.EXPENSE_AI_VISION === "true" && env.GEMINI_API_KEY ? { receiptVision: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
   config: {
     emailVerification: env.REQUIRE_EMAIL_VERIFICATION === "true",
+    ...(env.APP_BASE_URL ? { appBaseUrl: env.APP_BASE_URL } : {}),
     sessionTtlMs: env.SESSION_TTL_HOURS * 60 * 60 * 1000,
     cookieSecure: env.COOKIE_SECURE,
     trustProxyHops: env.TRUST_PROXY_HOPS,

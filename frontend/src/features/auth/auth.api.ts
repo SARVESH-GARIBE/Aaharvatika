@@ -1,4 +1,4 @@
-import type { AuthConfigResponse, ChangePasswordRequest, DemoAccountResponse, ProfileResponse, UpdateProfileRequest, CurrentUserResponse, LoginRequest, RegisterRequest, RegistrationStartedResponse, ResendCodeRequest, VerifyEmailRequest } from "@aaharvatika/shared";
+import type { ForgotPasswordRequest, PasswordResetAvailabilityResponse, PasswordResetRequestedResponse, ResetPasswordRequest, AuthConfigResponse, ChangePasswordRequest, DemoAccountResponse, ProfileResponse, UpdateProfileRequest, CurrentUserResponse, LoginRequest, RegisterRequest, RegistrationStartedResponse, ResendCodeRequest, VerifyEmailRequest } from "@aaharvatika/shared";
 import { api, ApiError } from "../../lib/api-client";
 
 /** The signed-in user, or null if there is no valid session (that is not an error here). */
@@ -26,3 +26,7 @@ export const getDemoAccount = () => api<DemoAccountResponse>("/auth/demo");
 export const getProfile = () => api<ProfileResponse>("/auth/profile");
 export const updateProfile = (body: UpdateProfileRequest) => api<ProfileResponse>("/auth/profile", { method: "PATCH", body });
 export const changePassword = (body: ChangePasswordRequest) => api<void>("/auth/password", { method: "POST", body });
+
+export const getResetAvailability = () => api<PasswordResetAvailabilityResponse>("/auth/password/reset-availability");
+export const requestPasswordReset = (body: ForgotPasswordRequest) => api<PasswordResetRequestedResponse>("/auth/password/forgot", { method: "POST", body });
+export const resetPassword = (body: ResetPasswordRequest) => api<void>("/auth/password/reset", { method: "POST", body });
