@@ -145,3 +145,187 @@ sign in by email and have no verified phone number, so WhatsApp for the kitchen 
   approved template is needed; none exists yet.
 - **Migration:** `20261223090000_student_join`, additive; not applied to production. Apply it before deploying this code.
 - **Not checked:** a real browser pass and a real WhatsApp message.
+
+## 10. Phase 3.1 and 3.2 status: WhatsApp AI agents (built; off by default; not deployed)
+
+- **Choosing, not writing:** Gemini picks a read-only tool or a fixed reply. Every word sent is the server's; tool results
+  never go back to the model.
+- **Switches:** `AI_AGENT_ENABLED` (server) and `messes.assistant_enabled` (per mess,
+  `GET/PUT /api/v1/messes/:messId/whatsapp-agent`); both off by default. The messwala's WhatsApp page has the toggle.
+- **Queue:** `agent_jobs`; 3 attempts; a send that may have gone out is never repeated.
+- **Memory:** `conversation_turns`, per mess, person and role; 30 days; database triggers delete it on STOP, removal or
+  unlink. The model is given at most the last 6 messages of the past day.
+- **Limits:** see section 11.
+- **Migration:** `20261224090000_whatsapp_agent`; not applied to production.
+- **Not checked:** real Gemini, real WhatsApp delivery, a running multi-process deployment.
+
+## 11. Before Phase 3.3: staff, delivery states, quota (built; not deployed)
+
+### Shared AI quota
+
+| Limit | Value | Shared by |
+|---|---|---|
+| Messages per sender per minute | 5 | one person in one mess |
+| Messages per sender per day | 40 | one person in one mess |
+| Messages per mess per day | 300 | owner, staff and students of the mess |
+| Model tokens per mess per day | 300,000 | the above plus the dashboard assistant |
+
+- The day is the UTC day (resets 05:30 IST). The WhatsApp page shows today's messages and tokens against the limits.
+- A person's WhatsApp AI questions also count toward their 100 a day on the dashboard assistant.
+- Over a limit the model is not called. Keyword commands work as before. Any other message gets the keyword help: for
+  students at most once an hour, for the messwala each time (within the 60 replies an hour cap), for kitchen staff none.
+
+### Delivery states
+
+| Outcome | Recorded as | Sent again? |
+|---|---|---|
+| Accepted (2xx with a message id) | `SENT`, then delivery receipts | no |
+| Definite rejection | `FAILED`, or `QUEUED` when retrying can help | only if retryable |
+| No answer, timeout, 5xx, unreadable success, worker lost after the send began | `UNCERTAIN` | never |
+| Worker lost before the send began, or the picture upload failed | `QUEUED` | yes |
+
+Reconciling `UNCERTAIN` is manual: without a provider message id no receipt can be matched. The dashboard lists these
+under "Failed or not sent". A meal pass can be asked for again (`PASS`), which replaces the earlier one.
+
+### Kitchen staff
+
+- A staff member links their number from the kitchen Today page with the same one-time code as owners, sent to their own
+  mess's number. The link gives no owner permission.
+- `PRESENT` marks the sender present today; `ATTENDANCE` shows their month. A record the messwala made is never
+  overwritten. The AI has one read-only function for staff (their own attendance) and cannot mark anything.
+- Web: `GET/POST /api/v1/kitchen/attendance` (own only). The messwala's manual marking and correction are unchanged and
+  use the same records.
+- For free text, a number that is several things on one mess is treated as owner, then staff, then student.
+
+### Memory
+
+Unchanged: kept 30 days; the model is given at most the person's last 6 messages of the past day and the function names
+chosen then, never results or records.
+
+### Migration
+
+`20261225090000_delivery_uncertain_and_staff`, after `20261224090000_whatsapp_agent`; neither is applied to production.
+The code needs both before it can be deployed.
+
+## 12. Phase 3.3: messwala operations, shortages and student notifications (built; not deployed)
+
+### Messwala over WhatsApp
+
+Reads: expenses, monthly report, meals collected, a student's meals and payments, mess settings, stock, expiry, staff
+attendance. Changes: expenses, payments, menu, stock, staff attendance, a meal collection (cancel), meal timings, city
+shortage report status and closing one meal (today or tomorrow). Every change is prepared, confirmed with `YES <code>`, re-checked and then carried out by the
+same service the dashboard uses.
+
+Not offered: student attendance (there is no such record; meals collected is what exists), renaming the mess, weekly
+offs, lifting a closure, removing a published meal. Amounts of six digits or more are redacted before the model sees them.
+
+### Staff check-in and check-out
+
+- `CHECKIN` or `PRESENT` marks the sender present and records the time. `CHECKOUT` records the time once, only after a
+  check-in that day. The kitchen screen has the same two actions (`POST /api/v1/kitchen/attendance/checkout`).
+- Staff can act only on their own record. The messwala marks and corrects status; times are not editable.
+
+### Kitchen shortage reports
+
+- Kitchen staff write, for example, "Dal is running low, we need 5 kg". A missing item, type, meal (cooked food) or unit
+  is asked for. The same open item is recorded once.
+- The messwala gets a dashboard notification and, for a linked number, a WhatsApp message. It is sent as session text,
+  so WhatsApp refuses it if the messwala has not written to the number in the last 24 hours.
+- Statuses: open → acknowledged → resolved or rejected. A report never changes stock and never messages a student.
+- Natural language needs the AI assistant. These commands work with it on or off: `LOW <item> [<quantity unit>]`,
+  `FOOD <meal> <dish> [<quantity unit>]`, either with `URGENT` at the end, and `REPORTS`. A sentence such as
+  "low on dal, we need 5 kg" is not treated as a command; with AI off it gets no report. The kitchen screen's existing "meal ran short" report is unchanged.
+
+### Student notifications (dashboard only, messwala only)
+
+| For a meal and date | Result |
+|---|---|
+| Plan covers it and not skipped, or an extra-meal order; with billing off, every active student | sent |
+| Already collected | not sent |
+| Skipped | not sent |
+| No plan, or a plan without this meal | not sent |
+| Meal closed (except "cancelled" and "alternative meal" messages) | not sent |
+| Collection recorded then cancelled | listed for review; sent only if ticked |
+| Opted out, or no confirmed WhatsApp | not sent |
+
+No meal pass is needed. Nobody is treated as absent.
+
+"Billing off" means meal plans are not configured for that date; meal passes and collection use the same rule. The
+preview says so, and sending a meal message then needs an explicit confirmation.
+
+A "meal cancelled" message does not cancel anything. The preview says whether the meal is closed and offers "Close this
+meal", a separately confirmed action using the closure service: planned while the menu is open, otherwise an emergency
+closure. Recorded collections stay. A general announcement goes to every reachable active student.
+
+Sending needs the preview's digest; a changed recipient list is refused. A repeated confirmation returns the first
+announcement, and the same text is refused for 10 minutes. Each message is checked again when sent and cancelled if the
+student has since collected or skipped, the meal closed, or the date passed.
+
+### Templates
+
+Outside WhatsApp's 24-hour window a business-initiated message needs an approved template. Templates can be named for
+collection confirmations, meal-shortage notices and announcements (`WHATSAPP_TEMPLATE_ANNOUNCEMENT`:
+`Notice from {{1}}: {{2}} Please contact the mess if you have any questions.`). None is set for announcements, and Meta
+has not reviewed this wording. The owner's shortage alert has no template at all.
+
+A message that cannot be sent for this reason shows **Template required** (`TEMPLATE_REQUIRED`), not failed, and is not
+retried. The same applies when Meta refuses it for the window or a missing template. The preview counts how many
+recipients are affected.
+
+### Migrations
+
+`20261226090000_messwala_operations`, `20261227090000_shortage_reports_announcements` and
+`20261228090000_template_required_commands_closure`. Production has 29 migrations, up to `20261221090000`, so six are
+pending from this branch: `20261223090000_student_join` to `20261228090000`. The login password reset branch holds a
+seventh (`20261222090000`). None is applied to production.
+
+## 13. Phase 3.4: student assistant (built; not deployed)
+
+### What a student can ask
+
+Menu, meal timings, amount due, this month's bill by type, payment history, plan, what is available or closed, their own
+requests; and skip a meal, order an extra meal, take either back, or ask for a change. Days are today or tomorrow.
+
+`PAYMENTS` ("show my payments", "payment history") is a keyword, so it works with AI off. It sends every recorded
+payment of that student, newest first, 40 to a message. "dues", "payment" and "pending payments" still give the dues
+reply.
+
+Availability comes only from closures, the published menu, shortage notices the messwala authorised, and announcements
+sent to that student. Kitchen reports and stock are never read.
+
+### Requests
+
+- Nothing changes until `YES <code>` (10 minutes); `NO` cancels. Both work with AI off. One request waits at a time.
+- Skip and extra meal go through the meal-adjustment service (`requested_via` WHATSAPP_MESSAGE): plan, cutoff, closure,
+  price and duplicate rules as for the messwala. No override. Both need meal plans to be set up.
+- A student can take back only a skip or extra meal they made themselves, before the same cutoff, with no override.
+  One recorded by the mess is referred to the mess. A collected extra meal cannot be cancelled.
+- An option the messwala pre-approved, named exactly, is accepted automatically up to its daily limit. Anything else
+  waits for the messwala (at most 3 per student). Approving charges nothing and changes no bill.
+- The messwala decides on the dashboard ("Meal requests") or over WhatsApp, and the student is queued a message. Outside
+  the 24-hour window it shows Template required: there is no template for it.
+- STOP, a wrong number or removal cancels anything waiting.
+
+### Kitchen view
+
+The kitchen's Today page lists approved changes for today and tomorrow (`GET /api/v1/kitchen/meal-requests`): student
+name, meal, day and the change. No phone, billing, owner note or unapproved request. A skipped or closed meal drops out.
+It is a web view only, not WhatsApp.
+
+### Templates
+
+See [WHATSAPP_TEMPLATES.md](WHATSAPP_TEMPLATES.md). Line breaks and tabs are now removed from template variables,
+which Meta refuses. Dietary preferences are evaluated, not built:
+[DIETARY_PREFERENCES_EVALUATION.md](DIETARY_PREFERENCES_EVALUATION.md).
+
+### Not built
+
+Automatic meal reminders (the messwala can send a Meal update); a saved dietary profile (the assistant only has the
+30-day conversation memory); a kitchen view over WhatsApp; marking payments that are still awaiting confirmation in the
+history.
+
+### Migration
+
+`20261229090000_student_requests` and `20261230090000_payment_history_cancellations`, additive, after
+`20261228090000`. That makes eight migrations pending for production from this branch (`20261223090000` to
+`20261230090000`), plus `20261222090000` on the password reset branch.
