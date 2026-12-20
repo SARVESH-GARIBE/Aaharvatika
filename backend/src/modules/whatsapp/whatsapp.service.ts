@@ -61,6 +61,8 @@ import {
 
 type Tx = Prisma.TransactionClient;
 const LOCK_TIMEOUT_MS = 3_000;
+import { detectLang, type Lang } from "./lang.js";
+
 const TX_TIMEOUT_MS = 15_000;
 
 /** A fixed answer (mock, tests) or a per-mess one (each mess's own connection). */
@@ -388,11 +390,11 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         if (!inboundId) return { outcome: "DUPLICATE" as const, inboundId: null };
 
         let outcome: InboundOutcome;
-        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, scope);
+        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, detectLang(msg.text), scope);
         else if (parsed.command === "JOIN") outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code, scope);
         else if (parsed.command === "STOP") outcome = await stop(tx, now, inboundId, userId, scope);
         else if (parsed.command === "PASS") outcome = await requestPass(tx, now, inboundId, userId, scope);
-        else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, scope);
+        else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, detectLang(msg.text), scope);
         await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
         return { outcome, inboundId };
       });
@@ -496,7 +498,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** One STUDENT_INFO reply for a membership; the answer itself is built when it is sent. */
-  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null) {
+  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null, lang: Lang) {
     return tx.whatsAppMessage.createMany({
       data: [
         {
@@ -504,6 +506,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           memberId,
           kind: "STUDENT_INFO",
           infoTopic: topic,
+          infoLang: lang,
           date: date ? toDbDate(date) : null,
           dedupeKey: `info:${inboundId}:${memberId}`,
           inboundId,
@@ -516,7 +519,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP: one in total, it is not mess specific). */
-  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, scope?: string): Promise<InboundOutcome> {
+  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, lang: Lang, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "INFO_NOT_ALLOWED";
     const memberships = await answerableMemberships(tx, userId, scope);
     if (memberships.length === 0) return "INFO_NOT_ALLOWED";
@@ -527,13 +530,13 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         const { businessDate } = await readClock(tx, m.mess.timeZone, options);
         date = cmd.day === "TOMORROW" ? addDays(businessDate, 1) : businessDate;
       }
-      await queueInfo(tx, now, inboundId, m.id, m.messId, cmd.command, date);
+      await queueInfo(tx, now, inboundId, m.id, m.messId, cmd.command, date, lang);
     }
     return "INFO_QUEUED";
   }
 
   /** An opted-in student wrote something we do not understand: show what they can ask, at most once an hour. */
-  async function helpFallback(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, scope?: string): Promise<InboundOutcome> {
+  async function helpFallback(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, lang: Lang, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "IGNORED";
     const [first] = await answerableMemberships(tx, userId, scope);
     if (!first) return "IGNORED";
@@ -543,7 +546,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       select: { id: true },
     });
     if (recent) return "IGNORED";
-    await queueInfo(tx, now, inboundId, first.id, first.messId, "HELP", null);
+    await queueInfo(tx, now, inboundId, first.id, first.messId, "HELP", null, lang);
     return "HELP_FALLBACK";
   }
 

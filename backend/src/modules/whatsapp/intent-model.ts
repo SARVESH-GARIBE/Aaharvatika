@@ -25,6 +25,9 @@ const STUDENT_LABELS: Record<string, InboundCommand> = {
   TIMINGS_TOMORROW: { command: "TIMINGS", day: "TOMORROW" },
   DUES: { command: "DUES" },
   PLAN: { command: "PLAN" },
+  COLLECTED: { command: "COLLECTED" },
+  CLOSURES: { command: "CLOSURES" },
+  WEEK: { command: "WEEK" },
   PASS: { command: "PASS" },
   HELP: { command: "HELP" },
 };
@@ -59,6 +62,9 @@ const STUDENT_PROMPT = SYSTEM("a student", {
   TIMINGS_TOMORROW: "asks meal timings tomorrow",
   DUES: "asks how much they owe, their balance, bill or payments",
   PLAN: "asks about their subscription or plan",
+  COLLECTED: "asks whether they have collected or eaten their meal today",
+  CLOSURES: "asks about holidays or days the mess is closed",
+  WEEK: "asks for the menu of the whole week or coming days",
   PASS: "asks for their meal pass or QR code",
   HELP: "asks what they can do or for help",
 });

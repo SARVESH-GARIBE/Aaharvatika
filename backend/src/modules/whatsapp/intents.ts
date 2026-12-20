@@ -18,6 +18,12 @@ export type InfoCommand =
   | { command: "TIMINGS"; day: InfoDay }
   | { command: "DUES" }
   | { command: "PLAN" }
+  /** Did I collect my meal(s) today? */
+  | { command: "COLLECTED" }
+  /** Holidays and closed days coming up. */
+  | { command: "CLOSURES" }
+  /** The menu for the coming days. */
+  | { command: "WEEK" }
   | { command: "HELP" };
 
 type Topic = InfoCommand["command"];
@@ -31,7 +37,7 @@ const TOMORROW = words("tomorrow tmrw tmr kal udya उद्या उद्य�
 const FILLER = words(
   [
     // English
-    "a an the is are what whats s show tell send give me my for of please pls plz status details detail info information check meal meals",
+    "a an the is are mess did i have has was were do does am what whats s show tell send give me my for of please pls plz status details detail info information check meal meals",
     "breakfast lunch dinner snack snacks",
     // romanized Hindi / Marathi
     "ka ki ke ko mera meri mere kya hai hain bata batao dikhao bhej bhejo do dena cha chi che maza majha mazi mala mujhe kay ahe dakhva sang sanga kiti kitna kitni kitne",
@@ -47,6 +53,9 @@ const TOPIC_WORDS: Record<Topic, ReadonlySet<string>> = {
   TIMINGS: words("timing timings time times timetable schedule waqt vel vele वेळ वेळा समय टाइमिंग टायमिंग"),
   DUES: words("dues due balance bill payment payments pay paid pending baki baaki bakaya बाकी बकाया बिल पेमेंट भुगतान शिल्लक बैलेंस बॅलन्स हिशोब"),
   PLAN: words("plan plans subscription subscriptions scheme yojana योजना प्लान प्लॅन सब्सक्रिप्शन"),
+  COLLECTED: words("collected collect collection taken eaten ate liya liye khaya khalla jevle jevlo ghetle ghetla ली लिया लिए खाया जेवले घेतले घेतला जेवलो"),
+  CLOSURES: words("holiday holidays closed closure closures leave off chhutti chutti suttee sutti suttya band chhutti छुट्टी छुट्टियां छुट्टियाँ सुट्टी सुट्ट्या बंद"),
+  WEEK: words("week weekly hafta hafte aathvada athvada aathvadyacha हफ्ता हफ़्ता हफ्ते आठवडा आठवड्याचा आठवड्याची सप्ताह"),
   HELP: words("help hi hii hello helo hey namaste namaskar madad madat मदत मदद सहायता नमस्ते नमस्कार"),
 };
 
@@ -83,7 +92,14 @@ export function parseInfoIntent(text: string): InfoCommand | null {
       continue;
     }
     const found = (Object.keys(TOPIC_WORDS) as Topic[]).find((t) => TOPIC_WORDS[t].has(word));
-    if (!found || (topic !== null && topic !== found)) return null; // an unknown word, or two different topics
+    if (!found) return null; // an unknown word
+    // "week menu" is the week's menu: WEEK wins over MENU. Any other pair of topics is ambiguous.
+    if (topic !== null && topic !== found) {
+      const pair = new Set([topic, found]);
+      if (!(pair.size === 2 && pair.has("MENU") && pair.has("WEEK"))) return null;
+      topic = "WEEK";
+      continue;
+    }
     topic = found;
   }
   if (topic === null || (today && tomorrow)) return null;

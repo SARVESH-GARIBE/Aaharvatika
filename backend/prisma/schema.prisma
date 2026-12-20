@@ -1524,6 +1524,8 @@ model WhatsAppMessage {
   shortageId        String?               @map("shortage_id") @db.Uuid
   /// STUDENT_INFO only (CHECK): MENU | TIMINGS | DUES | PLAN | HELP. MENU and TIMINGS also carry `date`.
   infoTopic         String?               @map("info_topic") @db.VarChar(16)
+  /// The language of a STUDENT_INFO reply: en, hi or mr (wording only).
+  infoLang          String?               @map("info_lang") @db.VarChar(2)
   /// A reason code: why a pass is unavailable, or why the message was cancelled.
   detail            String?               @db.VarChar(40)
   attempts          Int                   @default(0)
