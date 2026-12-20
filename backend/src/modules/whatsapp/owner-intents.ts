@@ -26,8 +26,9 @@ export type OwnerCommand =
   | { command: "O_STOCK" }
   | { command: "O_SHORTAGES" }
   /** Phase 2B: a change that still needs the messwala's YES. `n` is the number shown in the SHORTAGES list. */
-  | { command: "O_AUTH"; n: number | null }
-  | { command: "O_DISMISS"; n: number | null }
+  /** `hint`: words naming the shortage (a dish or meal), used by the model-assisted path when no number is given. */
+  | { command: "O_AUTH"; n: number | null; hint?: string | null }
+  | { command: "O_DISMISS"; n: number | null; hint?: string | null }
   | { command: "O_USED"; quantity: string; unit: string | null; item: string }
   | { command: "O_YES"; code: string | null }
   | { command: "O_NO" }

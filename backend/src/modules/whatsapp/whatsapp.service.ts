@@ -31,6 +31,7 @@ import {
   normalizeInviteCode,
   normalizeSender,
   parseCommand,
+  normalizeResolved,
   resolvedCommand,
   WHATSAPP_HELP_FALLBACK_INTERVAL_MS,
   WHATSAPP_INFO_REPLIES_PER_HOUR,
@@ -368,11 +369,29 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       // The mess whose number received the message. Everything below is limited to it. (Undefined only for direct calls.)
       const scope = msg.messId;
       let parsed = parseCommand(msg.text);
-      if (parsed.command === "OTHER" && msg.text.trim().length > 0) {
+      let lang: Lang = detectLang(msg.text);
+      let more: InfoCommand[] = [];
+      // Not understood by the keywords: a language model may read the sentence (see intent-model.ts). Only an opted-in
+      // student of this number's mess may spend it, so strangers cannot; the replies are still built from live data.
+      if (parsed.command === "OTHER" && msg.text.trim().length > 0 && resolver !== keywordOnlyResolver && (await mayUseResolver(phone, scope))) {
         try {
-          parsed = resolvedCommand(await resolver.resolve(msg.text, hashSender(phone)));
+          const resolved = normalizeResolved(await resolver.resolve(msg.text, senderHash));
+          const allowed = resolved.commands.map(resolvedCommand).filter((c) => c.command !== "OTHER");
+          const first = allowed[0];
+          if (first?.command === "PASS") parsed = first;
+          else {
+            // Questions only, each once, at most three; HELP only when it is the whole answer.
+            const infos = allowed.filter((c): c is InfoCommand => c.command !== "PASS" && c.command !== "JOIN" && c.command !== "STOP");
+            const distinct = infos.filter((c, i) => infos.findIndex((x) => JSON.stringify(x) === JSON.stringify(c)) === i);
+            const list = distinct.length > 1 ? distinct.filter((c) => c.command !== "HELP") : distinct;
+            if (list[0]) {
+              parsed = list[0];
+              more = list.slice(1, 3);
+              if (resolved.lang) lang = resolved.lang;
+            }
+          }
         } catch {
-          // A resolver (a language model, later) must never make a message fail: it was simply not understood.
+          // A resolver (a language model) must never make a message fail: it was simply not understood.
         }
       }
 
@@ -390,11 +409,11 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         if (!inboundId) return { outcome: "DUPLICATE" as const, inboundId: null };
 
         let outcome: InboundOutcome;
-        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, detectLang(msg.text), scope);
+        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, lang, scope);
         else if (parsed.command === "JOIN") outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code, scope);
         else if (parsed.command === "STOP") outcome = await stop(tx, now, inboundId, userId, scope);
         else if (parsed.command === "PASS") outcome = await requestPass(tx, now, inboundId, userId, scope);
-        else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, detectLang(msg.text), scope);
+        else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, lang, scope, more);
         await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
         return { outcome, inboundId };
       });
@@ -497,8 +516,15 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     return answered >= WHATSAPP_INFO_REPLIES_PER_HOUR;
   }
 
+  /** Whether this sender may spend the language model: an active user with a membership that can receive WhatsApp. */
+  async function mayUseResolver(phone: string, scope?: string): Promise<boolean> {
+    const user = await prisma.user.findUnique({ where: { phone }, select: { id: true, status: true } });
+    if (!user || user.status !== "ACTIVE") return false;
+    return (await prisma.messMember.count({ where: { ...inMess(scope), userId: user.id, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } } })) > 0;
+  }
+
   /** One STUDENT_INFO reply for a membership; the answer itself is built when it is sent. */
-  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null, lang: Lang) {
+  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null, lang: Lang, slot = 0) {
     return tx.whatsAppMessage.createMany({
       data: [
         {
@@ -508,7 +534,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           infoTopic: topic,
           infoLang: lang,
           date: date ? toDbDate(date) : null,
-          dedupeKey: `info:${inboundId}:${memberId}`,
+          dedupeKey: slot === 0 ? `info:${inboundId}:${memberId}` : `info:${inboundId}:${memberId}:${slot}`,
           inboundId,
           nextAttemptAt: now,
           createdAt: now,
@@ -519,18 +545,20 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP: one in total, it is not mess specific). */
-  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, lang: Lang, scope?: string): Promise<InboundOutcome> {
+  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, lang: Lang, scope?: string, more: readonly InfoCommand[] = []): Promise<InboundOutcome> {
     if (!userId) return "INFO_NOT_ALLOWED";
     const memberships = await answerableMemberships(tx, userId, scope);
     if (memberships.length === 0) return "INFO_NOT_ALLOWED";
     if (await infoRateLimited(tx, now, senderHash, scope)) return "INFO_RATE_LIMITED";
-    for (const m of cmd.command === "HELP" ? memberships.slice(0, 1) : memberships) {
-      let date: string | null = null;
-      if (cmd.command === "MENU" || cmd.command === "TIMINGS") {
-        const { businessDate } = await readClock(tx, m.mess.timeZone, options);
-        date = cmd.day === "TOMORROW" ? addDays(businessDate, 1) : businessDate;
+    for (const [i, c] of [cmd, ...more].entries()) {
+      for (const m of c.command === "HELP" ? memberships.slice(0, 1) : memberships) {
+        let date: string | null = null;
+        if (c.command === "MENU" || c.command === "TIMINGS") {
+          const { businessDate } = await readClock(tx, m.mess.timeZone, options);
+          date = c.day === "TOMORROW" ? addDays(businessDate, 1) : businessDate;
+        }
+        await queueInfo(tx, now, inboundId, m.id, m.messId, c.command, date, lang, i);
       }
-      await queueInfo(tx, now, inboundId, m.id, m.messId, cmd.command, date, lang);
     }
     return "INFO_QUEUED";
   }

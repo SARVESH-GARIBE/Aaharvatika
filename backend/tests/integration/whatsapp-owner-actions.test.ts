@@ -207,7 +207,8 @@ describe("recording stock use", () => {
   });
 });
 
-describe("model-assisted questions (Phase 2C)", () => {
+describe("model-assisted messages (Phase 2C)", () => {
+  const req = (...requests: unknown[]) => JSON.stringify({ lang: "en", requests });
   const withModel = (reply: string) => {
     const generate = vi.fn(async () => ({ text: reply, inputTokens: 1, outputTokens: 1 }));
     const svc = createOwnerService(prisma, { clock, intentResolver: createOwnerIntentModel({ model: { generate } }) });
@@ -217,46 +218,95 @@ describe("model-assisted questions (Phase 2C)", () => {
     const before = sent().length;
     const r = await svc.handleInbound({ providerMessageId: `wamid.M-${++seq}`, from, text });
     await createOwnerDispatcher(prisma, mock, { clock }).run();
-    return { outcome: r?.outcome ?? null, text: sent().slice(before).map((m) => m.text).join("\n") };
+    return { outcome: r?.outcome ?? null, texts: sent().slice(before).map((m) => m.text) };
   };
 
   it("answers a free-form question the keywords missed, from live data", async () => {
     await reportShortage();
-    const { svc, generate } = withModel("SHORTAGES");
+    const { svc, generate } = withModel(req({ topic: "SHORTAGES" }));
     const r = await run(svc, OWNER, "aaj kya kami hai kitchen mein bata do bhai");
     expect(r.outcome).toBe("ANSWER_QUEUED");
-    expect(r.text).toContain("1. Lunch");
+    expect(r.texts[0]).toContain("1. Lunch");
     expect(generate).toHaveBeenCalledTimes(1);
   });
 
+  it("answers several questions in one message, one reply each", async () => {
+    await reportShortage();
+    const { svc } = withModel(req({ topic: "SHORTAGES" }, { topic: "MENU", day: "TODAY" }, { topic: "STOCK" }));
+    const r = await run(svc, OWNER, "tell me about shortages and the menu and how the stock is looking today");
+    expect(r.texts).toHaveLength(3);
+    expect(r.texts[0]).toContain("1. Lunch");
+    expect(r.texts[1]).toContain("Dal, Rice");
+    expect(await prisma.whatsAppOwnerMessage.count({ where: { inboundId: { not: null } , topic: { in: ["SHORTAGES", "MENU", "STOCK"] } } })).toBe(3);
+  });
+
+  it("looks up the student the owner names, and only in the owner's own mess", async () => {
+    const { svc } = withModel(req({ topic: "STUDENT", student: "ravi" }));
+    expect((await run(svc, OWNER, "ravi ka bill kitna baki hai bhai")).texts[0]).toContain("Ravi");
+    const { svc: other } = withModel(req({ topic: "STUDENT", student: "ravi" }));
+    await link(w.bossB, OWNER_B);
+    const r = await run(other, OWNER_B, "ravi ka bill kitna baki hai bhai");
+    expect(r.texts.join("")).not.toContain("Ravi");
+  });
+
   it("keyword messages never reach the model", async () => {
-    const { svc, generate } = withModel("STOCK");
+    const { svc, generate } = withModel(req({ topic: "STOCK" }));
     expect((await run(svc, OWNER, "shortages")).outcome).toBe("ANSWER_QUEUED");
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it("a model that asks for a change or a confirmation changes nothing", async () => {
-    const s = await reportShortage();
-    for (const reply of ["AUTHORIZE 1", "YES", "AUTHORIZE 1 and YES"]) {
-      const { svc, generate } = withModel(reply);
-      const r = await run(svc, OWNER, "please sort out the shortage quickly");
-      expect(generate).toHaveBeenCalledTimes(1);
-      expect(r.text).toContain("you can send");
-    }
-    expect(await statusOf(s.id)).toBe("REPORTED");
+  it("a sentence asking for a change only asks for confirmation; the model can never confirm", async () => {
+    const dal = await reportShortage(["dal"]);
+    const roti = await shortages().report(kitchenOf(w.messA, w.kitchenMemberId), { mealTypeId: w.meal.Dinner, itemNames: ["roti"] }, actorOf(w.kitchen));
+    // Several waiting and nothing to tell them apart: the list, not a guess.
+    const none = withModel(req({ topic: "AUTHORIZE" }));
+    expect((await run(none.svc, OWNER, "please approve the shortage that was reported")).texts[0]).toContain("Send AUTHORIZE <number>");
     expect(await prisma.whatsAppOwnerAction.count()).toBe(0);
+    // Words naming it pick the right one, and it still waits for YES.
+    const named = withModel(req({ topic: "AUTHORIZE", shortage: "dal" }));
+    const asked = await run(named.svc, OWNER, "approve the dal shortage");
+    expect(asked.outcome).toBe("ACTION_ASKED");
+    expect(asked.texts[0]).toContain("Lunch");
+    expect(await statusOf(dal.id)).toBe("REPORTED");
+    expect(await statusOf(roti.id)).toBe("REPORTED");
+    // A model that also claims YES, or answers with the confirmation alone, confirms nothing.
+    const sneaky = withModel(req({ topic: "AUTHORIZE", shortage: "dal" }, { topic: "YES", code: codeIn(asked.texts[0]!) }));
+    await run(sneaky.svc, OWNER, "approve the dal shortage and yes confirm it");
+    expect(await statusOf(dal.id)).toBe("REPORTED");
+    const yesOnly = withModel(req({ topic: "YES", code: codeIn(asked.texts[0]!) }));
+    expect((await run(yesOnly.svc, OWNER, "ok go ahead and do it")).texts[0]).toContain("you can send");
+    expect(await statusOf(dal.id)).toBe("REPORTED");
+    // Only the messwala's own YES, typed, confirms.
+    const live = await prisma.whatsAppOwnerAction.findFirstOrThrow({ where: { code: { not: null } } });
+    expect((await say(OWNER, `yes ${live.code}`)).outcome).toBe("ACTION_CONFIRMED");
+    expect(await statusOf(dal.id)).toBe("AUTHORIZED");
+    expect(await statusOf(roti.id)).toBe("REPORTED");
+  });
+
+  it("stock use said in a sentence is checked like a typed one", async () => {
+    real = true;
+    const made = await as(w.server, w.boss).post(`/api/v1/messes/${w.messA}/inventory/items`, { name: "Basmati Rice", unit: "KG" });
+    const stock = createInventoryService(prisma, { clock });
+    await stock.record(messwala(w.messA), made.body.id as string, { kind: "PURCHASE", quantity: "20", occurredOn: new Date().toISOString().slice(0, 10), costPaise: null, supplier: null, reason: null }, actorOf(w.boss));
+    const ok = withModel(req({ topic: "USED", quantity: 5, unit: "kg", item: "rice" }));
+    const asked = await run(ok.svc, OWNER, "aaj 5 kilo rice use hua");
+    expect(asked.texts[0]).toContain("Record 5 kg of Basmati Rice");
+    expect((await stock.get(messwala(w.messA), made.body.id as string)).balance).toBe("20");
+    const wrong = withModel(req({ topic: "USED", quantity: 5, unit: "g", item: "rice" }));
+    expect((await run(wrong.svc, OWNER, "aaj 5 gram rice use hua")).texts[0]).toContain("different unit");
   });
 
   it("a number that is not linked never spends the model", async () => {
-    const { svc, generate } = withModel("TODAY");
+    const { svc, generate } = withModel(req({ topic: "TODAY" }));
     expect(await svc.handleInbound({ providerMessageId: "wamid.M-x", from: "+919876500199", text: "tell me everything about the mess" })).toBeNull();
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it("a failing model is simply 'not understood'", async () => {
-    const svc = createOwnerService(prisma, { clock, intentResolver: createOwnerIntentModel({ model: { generate: vi.fn().mockRejectedValue(new Error("down")) } }) });
-    const r = await run(svc, OWNER, "tell me how things are going today");
-    expect(r.outcome).toBe("HELP_QUEUED");
-    expect(svc).toBeDefined();
+  it("a failing or nonsense model is simply 'not understood'", async () => {
+    const down = createOwnerService(prisma, { clock, intentResolver: createOwnerIntentModel({ model: { generate: vi.fn().mockRejectedValue(new Error("down")) } }) });
+    expect((await run(down, OWNER, "tell me how things are going today")).outcome).toBe("HELP_QUEUED");
+    const junk = withModel("I cannot help with that");
+    expect((await run(junk.svc, OWNER, "tell me how things are going today")).outcome).toBe("HELP_QUEUED");
+    expect(junk.generate).toHaveBeenCalledTimes(1);
   });
 });

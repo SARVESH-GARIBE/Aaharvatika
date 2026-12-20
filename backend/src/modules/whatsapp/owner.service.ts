@@ -138,7 +138,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     }
   }
 
-  function queueReply(tx: Tx, now: Date, inboundId: string, linkId: string, topic: string, extra: { messId?: string; date?: string; arg?: string } = {}) {
+  function queueReply(tx: Tx, now: Date, inboundId: string, linkId: string, topic: string, extra: { messId?: string; date?: string; arg?: string; slot?: number } = {}) {
     return tx.whatsAppOwnerMessage.create({
       data: {
         linkId,
@@ -146,13 +146,14 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         messId: extra.messId ?? null,
         date: extra.date ? toDbDate(extra.date) : null,
         arg: extra.arg ?? null,
-        dedupeKey: `owner:${inboundId}`,
+        dedupeKey: extra.slot ? `owner:${inboundId}:${extra.slot}` : `owner:${inboundId}`,
         inboundId,
         nextAttemptAt: now,
         createdAt: now,
       },
     });
   }
+  const queueReplyAt = queueReply;
 
   async function revokeLink(tx: Tx, link: { id: string; userId: string }, now: Date, reason: string, inboundId: string | null, ipAddress?: string) {
     await tx.whatsAppOwnerLink.update({ where: { id: link.id }, data: { revokedAt: now, selectedMessId: null, selectedAt: null } });
@@ -251,13 +252,21 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       if (!phone || msg.providerMessageId.length === 0 || msg.providerMessageId.length > 128) return null;
       if (isStudentOnlyCommand(msg.text)) return null;
       let cmd = parseOwnerCommand(msg.text);
+      let more: OwnerCommand[] = [];
       const senderHash = hashSender(phone);
       // Not understood by the keywords: a language model may pick a READ-ONLY question for a linked messwala (never a
       // stranger, so strangers cannot spend it). Called outside the transaction; a failure means "not understood".
       if (cmd.command === "O_OTHER" && options.intentResolver && msg.text.trim().length > 0) {
         try {
           if (await prisma.whatsAppOwnerLink.findFirst({ where: { phone, revokedAt: null, user: { status: "ACTIVE" } }, select: { id: true } })) {
-            cmd = await options.intentResolver.resolve(msg.text, senderHash);
+            const resolved = await options.intentResolver.resolve(msg.text, senderHash);
+            const list = (Array.isArray(resolved) ? resolved : [resolved]) as OwnerCommand[];
+            // Only questions and requests: never LINK, UNLINK, MESS, YES or NO, whatever the model said.
+            const allowed = list.filter((c) => c.command !== "LINK" && c.command !== "UNLINK" && c.command !== "O_MESS" && c.command !== "O_YES" && c.command !== "O_NO");
+            if (allowed[0]) {
+              cmd = allowed[0];
+              more = allowed.slice(1, 3);
+            }
           }
         } catch {
           /* not understood */
@@ -300,6 +309,11 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
           outcome = "IGNORED";
         } else {
           const r = await answer(tx, now, inboundId, live, cmd, msg.messId);
+          for (const [i, extra] of more.entries()) {
+            if (r.outcome === "RATE_LIMITED") break;
+            if (extra.command === "LINK" || extra.command === "UNLINK") continue;
+            await answer(tx, now, inboundId, live, extra, msg.messId, i + 1);
+          }
           outcome = r.outcome;
           exec = r.exec;
         }
@@ -326,11 +340,30 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     live: { id: string; userId: string },
     cmd: Mutating,
     target: OwnerAccess,
+    slot = 0,
   ): Promise<OwnerInboundOutcome> {
     const kind: OwnerActionKind = cmd.command === "O_AUTH" ? "SHORTAGE_AUTHORIZE" : cmd.command === "O_DISMISS" ? "SHORTAGE_DISMISS" : "STOCK_USAGE";
     if (!ROLE_PERMISSIONS[target.tenant.role].includes(OWNER_ACTION_PERMISSION[kind])) {
       await queueReply(tx, now, inboundId, live.id, "NO_ACCESS");
       return "NO_ACCESS";
+    }
+    // A shortage: by its list number, by words naming it (the model-assisted path), or the only one waiting. With several
+    // waiting and nothing to tell them apart, show the list instead of guessing.
+    let shortageList: Awaited<ReturnType<typeof reportedShortages>> = [];
+    let pickedShortage: (typeof shortageList)[number] | undefined;
+    if (cmd.command !== "O_USED") {
+      shortageList = await reportedShortages(prisma, target.messId, options);
+      if (cmd.n !== null) pickedShortage = shortageList[cmd.n - 1];
+      else if (shortageList.length === 1) pickedShortage = shortageList[0];
+      else if (cmd.hint && shortageList.length > 1) {
+        const q = cmd.hint.toLowerCase();
+        const hits = shortageList.filter((s) => s.mealType.name.toLowerCase().includes(q) || s.itemNames.some((n) => n.toLowerCase().includes(q) || q.includes(n.toLowerCase())));
+        if (hits.length === 1) pickedShortage = hits[0];
+      }
+      if (!pickedShortage && cmd.n === null && shortageList.length > 1) {
+        await queueReply(tx, now, inboundId, live.id, "SHORTAGES", { messId: target.messId, slot });
+        return "ANSWER_QUEUED";
+      }
     }
     await endLive(tx, live.id, now, "SUPERSEDED");
     let params: Record<string, string> = {};
@@ -355,10 +388,8 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         }
       }
     } else {
-      const list = await reportedShortages(prisma, target.messId, options);
-      const picked = cmd.n === null ? (list.length === 1 ? list[0] : undefined) : list[cmd.n - 1];
-      if (!picked) refusal = list.length === 0 ? "NO_SHORTAGE" : "SHORTAGE_NOT_FOUND";
-      else params = { shortageId: picked.id };
+      if (!pickedShortage) refusal = shortageList.length === 0 ? "NO_SHORTAGE" : "SHORTAGE_NOT_FOUND";
+      else params = { shortageId: pickedShortage.id };
     }
     const expiresAt = new Date(now.getTime() + WHATSAPP_OWNER_ACTION_TTL_MINUTES * 60_000);
     const code = refusal ? null : newInviteCode().slice(0, 4);
@@ -371,7 +402,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     });
     await recordAudit(tx, { action: "whatsapp.owner_action_requested", actorUserId: live.userId, messId: target.messId, targetType: "mess", targetId: target.messId, metadata: { actionId: action.id, kind, refused: refusal } });
     await tx.whatsAppOwnerMessage.create({
-      data: { linkId: live.id, topic: refusal ? "ACTION_RESULT" : "ASK_CONFIRM", messId: target.messId, actionId: action.id, dedupeKey: `owner:${inboundId}`, inboundId, nextAttemptAt: now, createdAt: now },
+      data: { linkId: live.id, topic: refusal ? "ACTION_RESULT" : "ASK_CONFIRM", messId: target.messId, actionId: action.id, dedupeKey: slot ? `owner:${inboundId}:${slot}` : `owner:${inboundId}`, inboundId, nextAttemptAt: now, createdAt: now },
     });
     return refusal ? "ACTION_REFUSED" : "ACTION_ASKED";
   }
@@ -461,8 +492,9 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     live: { id: string; userId: string; selectedMessId: string | null; selectedAt: Date | null },
     cmd: Exclude<OwnerCommand, { command: "LINK" } | { command: "UNLINK" }>,
     scope?: string,
+    slot = 0,
   ): Promise<{ outcome: OwnerInboundOutcome; exec: PendingExec | null }> {
-    const r = await answerInner(tx, now, inboundId, live, cmd, scope);
+    const r = await answerInner(tx, now, inboundId, live, cmd, scope, slot);
     return typeof r === "string" ? { outcome: r, exec: null } : r;
   }
 
@@ -473,7 +505,10 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     live: { id: string; userId: string; selectedMessId: string | null; selectedAt: Date | null },
     cmd: Exclude<OwnerCommand, { command: "LINK" } | { command: "UNLINK" }>,
     scope?: string,
+    slot = 0,
   ): Promise<OwnerInboundOutcome | { outcome: OwnerInboundOutcome; exec: PendingExec | null }> {
+    // Every reply of this message goes into its own slot, so a message that asks several things gets several replies.
+    const queueReply = (t: Tx, n: Date, id: string, link: string, topic: string, extra: { messId?: string; date?: string; arg?: string } = {}) => queueReplyAt(t, n, id, link, topic, { ...extra, slot });
     const since = new Date(now.getTime() - 3_600_000);
     if ((await tx.whatsAppOwnerMessage.count({ where: { linkId: live.id, createdAt: { gt: since } } })) >= WHATSAPP_OWNER_REPLIES_PER_HOUR) return "RATE_LIMITED";
     await tx.whatsAppOwnerLink.update({ where: { id: live.id }, data: { lastUsedAt: now } });
@@ -513,7 +548,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       await queueReply(tx, now, inboundId, live.id, "MESS_LIST");
       return "MESS_REQUIRED";
     }
-    if (cmd.command === "O_AUTH" || cmd.command === "O_DISMISS" || cmd.command === "O_USED") return request(tx, now, inboundId, live, cmd, target);
+    if (cmd.command === "O_AUTH" || cmd.command === "O_DISMISS" || cmd.command === "O_USED") return request(tx, now, inboundId, live, cmd, target, slot);
     const topic = TOPIC_OF[cmd.command];
     if (!ROLE_PERMISSIONS[target.tenant.role].includes(OWNER_TOPIC_PERMISSION[topic])) {
       await queueReply(tx, now, inboundId, live.id, "NO_ACCESS");
