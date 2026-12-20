@@ -53,6 +53,9 @@ export type InboundCommand =
   | { command: "JOIN"; code: string }
   | { command: "STOP" }
   | { command: "PASS" }
+  /** The answer to a request the student was asked to confirm. */
+  | { command: "YES"; code: string | null }
+  | { command: "NO" }
   | InfoCommand
   | { command: "OTHER" };
 
@@ -69,6 +72,9 @@ export function parseCommand(text: string): InboundCommand {
   if (join?.[1]) return { command: "JOIN", code: join[1] };
   if (/^(?:STOP|UNSUBSCRIBE|रोको|थांबा|बंद करो|band karo)$/iu.test(t)) return { command: "STOP" };
   if (/^(?:PASS|QR|MEAL PASS|पास|मील पास|क्यूआर)$/iu.test(t)) return { command: "PASS" };
+  const yes = /^YES(?:\s+([A-Z0-9]{4}))?[.!]?$/i.exec(t);
+  if (yes) return { command: "YES", code: yes[1]?.toUpperCase() ?? null };
+  if (/^NO[.!]?$/i.test(t)) return { command: "NO" };
   return parseInfoIntent(t) ?? { command: "OTHER" };
 }
 
@@ -84,7 +90,7 @@ export interface IntentResolver {
 }
 
 /** What may come from a resolver beyond the keywords. */
-export const resolvedCommand = (c: InboundCommand): InboundCommand => (c.command === "JOIN" || c.command === "STOP" ? { command: "OTHER" } : c);
+export const resolvedCommand = (c: InboundCommand): InboundCommand => (c.command === "JOIN" || c.command === "STOP" || c.command === "YES" || c.command === "NO" ? { command: "OTHER" } : c);
 
 /** The default: no model, so "not understood" stays OTHER. */
 export const keywordOnlyResolver: IntentResolver = { resolve: () => Promise.resolve({ command: "OTHER" }) };

@@ -12,10 +12,12 @@ export function createInboundRouter(
   student: { handleInbound(m: InboundMessage): Promise<unknown> },
   /** VERIFY from the joining page: looked at first, and only that one command. */
   join?: { handleInbound(m: InboundMessage): Promise<unknown> },
+  /** The AI agents: they take only what no keyword understands, and nothing while switched off (returns null). */
+  agent?: { handleInbound(m: InboundMessage): Promise<unknown> },
 ) {
   return {
     async handleInbound(m: InboundMessage): Promise<unknown> {
-      return (await join?.handleInbound(m)) ?? (await owner.handleInbound(m)) ?? student.handleInbound(m);
+      return (await join?.handleInbound(m)) ?? (await agent?.handleInbound(m)) ?? (await owner.handleInbound(m)) ?? student.handleInbound(m);
     },
   };
 }

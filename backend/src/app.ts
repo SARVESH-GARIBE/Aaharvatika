@@ -20,6 +20,8 @@ import { connectionRouter } from "./modules/whatsapp/connection.routes.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
+import { agentRouter } from "./modules/agents/agent.routes.js";
+import { createAgentQueue } from "./modules/agents/agent-queue.js";
 import { createJoinService } from "./modules/join/join.service.js";
 import { joinRouter, publicJoinRouter } from "./modules/join/join.routes.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
@@ -56,6 +58,11 @@ import { createSubscriptionService } from "./modules/billing/subscription.servic
 import { closureRouter } from "./modules/closures/closure.routes.js";
 import { createClosureService } from "./modules/closures/closure.service.js";
 import { todayRouter } from "./modules/operations/today.routes.js";
+import { announcementRouter } from "./modules/announcements/announcement.routes.js";
+import { kitchenMealRequestRouter, mealRequestRouter } from "./modules/meal-requests/meal-request.routes.js";
+import { createMealRequestService } from "./modules/meal-requests/meal-request.service.js";
+import { createAnnouncementService } from "./modules/announcements/announcement.service.js";
+import { createShortageReportService } from "./modules/shortage-reports/shortage-report.service.js";
 import { shortageRouter } from "./modules/shortages/shortage.routes.js";
 import { createShortageService } from "./modules/shortages/shortage.service.js";
 import { createTodayService } from "./modules/operations/today.service.js";
@@ -77,11 +84,11 @@ import { createPublicationService } from "./modules/menus/publication.service.js
 import { createPublishedMenuService } from "./modules/menus/published-menu.service.js";
 import { createTemplateService } from "./modules/menus/template.service.js";
 import { studentRouter } from "./modules/students/student.routes.js";
-import { attendanceRouter } from "./modules/attendance/attendance.routes.js";
+import { attendanceRouter, kitchenAttendanceRouter } from "./modules/attendance/attendance.routes.js";
 import { createAttendanceService } from "./modules/attendance/attendance.service.js";
 import { assistantRouter } from "./modules/assistant/assistant.routes.js";
 import { createAssistantService } from "./modules/assistant/assistant.service.js";
-import type { AssistantModel } from "./modules/assistant/gemini.client.js";
+import type { AssistantModel, ToolModel } from "./modules/assistant/gemini.client.js";
 import type { RateLimitRule } from "./modules/auth/rate-limits.js";
 import { whatsappRouter } from "./modules/whatsapp/whatsapp.routes.js";
 import { createWhatsAppService } from "./modules/whatsapp/whatsapp.service.js";
@@ -134,6 +141,8 @@ export interface AppDependencies {
   emailSender?: EmailSender;
   /** The assistant's language model (Gemini). Absent: the assistant reports itself disabled. */
   assistantModel?: AssistantModel;
+  /** The WhatsApp AI agents' model. Present only when AI_AGENT_ENABLED=true and a key is set. */
+  agentModel?: ToolModel;
 }
 
 /** Largest JSON body accepted. Raise per-route only when a feature needs it. */
@@ -182,6 +191,8 @@ export function createApp(deps: AppDependencies): Express {
   const whatsappService = createWhatsAppService(prisma, { deliveryEnabled });
   const ownerService = createOwnerService(prisma, { deliveryEnabled });
   const joinService = createJoinService(prisma, studentService);
+  // A model is given only when the server's AI switch is on; without one nothing is ever queued.
+  const agentQueue = createAgentQueue(prisma, { model: deps.agentModel ?? null, logger: deps.logger });
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -192,9 +203,10 @@ export function createApp(deps: AppDependencies): Express {
       createWhatsAppDispatcher(prisma, createDisabledProvider(), mealsService),
       createOwnerDispatcher(prisma, createDisabledProvider()),
     );
+    const allReceipts = combineReceipts(receipts, agentQueue);
     app.use(
       "/api/v1/whatsapp/webhook",
-      whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService, joinService), receipts, logger: deps.logger }),
+      whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService, joinService, agentQueue), receipts: allReceipts, logger: deps.logger }),
     );
   }
   const razorpay = deps.razorpay ? { client: deps.razorpay.client, service: createRazorpayService(prisma, { ...deps.razorpay, ledger: ledgerService }) } : null;
@@ -238,9 +250,14 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
   app.use("/api/v1/messes", joinRouter(prisma, joinService));
+  app.use("/api/v1/messes", agentRouter(prisma, deps.agentModel !== undefined));
   app.use("/api/v1/messes", connectionRouter(prisma, connections));
   app.use("/api/v1/whatsapp/owner-link", ownerLinkRouter(ownerService));
   app.use("/api/v1/messes", shortageRouter(prisma, shortageService));
+  const mealRequestService = createMealRequestService(prisma);
+  app.use("/api/v1/messes", mealRequestRouter(prisma, mealRequestService));
+  app.use("/api/v1/kitchen", kitchenMealRequestRouter(prisma, mealRequestService));
+  app.use("/api/v1/messes", announcementRouter(prisma, createAnnouncementService(prisma, { deliveryEnabled, templateConfigured: config.whatsappSignup?.templates?.ANNOUNCEMENT !== undefined }), createShortageReportService(prisma)));
   app.use("/api/v1/messes", activityRouter(prisma, createActivityService(prisma)));
   app.use("/api/v1/messes", menuShareRouter(prisma, menuShareService));
   app.use("/api/v1/messes", analyticsRouter(prisma, createAnalyticsService(prisma, ledgerService)));
@@ -251,7 +268,9 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
   const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
-  app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
+  const attendanceService = createAttendanceService(prisma);
+  app.use("/api/v1/messes", attendanceRouter(prisma, attendanceService));
+  app.use("/api/v1/kitchen", kitchenAttendanceRouter(prisma, attendanceService));
   const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);
   app.use("/api/v1/messes", assistantRouter(prisma, assistantService, "mess", config.assistantRateLimit));
   app.use("/api/v1/kitchen", assistantRouter(prisma, assistantService, "kitchen", config.assistantRateLimit));

@@ -31,15 +31,15 @@ const names = (p: Principal) => gate().toolsFor(p).map((t) => t.name);
 describe("resolving a sender", () => {
   it("is scoped to the mess whose number was written to", async () => {
     expect(await resolveSender(prisma, { messId: w.messA, phone: RAVI })).toMatchObject({ owner: null, student: { messId: w.messA, role: "STUDENT" } });
-    expect(await resolveSender(prisma, { messId: w.messB, phone: RAVI })).toEqual({ owner: null, student: null });
-    expect(await resolveSender(prisma, { messId: w.messA, phone: BINA })).toEqual({ owner: null, student: null });
+    expect(await resolveSender(prisma, { messId: w.messB, phone: RAVI })).toEqual({ owner: null, staff: null, student: null });
+    expect(await resolveSender(prisma, { messId: w.messA, phone: BINA })).toEqual({ owner: null, staff: null, student: null });
     expect((await resolveSender(prisma, { messId: w.messA, phone: BOSS })).owner).toMatchObject({ userId: w.boss.id, messId: w.messA });
-    expect(await resolveSender(prisma, { messId: w.messB, phone: BOSS })).toEqual({ owner: null, student: null });
+    expect(await resolveSender(prisma, { messId: w.messB, phone: BOSS })).toEqual({ owner: null, staff: null, student: null });
   });
 
   it("gives a stranger, an empty value, and an unlinked owner phone nothing", async () => {
-    expect(await resolveSender(prisma, { messId: w.messA, phone: "+919999999999" })).toEqual({ owner: null, student: null });
-    expect(await resolveSender(prisma, { messId: "", phone: RAVI })).toEqual({ owner: null, student: null });
+    expect(await resolveSender(prisma, { messId: w.messA, phone: "+919999999999" })).toEqual({ owner: null, staff: null, student: null });
+    expect(await resolveSender(prisma, { messId: "", phone: RAVI })).toEqual({ owner: null, staff: null, student: null });
     await prisma.user.update({ where: { id: w.bossB.id }, data: { phone: "+919876500200" } });
     expect((await resolveSender(prisma, { messId: w.messB, phone: "+919876500200" })).owner).toBeNull();
   });
@@ -55,7 +55,7 @@ describe("the tool gate", () => {
   it("offers each role only its own tools", async () => {
     const student = await studentOf(w.messA, RAVI);
     const owner = await ownerOf(w.messA, BOSS);
-    expect(names(student)).toEqual(["my_menu", "my_meal_timings", "my_dues", "my_plan"]);
+    expect(names(student)).toEqual(["my_menu", "my_meal_timings", "my_dues", "my_plan", "my_bill", "my_payments", "meal_availability", "my_meal_requests", "cancel_meal_change", "skip_meal", "order_extra_meal", "customize_meal"]);
     expect(names(owner)).toContain("pending_dues");
     expect(names(owner).filter((n) => n.startsWith("my_"))).toEqual([]);
   });

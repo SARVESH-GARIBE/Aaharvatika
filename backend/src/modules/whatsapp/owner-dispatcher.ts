@@ -2,10 +2,13 @@ import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { fromDbDate } from "../menus/menu-read.js";
 import { assertClockSeamAllowed, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
+import { createShortageReportService, reportLine } from "../shortage-reports/shortage-report.service.js";
+import { readOwnAttendance } from "../attendance/attendance.service.js";
 import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "./domain.js";
-import { createOwnerInfoReader, isOwnerDataTopic, loadOwnerAccesses } from "./owner-info.js";
-import { linkedText, messListText, messSetText, noAccessText, noPendingText, ownerHelpText, unlinkedText } from "./owner-text.js";
+import { createOwnerInfoReader, isOwnerDataTopic, loadOwnerAccesses, loadStaffAccess } from "./owner-info.js";
+import { staffHelpText, staffLinkedText, staffReportHelpText, staffMonthText, staffTodayText, linkedText, messListText, messSetText, noAccessText, noPendingText, ownerHelpText, unlinkedText } from "./owner-text.js";
 import { WhatsAppSendError, type WhatsAppProvider } from "./provider.js";
+import { hasOpenWindow, NEEDS_TEMPLATE } from "./session-window.js";
 import { asSenders, type WhatsAppSenders } from "./senders.js";
 import type { DeliveryStatus, DispatchResult } from "./dispatcher.js";
 
@@ -39,6 +42,7 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
   const senders = asSenders(sender);
   const nowOf = async () => (await readClock(prisma, "UTC", options)).now;
   const reader = createOwnerInfoReader(prisma, options);
+  const reports = createShortageReportService(prisma);
 
   /** Only the runner that claimed the row (still SENDING) records its result; the search text goes with it. */
   async function finish(id: string, data: Prisma.WhatsAppOwnerMessageUpdateManyMutationInput, final = true): Promise<void> {
@@ -58,8 +62,42 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
     const all = await loadOwnerAccesses(prisma, link.userId);
     const accesses = row.via_mess_id && row.topic !== "UNLINKED" ? all.filter((a) => a.messId === row.via_mess_id) : all;
     const access = row.mess_id ? accesses.find((a) => a.messId === row.mess_id) : undefined;
+    // Staff replies rest on the live kitchen membership of that one mess, never on owner access.
+    const staff = row.topic.startsWith("STAFF_") && row.mess_id ? await loadStaffAccess(prisma, link.userId, row.mess_id) : null;
+    if (row.topic.startsWith("STAFF_") && !staff) return notAllowed(row, now, result);
     let text: string;
     switch (row.topic) {
+      case "STAFF_HELP":
+        text = staffHelpText();
+        break;
+      case "STAFF_LINKED":
+        text = staffLinkedText(staff!.messName);
+        break;
+      case "STAFF_ATTEND":
+      case "STAFF_MONTH": {
+        const own = await readOwnAttendance(prisma, staff!.messId, staff!.membershipId, fromDbDate(row.date as Date));
+        if (row.topic === "STAFF_MONTH") text = staffMonthText(staff!.messName, own);
+        else {
+          const { timeZone } = await prisma.mess.findUniqueOrThrow({ where: { id: staff!.messId }, select: { timeZone: true } });
+          text = staffTodayText(staff!.messName, own.date, own.today, { in: own.checkInAt ?? null, out: own.checkOutAt ?? null, timeZone });
+        }
+        break;
+      }
+      case "STAFF_REPORT": {
+        if (!row.arg || row.arg === "HELP") {
+          text = staffReportHelpText(staff!.messName);
+          break;
+        }
+        const duplicate = row.arg.startsWith("DUP:");
+        const report = await reports.get({ messId: staff!.messId, membershipId: staff!.membershipId, role: "KITCHEN_STAFF", permissions: [] }, duplicate ? row.arg.slice(4) : row.arg);
+        text = duplicate ? `${staff!.messName}: that is already reported: ${reportLine(report)}. Nothing new was added.` : `${staff!.messName}: reported to the messwala: ${reportLine(report)}.`;
+        break;
+      }
+      case "STAFF_REPORTS": {
+        const rows = await reports.list({ messId: staff!.messId, membershipId: staff!.membershipId, role: "KITCHEN_STAFF", permissions: [] }, { reportedBy: link.userId, limit: 8 });
+        text = rows.length ? `${staff!.messName} · your reports\n${rows.map((r) => `${r.date}: ${reportLine(r)} — ${r.status.toLowerCase()}`).join("\n")}` : `${staff!.messName}: you have not reported any shortage.`;
+        break;
+      }
       case "UNLINKED":
         text = unlinkedText();
         break;
@@ -79,6 +117,13 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
         if (!access) return notAllowed(row, now, result);
         text = messSetText(access.messName);
         break;
+      case "SHORTAGE_ALERT": {
+        if (!access || !row.arg) return notAllowed(row, now, result);
+        const report = await reports.get(access.tenant, row.arg);
+        const stock = report.inventory ? `\nStock on record: ${report.inventory.balance} ${report.inventory.unit.toLowerCase()} of ${report.inventory.name}` : "";
+        text = `${access.messName} · shortage reported by ${report.reportedByName}\n${reportLine(report)}${stock}\nSee Shortages in the dashboard. Students have not been told.`;
+        break;
+      }
       case "NO_PENDING":
         text = noPendingText();
         break;
@@ -106,20 +151,41 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
       return;
     }
 
+    // An alert nobody asked for just now: free text, so only inside the messwala's own 24-hour window.
+    if (row.topic === "SHORTAGE_ALERT" && row.via_mess_id && provider.needsOpenWindow?.({ kind: "OWNER_INFO", to: link.phone, text }) && !(await hasOpenWindow(prisma, row.via_mess_id, link.phone, await nowOf()))) {
+      await finish(row.id, { status: "TEMPLATE_REQUIRED", lastError: "TEMPLATE_REQUIRED" });
+      result.templateRequired += 1;
+      return;
+    }
+
+    const begun = await prisma.whatsAppOwnerMessage.updateMany({ where: { id: row.id, status: "SENDING", attempts: row.attempts }, data: { sendStartedAt: await nowOf() } });
+    if (begun.count === 0) return;
+
     try {
       const accepted = await provider.send({ kind: "OWNER_INFO", to: link.phone, text }, `owner:${row.id}:${row.attempts}`);
-      await finish(row.id, { status: "SENT", sentAt: await nowOf(), providerMessageId: accepted.providerMessageId, lastError: null });
+      const sentAt = await nowOf();
+      await prisma.whatsAppOwnerMessage.updateMany({ where: { id: row.id, status: { in: ["SENDING", "UNCERTAIN"] } }, data: { status: "SENT", sentAt, providerMessageId: accepted.providerMessageId, lastError: null, arg: null } });
       result.sent += 1;
     } catch (err) {
       const at = await nowOf();
       const code = err instanceof WhatsAppSendError ? err.code.slice(0, 100) : "SEND_ERROR";
-      const retryable = err instanceof WhatsAppSendError ? err.retryable : true;
+      if (!(err instanceof WhatsAppSendError) || err.uncertain) {
+        await finish(row.id, { status: "UNCERTAIN", lastError: code });
+        result.uncertain += 1;
+        return;
+      }
+      if (NEEDS_TEMPLATE.has(code)) {
+        await finish(row.id, { status: "TEMPLATE_REQUIRED", lastError: code });
+        result.templateRequired += 1;
+        return;
+      }
+      const retryable = err.retryable;
       if (code === "PROVIDER_AUTH_FAILED" && row.via_mess_id) await senders.authFailed?.(row.via_mess_id);
       if (!retryable || row.attempts >= WHATSAPP_MAX_ATTEMPTS) {
         await finish(row.id, { status: "FAILED", failedAt: at, lastError: code });
         result.failed += 1;
       } else {
-        await finish(row.id, { status: "QUEUED", nextAttemptAt: new Date(at.getTime() + retryDelayMs(row.attempts)), lastError: code }, false);
+        await finish(row.id, { status: "QUEUED", sendStartedAt: null, nextAttemptAt: new Date(at.getTime() + retryDelayMs(row.attempts)), lastError: code }, false);
         result.retried += 1;
       }
     }
@@ -133,17 +199,20 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
   return {
     /** Sends what is due, up to `limit` replies. Never throws for one reply's failure. */
     async run(limit = 20): Promise<DispatchResult> {
-      const result: DispatchResult = { sent: 0, failed: 0, retried: 0, cancelled: 0 };
+      const result: DispatchResult = { sent: 0, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 };
       if (!senders.enabled) return result;
       const ready = await senders.readyMessIds();
       const now = await nowOf();
       const stale = new Date(now.getTime() - WHATSAPP_STALE_SENDING_MS);
       await prisma.$executeRaw`
+        UPDATE whatsapp_owner_messages SET status = 'UNCERTAIN'::whatsapp_message_status, arg = NULL, last_error = 'SEND_UNCONFIRMED', updated_at = ${now}::timestamptz
+         WHERE status = 'SENDING' AND send_started_at IS NOT NULL AND last_attempt_at < ${stale}::timestamptz`;
+      await prisma.$executeRaw`
         UPDATE whatsapp_owner_messages
            SET status = CASE WHEN attempts >= ${WHATSAPP_MAX_ATTEMPTS} THEN 'FAILED'::whatsapp_message_status ELSE 'QUEUED'::whatsapp_message_status END,
                failed_at = CASE WHEN attempts >= ${WHATSAPP_MAX_ATTEMPTS} THEN ${now}::timestamptz ELSE failed_at END,
                arg = CASE WHEN attempts >= ${WHATSAPP_MAX_ATTEMPTS} THEN NULL ELSE arg END,
-               last_error = 'SEND_UNCONFIRMED', next_attempt_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
+               last_error = 'WORKER_LOST', next_attempt_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
          WHERE status = 'SENDING' AND last_attempt_at < ${stale}::timestamptz`;
       const claimed = await prisma.$queryRaw<ClaimedRow[]>`
         WITH due AS (
@@ -163,7 +232,7 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
         try {
           await processRow(row, result);
         } catch {
-          // Unexpected (e.g. the database): count an attempt and retry later; the row never stays claimed forever.
+          if ((await prisma.whatsAppOwnerMessage.count({ where: { id: row.id, sendStartedAt: { not: null } } })) > 0) continue;
           const at = await nowOf();
           if (row.attempts >= WHATSAPP_MAX_ATTEMPTS) await finish(row.id, { status: "FAILED", failedAt: at, lastError: "INTERNAL_ERROR" });
           else await finish(row.id, { status: "QUEUED", nextAttemptAt: new Date(at.getTime() + retryDelayMs(row.attempts)), lastError: "INTERNAL_ERROR" }, false);

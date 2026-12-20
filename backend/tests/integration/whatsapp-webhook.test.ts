@@ -338,7 +338,7 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
   it("sends the reply to the student's number with the bearer token, and records only the provider's id", async () => {
     const queued = await queueHelp();
     const f = fakeFetch(accepted("wamid.SENT-1", digits(RAVI)));
-    expect(await dispatcher(T, f.fetch).run()).toEqual({ sent: 1, failed: 0, retried: 0, cancelled: 0 });
+    expect(await dispatcher(T, f.fetch).run()).toEqual({ sent: 1, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 });
     expect(f.calls).toHaveLength(1);
     const call = f.calls[0] as FetchCall;
     expect(call.url).toBe(`https://graph.facebook.com/v23.0/${PHONE_ID}/messages`);
@@ -352,14 +352,14 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
 
   it("retries a temporary failure with growing delays (30 s, 1 min, 2 min…) and succeeds on a later attempt", async () => {
     const queued = await queueHelp();
-    const f = fakeFetch(text("Bad gateway", 502), metaError(130429, 429), json({ error: { code: 1 } }, 500), accepted("wamid.LATE-1", digits(RAVI)));
+    const f = fakeFetch(metaError(131016), metaError(130429, 429), json({ error: { code: 1 } }, 400), accepted("wamid.LATE-1", digits(RAVI)));
     const run = (t: Date) => dispatcher(t, f.fetch).run();
 
     expect(await run(T)).toMatchObject({ retried: 1, sent: 0 });
     expect(await reload(queued.id)).toMatchObject({ status: "QUEUED", attempts: 1, lastError: "PROVIDER_UNAVAILABLE", nextAttemptAt: new Date(T.getTime() + 30_000) });
 
     // Not due yet: nothing is called.
-    expect(await run(new Date(T.getTime() + 29_000))).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0 });
+    expect(await run(new Date(T.getTime() + 29_000))).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 });
     expect(f.calls).toHaveLength(1);
 
     const t2 = new Date(T.getTime() + 30_000);
@@ -378,7 +378,7 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
 
   it("gives up after five attempts, marks the message failed and tells the messwala once a day", async () => {
     const first = await queueHelp();
-    const f = fakeFetch(text("down", 503));
+    const f = fakeFetch(metaError(131016));
     let t = T;
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       const result = await dispatcher(t, f.fetch).run();
@@ -387,7 +387,7 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
     }
     expect(f.calls).toHaveLength(5);
     expect(await reload(first.id)).toMatchObject({ status: "FAILED", attempts: 5, lastError: "PROVIDER_UNAVAILABLE", failedAt: expect.any(Date) });
-    expect(await dispatcher(t, f.fetch).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0 }); // a failed message is never retried
+    expect(await dispatcher(t, f.fetch).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 }); // a failed message is never retried
 
     const notices = () => prisma.notification.findMany({ where: { messId: w.messA, kind: "whatsapp_failed" }, select: { audience: true, severity: true, important: true, body: true } });
     expect(await notices()).toEqual([{ audience: "MESSWALA", severity: "WARNING", important: true, body: expect.not.stringMatching(/\+?91\d{10}|Bearer|EAAG/) }]);
@@ -401,15 +401,25 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
 
   it.each([
     ["a recipient that is not on WhatsApp", 131026, 400, "INVALID_RECIPIENT"],
-    ["a message outside the 24-hour window", 131047, 400, "OUTSIDE_SESSION_WINDOW"],
-    ["a template error", 132001, 400, "TEMPLATE_ERROR"],
     ["a request Meta rejects", 100, 400, "PROVIDER_REJECTED"],
   ])("does not retry %s: it fails at the first attempt", async (_label, metaCode, httpStatus, code) => {
     const queued = await queueHelp();
     const f = fakeFetch(metaError(metaCode, httpStatus));
     expect(await dispatcher(T, f.fetch).run()).toMatchObject({ failed: 1, retried: 0 });
     expect(await reload(queued.id)).toMatchObject({ status: "FAILED", attempts: 1, lastError: code });
-    expect(await dispatcher(new Date(T.getTime() + 3_600_000), f.fetch).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0 });
+    expect(await dispatcher(new Date(T.getTime() + 3_600_000), f.fetch).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 });
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["a message outside the 24-hour window", 131047, "OUTSIDE_SESSION_WINDOW"],
+    ["a missing template", 132001, "TEMPLATE_UNAVAILABLE"],
+  ])("shows template required, not failed, for %s, and does not retry", async (_label, metaCode, code) => {
+    const queued = await queueHelp();
+    const f = fakeFetch(metaError(metaCode, 400));
+    expect(await dispatcher(T, f.fetch).run()).toMatchObject({ templateRequired: 1, failed: 0, retried: 0 });
+    expect(await reload(queued.id)).toMatchObject({ status: "TEMPLATE_REQUIRED", attempts: 1, lastError: code });
+    await dispatcher(new Date(T.getTime() + 3_600_000), f.fetch).run();
     expect(f.calls).toHaveLength(1);
   });
 
@@ -423,11 +433,14 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
     expect(stored).not.toContain("validating");
   });
 
-  it("treats a call that never answers as a temporary failure once the timeout fires", async () => {
+  it("records a call that never answers as uncertain once the timeout fires, and never resends it", async () => {
     const queued = await queueHelp();
     const f = fakeFetch((call) => new Promise<Response>((_resolve, reject) => (call.init.signal as AbortSignal).addEventListener("abort", () => reject((call.init.signal as AbortSignal).reason), { once: true })));
-    expect(await dispatcher(T, f.fetch, 30).run()).toMatchObject({ retried: 1 });
-    expect(await reload(queued.id)).toMatchObject({ status: "QUEUED", attempts: 1, lastError: "PROVIDER_UNAVAILABLE" });
+    expect(await dispatcher(T, f.fetch, 30).run()).toMatchObject({ uncertain: 1, retried: 0 });
+    expect(await reload(queued.id)).toMatchObject({ status: "UNCERTAIN", attempts: 1, lastError: "PROVIDER_UNAVAILABLE" });
+    const after = fakeFetch(accepted("wamid.NEVER", digits(RAVI)));
+    expect(await dispatcher(new Date(T.getTime() + 3_600_000), after.fetch).run()).toMatchObject({ sent: 0 });
+    expect(after.calls).toHaveLength(0);
   });
 
   it("stores no secret and no number when the network error carries them", async () => {
@@ -436,7 +449,7 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
       throw new TypeError(`fetch failed for ${digits(RAVI)} with ${TOKEN}`);
     });
     await dispatcher(T, f.fetch).run();
-    expect(await reload(queued.id)).toMatchObject({ status: "QUEUED", lastError: "PROVIDER_UNAVAILABLE" });
+    expect(await reload(queued.id)).toMatchObject({ status: "UNCERTAIN", lastError: "PROVIDER_UNAVAILABLE" });
     const stored = JSON.stringify([await prisma.whatsAppMessage.findMany(), await prisma.notification.findMany(), await prisma.auditLog.findMany()]);
     expect(stored).not.toContain(TOKEN);
     expect(stored).not.toContain(digits(RAVI));
@@ -450,7 +463,7 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
     expect((await wa(t).handleInbound({ providerMessageId: `wamid.P-${++seq}`, from: RAVI, text: "PASS" })).outcome).toBe("PASS_QUEUED");
 
     // First attempt: the image uploads, the message call fails (a temporary error). Second: both succeed.
-    const f = fakeFetch(json({ id: "media-1" }), text("bad gateway", 502), json({ id: "media-2" }), accepted("wamid.PASS-OK", digits(RAVI)));
+    const f = fakeFetch(json({ id: "media-1" }), metaError(130429, 429), json({ id: "media-2" }), accepted("wamid.PASS-OK", digits(RAVI)));
     expect(await dispatcher(t, f.fetch).run()).toMatchObject({ retried: 1 });
     const t2 = new Date(t.getTime() + 30_000);
     expect(await dispatcher(t2, f.fetch).run()).toMatchObject({ sent: 1 });

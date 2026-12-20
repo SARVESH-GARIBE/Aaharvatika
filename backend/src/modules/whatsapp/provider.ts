@@ -29,6 +29,8 @@ export type OutboundMessage =
   | { kind: "COLLECTION_CONFIRMED"; to: string; messName: string; mealName: string; date: string; collectedAt: Date; timeZone: string }
   /** D14 fixed wording: the meal and the affected item names only, phrased "if you have not collected yet". */
   | { kind: "SHORTAGE_NOTICE"; to: string; messName: string; mealName: string; date: string; itemNames: string[] }
+  /** A notification the messwala wrote and confirmed; `text` is what follows the mess's name. */
+  | { kind: "ANNOUNCEMENT"; to: string; messName: string; text: string }
   /** A reply to the student's own question (MENU, TIMINGS, DUES, PLAN, HELP): the text is built at send time. */
   | { kind: "STUDENT_INFO"; to: string; messName: string; text: string }
   /** A reply to a linked messwala's own question (Phase 2A): the text is built at send time and is never stored. */
@@ -38,15 +40,22 @@ export interface WhatsAppProvider {
   readonly name: "disabled" | "mock" | "meta";
   /** Whether anything can actually be sent. */
   readonly enabled: boolean;
+  /** True when this message would go as free text, which WhatsApp allows only inside the 24-hour window. */
+  needsOpenWindow?(message: OutboundMessage): boolean;
   /** `idempotencyKey` is stable per message attempt. */
   send(message: OutboundMessage, idempotencyKey: string): Promise<{ providerMessageId: string }>;
 }
 
-/** A refused or failed send. `retryable` false = do not try again (e.g. not a WhatsApp number). */
+/**
+ * A send that did not end in acceptance. Two different things:
+ *   - rejected (`uncertain` false): the provider definitely did not take it; `retryable` says whether trying again can help;
+ *   - uncertain: it may or may not have gone out (no answer, timeout, server error, unreadable success). Never retried.
+ */
 export class WhatsAppSendError extends Error {
   constructor(
     readonly code: string,
     readonly retryable: boolean,
+    readonly uncertain = false,
   ) {
     super(`WhatsApp send failed: ${code}`);
     this.name = "WhatsAppSendError";
@@ -65,6 +74,8 @@ export interface MockWhatsAppProvider extends WhatsAppProvider {
   readonly name: "mock";
   /** Everything accepted, in order (in memory only). */
   readonly sent: Array<OutboundMessage & { providerMessageId: string; idempotencyKey: string }>;
+  /** Tests set this to play a provider that has no template for a message. Unset: no window rule. */
+  needsOpenWindow?: (message: OutboundMessage) => boolean;
   /** Make the next sends fail with these errors, one per send. */
   failNext(...errors: WhatsAppSendError[]): void;
 }

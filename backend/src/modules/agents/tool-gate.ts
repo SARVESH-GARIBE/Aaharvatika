@@ -2,7 +2,7 @@ import { ROLE_PERMISSIONS, type Permission } from "@aaharvatika/shared";
 import type { z } from "zod";
 import type { PrismaClient } from "../../config/database.js";
 import { whatsAppEligibleWhere } from "../students/eligibility.js";
-import { loadOwnerAccesses, type OwnerAccess } from "../whatsapp/owner-info.js";
+import { loadOwnerAccesses, loadStaffAccess, type OwnerAccess, type StaffAccess } from "../whatsapp/owner-info.js";
 import type { Principal } from "./sender-context.js";
 
 /**
@@ -14,10 +14,18 @@ import type { Principal } from "./sender-context.js";
  *  - the membership is read from the database again, so a removal or an opt-out applies at once.
  */
 
+/** Who is calling, for tools that record a pending request. From the verified link, never from the model. */
+export interface ToolCaller {
+  userId: string;
+  linkId: string;
+}
+
 export interface StudentContext {
   messId: string;
   messName: string;
   memberId: string;
+  /** The student's own account: who a confirmed request is recorded as. */
+  userId: string;
 }
 
 interface ToolBase<S extends z.ZodObject> {
@@ -26,12 +34,15 @@ interface ToolBase<S extends z.ZodObject> {
   description: string;
   /** Must be a z.strictObject, so an argument the tool did not declare is refused. */
   input: S;
+  /** Prepares a change (and asks for confirmation). Never performs one. */
+  writes?: boolean;
 }
 
 export type AgentTool<S extends z.ZodObject = z.ZodObject> = ToolBase<S> &
   (
     | { role: "STUDENT"; run: (context: StudentContext, input: z.infer<S>) => Promise<string> }
-    | { role: "MESSWALA"; permission: Permission; run: (access: OwnerAccess, input: z.infer<S>) => Promise<string> }
+    | { role: "KITCHEN_STAFF"; permission: Permission; run: (access: StaffAccess, input: z.infer<S>, caller: ToolCaller) => Promise<string> }
+    | { role: "MESSWALA"; permission: Permission; run: (access: OwnerAccess, input: z.infer<S>, caller: ToolCaller) => Promise<string> }
   );
 
 export type ToolResult =
@@ -54,6 +65,9 @@ export function createToolGate(prisma: PrismaClient, tools: readonly AgentTool[]
     tool.role === principal.role && (tool.role === "STUDENT" || ROLE_PERMISSIONS[principal.role].includes(tool.permission));
 
   return {
+    /** Whether this name prepares a change. */
+    writes: (name: string): boolean => byName.get(name)?.writes === true,
+
     /** What this caller may be offered. The model is never told about the other role's tools. */
     toolsFor(principal: Principal): readonly AgentTool[] {
       return tools.filter((tool) => allowed(tool, principal));
@@ -73,14 +87,22 @@ export function createToolGate(prisma: PrismaClient, tools: readonly AgentTool[]
           select: { mess: { select: { name: true } } },
         });
         if (!member) return { ok: false, code: "ACCESS_ENDED" };
-        return { ok: true, text: await tool.run({ messId: principal.messId, messName: member.mess.name, memberId: principal.membershipId }, input.data) };
+        return { ok: true, text: await tool.run({ messId: principal.messId, messName: member.mess.name, memberId: principal.membershipId, userId: principal.userId }, input.data) };
+      }
+
+      if (tool.role === "KITCHEN_STAFF") {
+        if (principal.role !== "KITCHEN_STAFF") return { ok: false, code: "TOOL_NOT_ALLOWED" };
+        const linked = await prisma.whatsAppOwnerLink.findFirst({ where: { id: principal.linkId, userId: principal.userId, revokedAt: null }, select: { id: true } });
+        const own = linked ? await loadStaffAccess(prisma, principal.userId, principal.messId) : null;
+        if (!own || own.membershipId !== principal.membershipId) return { ok: false, code: "ACCESS_ENDED" };
+        return { ok: true, text: await tool.run(own, input.data, { userId: principal.userId, linkId: principal.linkId }) };
       }
 
       if (principal.role !== "MESSWALA") return { ok: false, code: "TOOL_NOT_ALLOWED" };
       const link = await prisma.whatsAppOwnerLink.findFirst({ where: { id: principal.linkId, userId: principal.userId, revokedAt: null }, select: { id: true } });
       const access = link ? (await loadOwnerAccesses(prisma, principal.userId)).find((a) => a.messId === principal.messId) : undefined;
       if (!access || access.membershipId !== principal.membershipId) return { ok: false, code: "ACCESS_ENDED" };
-      return { ok: true, text: await tool.run(access, input.data) };
+      return { ok: true, text: await tool.run(access, input.data, { userId: principal.userId, linkId: principal.linkId }) };
     },
   };
 }

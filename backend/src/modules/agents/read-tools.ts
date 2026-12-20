@@ -1,14 +1,21 @@
+import { PERMISSIONS } from "@aaharvatika/shared";
 import { z } from "zod";
 import type { PrismaClient } from "../../config/database.js";
 import { readMessToday, type BillingOptions } from "../billing/billing-tx.js";
+import { readOwnAttendance } from "../attendance/attendance.service.js";
 import { addDays } from "../menus/domain/calendar.js";
+import { staffMonthText } from "../whatsapp/owner-text.js";
 import { createOwnerInfoReader, OWNER_TOPIC_PERMISSION, type OwnerDataTopic } from "../whatsapp/owner-info.js";
 import { createStudentInfoReader, type InfoTopic } from "../whatsapp/student-info.js";
+import { createStudentTools } from "./student-tools.js";
+import { createShortageTools } from "./shortage-tools.js";
+import { createOwnerOperations } from "./owner-operations.js";
 import type { AgentTool, StudentContext } from "./tool-gate.js";
 
 /**
  * The read-only tools. Each one is the same reader the keyword commands already use, so an assistant cannot answer
- * with more than MENU, DUES and the rest do today. Nothing here writes.
+ * with more than MENU, DUES and the rest do today. The messwala's wider reads and confirmed changes are in
+ * owner-operations.ts.
  */
 export function createReadTools(prisma: PrismaClient, options: BillingOptions = {}): AgentTool[] {
   const students = createStudentInfoReader(prisma, options);
@@ -51,5 +58,16 @@ export function createReadTools(prisma: PrismaClient, options: BillingOptions = 
     { role: "MESSWALA", permission: OWNER_TOPIC_PERMISSION.STUDENT, name: "find_student", description: "Look up a student of this mess by name.", input: search, run: (access, i) => owners.render({ topic: "STUDENT", access, date: null, arg: (i as z.infer<typeof search>).name }) },
   ];
 
-  return [...studentTools, ...ownerTools];
+  const staffTools: AgentTool[] = [
+    {
+      role: "KITCHEN_STAFF",
+      permission: PERMISSIONS.ATTENDANCE_SELF,
+      name: "my_attendance",
+      description: "The attendance of the person asking: today and this month.",
+      input: none,
+      run: async (own) => staffMonthText(own.messName, await readOwnAttendance(prisma, own.messId, own.membershipId, (await readMessToday(prisma, own.messId, options)).businessDate)),
+    },
+  ];
+
+  return [...studentTools, ...createStudentTools(prisma, options), ...staffTools, ...createShortageTools(prisma, options), ...ownerTools, ...createOwnerOperations(prisma, options).tools];
 }

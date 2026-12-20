@@ -2,7 +2,7 @@ import type { RazorpayClient } from "../../src/modules/razorpay/razorpay.client.
 import type { UpiCipher } from "../../src/modules/upi/upi-cipher.js";
 import type { OcrEngine } from "../../src/modules/expenses/receipt-ocr.js";
 import type { EmailSender } from "../../src/modules/email/email.js";
-import type { AssistantModel } from "../../src/modules/assistant/gemini.client.js";
+import type { AssistantModel, ToolModel } from "../../src/modules/assistant/gemini.client.js";
 import type { NotificationHub } from "../../src/modules/notifications/hub.js";
 import type { Express } from "express";
 import type { Logger } from "pino";
@@ -43,6 +43,7 @@ export interface TestAppOptions {
   config?: Partial<AppConfig>;
   notificationHub?: NotificationHub;
   assistantModel?: AssistantModel;
+  agentModel?: ToolModel;
   emailSender?: EmailSender;
   ocr?: OcrEngine;
   upiCipher?: UpiCipher;
@@ -58,6 +59,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     config: { ...TEST_CONFIG, ...options.config },
     ...(options.notificationHub ? { notificationHub: options.notificationHub } : {}),
     ...(options.assistantModel ? { assistantModel: options.assistantModel } : {}),
+    ...(options.agentModel ? { agentModel: options.agentModel } : {}),
     ...(options.emailSender ? { emailSender: options.emailSender } : {}),
     ...(options.ocr ? { ocr: options.ocr } : {}),
     ...(options.upiCipher ? { upiCipher: options.upiCipher } : {}),
