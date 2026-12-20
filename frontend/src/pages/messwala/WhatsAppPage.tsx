@@ -6,6 +6,7 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { can } from "../../features/auth/permissions";
 import { Section } from "../../features/billing/ui";
+import { ConnectionCard } from "../../features/whatsapp/ConnectionCard";
 import { STATUS } from "../../features/whatsapp/labels";
 import { OwnerLinkCard } from "../../features/whatsapp/OwnerLinkCard";
 import { WhatsAppMessageList } from "../../features/whatsapp/WhatsAppMessages";
@@ -25,15 +26,15 @@ export function WhatsAppPage() {
   if (!can(membership.role, PERMISSIONS.STUDENTS_VIEW)) return <Alert tone="info">Your role cannot see WhatsApp delivery.</Alert>;
   if (membership.messStatus !== "ACTIVE") {
     return (
-      <Alert tone="warning" title="Waiting for approval">
-        WhatsApp is available once this mess has been approved.
+      <Alert tone="warning" title="This mess is not active">
+        WhatsApp is available once this mess is active.
       </Alert>
     );
   }
-  return <Delivery messId={membership.messId} />;
+  return <Delivery messId={membership.messId} canManage={can(membership.role, PERMISSIONS.STUDENTS_MANAGE)} />;
 }
 
-function Delivery({ messId }: { messId: string }) {
+function Delivery({ messId, canManage }: { messId: string; canManage: boolean }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>(undefined);
   const q = useWhatsAppMessages(messId, filter);
   return (
@@ -42,6 +43,7 @@ function Delivery({ messId }: { messId: string }) {
         eyebrow="People"
         title="WhatsApp"
       />
+      {canManage ? <ConnectionCard messId={messId} /> : null}
       <OwnerLinkCard />
       {q.isPending ? (
         <ListSkeleton label="Loading WhatsApp messages…" rows={3} />
@@ -54,7 +56,7 @@ function Delivery({ messId }: { messId: string }) {
         <>
           {!q.data.deliveryEnabled ? (
             <Alert tone="warning" title="WhatsApp is not connected">
-              No WhatsApp account is connected yet, so messages wait in the queue and nothing reaches students.
+              No WhatsApp number is connected for this mess, so messages wait in the queue and nothing reaches students.
             </Alert>
           ) : null}
           <Section title="Last 7 days">

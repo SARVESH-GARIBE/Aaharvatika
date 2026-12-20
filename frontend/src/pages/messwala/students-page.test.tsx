@@ -103,7 +103,7 @@ describe("student list: empty and failing", () => {
   });
 
   it.each([
-    [403, "MESS_NOT_ACTIVE", /not been approved/],
+    [403, "MESS_NOT_ACTIVE", /is not active/],
     [403, "FORBIDDEN", /do not have permission/],
     [429, "TOO_MANY_REQUESTS", /Too many/],
   ])("explains a %s %s in plain words", async (status, code, message) => {

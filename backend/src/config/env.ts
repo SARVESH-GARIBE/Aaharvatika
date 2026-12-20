@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { parseUpiKeys } from "../modules/upi/upi-cipher.js";
 
 /**
  * Environment variables the backend needs, validated once at startup.
@@ -31,12 +32,30 @@ const envSchema = z.object({
    * WhatsApp provider (W2). "disabled" (default): nothing is sent, messages wait. "mock": development only, records
    * messages in memory and never claims delivery; refused in production. A live Meta provider does not exist yet.
    */
-  /** Phase 2C: let Gemini classify WhatsApp messages the keywords did not understand (sends the message text to Google). Needs GEMINI_API_KEY. */
-  WHATSAPP_NLU_ENABLED: z.enum(["true", "false"]).default("false"),
   WHATSAPP_PROVIDER: z.enum(["disabled", "mock", "meta"]).default("disabled"),
   /** W5 (Meta WhatsApp Cloud API). All four are required when WHATSAPP_PROVIDER=meta; never logged. */
-  WHATSAPP_ACCESS_TOKEN: z.string().min(20).optional(),
-  WHATSAPP_PHONE_NUMBER_ID: z.string().regex(/^\d{5,30}$/, "must be the numeric phone number id").optional(),
+  /** Password of the public read-only demo account (shown on the demo page). Unset = demo sign-in off. */
+  DEMO_ACCOUNT_PASSWORD: z.string().min(10).max(128).optional(),
+  /** "true" lets Gemini lay out OCR text from receipts when the built-in rules cannot (needs GEMINI_API_KEY). Off by default. */
+  EXPENSE_AI_STRUCTURING: z.enum(["true", "false"]).default("false"),
+  /**
+   * Razorpay TEST MODE payments. Deliberately not validated here: an incomplete or wrong payment configuration must
+   * switch payments off (see modules/razorpay/razorpay.config.ts), never stop the app from starting.
+   */
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  RAZORPAY_TEST_MESS_IDS: z.string().optional(),
+  /**
+   * AES-256-GCM keys for messwalas' UPI IDs: "1:<base64 of 32 random bytes>"; add "2:…" after a comma to rotate. Unset:
+   * the app runs and UPI IDs cannot be saved. Set but malformed: the app refuses to start.
+   */
+  UPI_ENCRYPTION_KEYS: z.string().optional(),
+  /** Embedded Signup (the dashboard's Connect button). Set both, with WHATSAPP_TOKEN_KEYS, or neither. */
+  WHATSAPP_APP_ID: z.string().regex(/^\d{5,32}$/, "must be the numeric Meta app id").optional(),
+  WHATSAPP_ES_CONFIG_ID: z.string().regex(/^\d{5,32}$/, "must be the Embedded Signup configuration id").optional(),
+  /** Encrypts each mess's WhatsApp token: "1:<base64 of 32 random bytes>", comma-separated when rotating. */
+  WHATSAPP_TOKEN_KEYS: z.string().optional(),
   WHATSAPP_APP_SECRET: z.string().min(16).optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().min(16, "must be at least 16 characters").optional(),
   WHATSAPP_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/, "must look like v23.0").default("v23.0"),
@@ -49,6 +68,12 @@ const envSchema = z.object({
    * Resend's API with RESEND_API_KEY and EMAIL_FROM (a sender on a domain verified in Resend).
    */
   EMAIL_PROVIDER: z.enum(["disabled", "console", "resend"]).default("disabled"),
+  /**
+   * "true": sign-up needs the emailed 6-digit code (needs a working EMAIL_PROVIDER; the server refuses to start
+   * otherwise, because nobody could register). "false" (default): accounts are created directly with email and
+   * password. Turn it on once an email provider is configured.
+   */
+  REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false"),
   RESEND_API_KEY: z.string().min(10).optional(),
   EMAIL_FROM: z.string().min(3).max(200).optional(),
   /** Assistant (optional). Without a key the chat button is hidden. The key never leaves the server. */
@@ -62,13 +87,32 @@ const envSchema = z.object({
   if (env.NODE_ENV === "production" && env.EMAIL_PROVIDER === "console") {
     ctx.addIssue({ code: "custom", message: "the console email provider cannot be used in production", path: ["EMAIL_PROVIDER"] });
   }
+  if (env.REQUIRE_EMAIL_VERIFICATION === "true" && env.EMAIL_PROVIDER === "disabled") {
+    ctx.addIssue({ code: "custom", message: "needs an EMAIL_PROVIDER other than disabled (nobody could sign up otherwise)", path: ["REQUIRE_EMAIL_VERIFICATION"] });
+  }
   if (env.EMAIL_PROVIDER === "resend") {
     for (const key of ["RESEND_API_KEY", "EMAIL_FROM"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", message: "is required when EMAIL_PROVIDER=resend", path: [key] });
     }
   }
+  if (env.UPI_ENCRYPTION_KEYS !== undefined) {
+    const keys = parseUpiKeys(env.UPI_ENCRYPTION_KEYS);
+    if ("problem" in keys) ctx.addIssue({ code: "custom", message: keys.problem, path: ["UPI_ENCRYPTION_KEYS"] });
+  }
+  // TOKEN_KEYS alone is valid: numbers are then connected by the operator only (scripts/whatsapp-connect-number.ts).
+  const button = ["WHATSAPP_APP_ID", "WHATSAPP_ES_CONFIG_ID"] as const;
+  if (button.some((key) => env[key])) {
+    for (const key of [...button, "WHATSAPP_TOKEN_KEYS"] as const) if (!env[key]) ctx.addIssue({ code: "custom", message: "is required to connect WhatsApp numbers", path: [key] });
+  }
+  if ((env.WHATSAPP_TOKEN_KEYS || button.some((key) => env[key])) && env.WHATSAPP_PROVIDER !== "meta") {
+    ctx.addIssue({ code: "custom", message: "must be meta when WhatsApp numbers can be connected", path: ["WHATSAPP_PROVIDER"] });
+  }
+  if (env.WHATSAPP_TOKEN_KEYS !== undefined) {
+    const keys = parseUpiKeys(env.WHATSAPP_TOKEN_KEYS);
+    if ("problem" in keys) ctx.addIssue({ code: "custom", message: keys.problem, path: ["WHATSAPP_TOKEN_KEYS"] });
+  }
   if (env.WHATSAPP_PROVIDER === "meta") {
-    for (const key of ["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"] as const) {
+    for (const key of ["WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", message: "is required when WHATSAPP_PROVIDER=meta", path: [key] });
     }
   }

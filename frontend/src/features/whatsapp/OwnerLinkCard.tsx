@@ -11,7 +11,7 @@ import { useOwnerLink, useOwnerLinkActions } from "./owner-link.queries";
 
 /**
  * The messwala's own WhatsApp assistant (Phase 2A): link THEIR phone to THEIR account with a one-time code, then ask
- * read-only questions (today's meals, dues, stock…) over WhatsApp. The code is shown once and only its hash is stored;
+ * questions (today's meals, dues, stock…) over WhatsApp. The code is shown once and only its hash is stored;
  * the number is only ever shown masked. Kitchen staff and students have no such assistant.
  */
 export function OwnerLinkCard() {
@@ -38,14 +38,14 @@ export function OwnerLinkCard() {
             {q.data.linked && q.data.lastUsedAt ? <span className="text-xs text-slate-600">{`last used ${formatDateTime(q.data.lastUsedAt)}`}</span> : null}
           </div>
           <p className="text-slate-700">
-            Ask about today&apos;s meals, attendance, payments, dues, a student, the menu or low stock from your own phone. It only reads your data: nothing is
-            changed from WhatsApp.
+            Ask about today&apos;s meals, attendance, payments, dues, a student, the menu or low stock from your own phone. You can also record stock used
+            or decide a shortage: nothing changes until you reply YES with the code sent to you.
           </p>
           {!q.data.deliveryEnabled ? <p className="text-xs text-amber-800">WhatsApp is not connected yet, so answers cannot be sent.</p> : null}
 
           {code ? (
             <div role="status" className="rounded-md border border-brand-200 bg-brand-50 px-4 py-3">
-              <p className="font-medium">Send this message from your phone to the mess WhatsApp number. It is shown only once.</p>
+              <p className="font-medium">Send this message from your phone to your mess&apos;s connected WhatsApp number. It is shown only once.</p>
               <p className="my-2 font-mono text-2xl font-semibold tracking-widest" aria-label="Link message">
                 {code.instruction}
               </p>

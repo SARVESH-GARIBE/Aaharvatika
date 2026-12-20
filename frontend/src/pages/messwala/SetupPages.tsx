@@ -18,6 +18,7 @@ import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { SearchableSelect } from "../../components/ui/SearchableSelect";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { backLinkClass, cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
@@ -47,8 +48,8 @@ const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_
 // ── Mess setup ─────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Everything a new mess configures before it runs: approval status, time zone, meal types and their service
- * times, and the default menu template. Works while the mess is PENDING approval (the server allows setup then).
+ * Everything a new mess configures before it runs: time zone, meal types and their service
+ * times, and the default menu template. Also works while a legacy mess is still PENDING (the server allows setup then).
  */
 export function MessSetupPage() {
   const { membership } = useMess();
@@ -70,7 +71,7 @@ export function MessSetupPage() {
 }
 
 /** The mess's Maharashtra city: chosen from the fixed list, saved on its own. */
-function CityPicker({ messId }: { messId: string }) {
+export function CityPicker({ messId }: { messId: string }) {
   const profile = useMessProfile(messId);
   const actions = useSetupActions(messId);
   const toast = useToast();
@@ -87,18 +88,7 @@ function CityPicker({ messId }: { messId: string }) {
           <label htmlFor={cityId} className={labelClass}>
             City
           </label>
-          <select id={cityId} value={value} onChange={(e) => setCity(e.target.value)} className={inputClass}>
-            {saved === null ? (
-              <option value="" disabled>
-                Choose a city
-              </option>
-            ) : null}
-            {MAHARASHTRA_CITIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          <SearchableSelect id={cityId} value={value} onChange={setCity} options={MAHARASHTRA_CITIES} placeholder="Choose a city" />
         </div>
         <Button
           loading={actions.setCity.isPending}
@@ -149,13 +139,10 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
     <div className="space-y-5">
       <PageHeader eyebrow="Mess" title="Mess setup" description={messName} />
 
-      {status === "PENDING" ? (
-        <Alert tone="warning" title="Waiting for approval">
-          The Aaharvatika operator reviews and approves new messes. Meanwhile you can finish this setup, add kitchen staff, and prepare menu templates and billing plans.
-          Students can be added once the mess is approved.
+      {status === "ACTIVE" ? null : (
+        <Alert tone="warning" title={status === "SUSPENDED" ? "This mess is suspended" : "This mess is not active"}>
+          Setup is available, but students and meal operations open once the mess is active.
         </Alert>
-      ) : (
-        <Alert tone="success" title="This mess is approved and active" />
       )}
 
       <Section title="Location">
@@ -512,8 +499,8 @@ export function StudentImportPage() {
   }
   if (membership.messStatus !== "ACTIVE") {
     return (
-      <Alert tone="warning" title="Waiting for approval">
-        Students can be added once this mess has been approved.
+      <Alert tone="warning" title="This mess is not active">
+        Students can be added once this mess is active.
       </Alert>
     );
   }

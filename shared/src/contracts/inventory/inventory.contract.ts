@@ -65,16 +65,19 @@ export const updateInventoryItemSchema = z
 export type UpdateInventoryItemRequest = z.output<typeof updateInventoryItemSchema>;
 
 const occurredOn = { occurredOn: dateString };
+/** Stock coming in may carry the batch's expiry date (tracked separately; balances do not depend on it). */
+const expiresOn = { expiresOn: dateString.nullable().optional() };
 export const recordStockMovementSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("PURCHASE"),
     quantity: positiveQuantity,
     ...occurredOn,
+    ...expiresOn,
     costPaise: z.number().int().min(0).max(100_000_000_000).nullable().default(null),
     supplier: z.string().trim().max(120).transform((v) => v || null).nullable().default(null),
     reason: z.string().trim().max(300).transform((v) => v || null).nullable().default(null),
   }),
-  z.object({ kind: z.literal("STOCK_IN"), quantity: positiveQuantity, ...occurredOn, reason: z.string().trim().max(300).transform((v) => v || null).nullable().default(null) }),
+  z.object({ kind: z.literal("STOCK_IN"), quantity: positiveQuantity, ...occurredOn, ...expiresOn, reason: z.string().trim().max(300).transform((v) => v || null).nullable().default(null) }),
   z.object({ kind: z.literal("USAGE"), quantity: positiveQuantity, ...occurredOn, reason: z.string().trim().max(300).transform((v) => v || null).nullable().default(null) }),
   z.object({ kind: z.literal("WASTAGE"), quantity: positiveQuantity, ...occurredOn, reason }),
   /** A physical count: the balance becomes `countedQuantity` (the difference is recorded). */
@@ -140,4 +143,28 @@ export interface StockMovementsResponse {
 export interface RecordStockMovementResponse {
   item: InventoryItemView;
   movement: StockMovementView;
+}
+
+/** A batch within this many days of its expiry date is "expiring soon". */
+export const EXPIRY_WARNING_DAYS = 7;
+export const discardBatchSchema = z.object({ quantity: positiveQuantity, reason });
+export type DiscardBatchRequest = z.output<typeof discardBatchSchema>;
+
+export interface InventoryBatchView {
+  id: string;
+  itemId: string;
+  itemName: string;
+  unit: StockUnit;
+  /** What that purchase brought in (not what is left: stock is not tracked per batch). */
+  quantity: string;
+  /** The ingredient's total stock now. */
+  inStock: string;
+  receivedOn: string;
+  expiresOn: string;
+  state: "EXPIRED" | "EXPIRING" | "LATER";
+}
+export interface InventoryBatchesResponse {
+  businessDate: string;
+  /** Batches not yet marked used or discarded, soonest expiry first. */
+  items: InventoryBatchView[];
 }

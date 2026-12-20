@@ -1,4 +1,5 @@
-import { WHATSAPP_MESSAGE_STATUSES, type ShortageListResponse, type ShortageView, type WhatsAppMessageStatus } from "@aaharvatika/shared";
+import { resolveDelivery, type DeliveryFlag } from "../whatsapp/whatsapp.service.js";
+import { WHATSAPP_MESSAGE_STATUSES, type ShortageListResponse, type ShortageRecipientsResponse, type ShortageView, type WhatsAppMessageStatus } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
@@ -69,6 +70,41 @@ function viewOf(r: Prisma.MealShortageGetPayload<{ select: typeof shortageSelect
 
 export interface ShortageOptions extends MenuTxOptions {
   closures?: ClosureLookup;
+  /** Whether a WhatsApp provider is connected (default false: nothing is sent). */
+  deliveryEnabled?: DeliveryFlag;
+}
+
+/**
+ * "waiting": students expected for this meal (billing on: scheduled and not skipped, or an extra-meal order; billing
+ * off: every meal-eligible student) who have not collected it. The one definition used both to send and to show who
+ * must be told in person.
+ */
+function expectedNotCollected(messId: string, date: string, mealTypeId: string): Prisma.Sql {
+  return Prisma.sql`
+    WITH eligible AS (
+      SELECT id, display_name, whatsapp_confirmed_at, whatsapp_opted_out_at FROM mess_members
+       WHERE mess_id = ${messId}::uuid AND ${MEAL_ELIGIBLE_SQL}
+    ), billing AS (
+      SELECT EXISTS (SELECT 1 FROM billing_policies WHERE mess_id = ${messId}::uuid AND effective_from <= ${date}::date) AS enabled
+    ), adj AS (
+      SELECT member_id, kind FROM meal_adjustments
+       WHERE mess_id = ${messId}::uuid AND date = ${date}::date AND meal_type_id = ${mealTypeId}::uuid AND cancelled_at IS NULL
+    ), scheduled AS (
+      SELECT DISTINCT s.member_id FROM subscriptions s
+        JOIN billing_plan_version_meals m ON m.mess_id = s.mess_id AND m.plan_version_id = s.plan_version_id
+       WHERE s.mess_id = ${messId}::uuid AND m.meal_type_id = ${mealTypeId}::uuid
+         AND subscription_dates(s.starts_on, s.ends_on) @> ${date}::date
+         AND (m.weekdays::int & (1 << (extract(isodow FROM ${date}::date)::int - 1))) <> 0
+    ), waiting AS (
+      SELECT e.* FROM eligible e
+       WHERE (NOT (SELECT enabled FROM billing)
+              OR (e.id IN (SELECT member_id FROM scheduled) AND e.id NOT IN (SELECT member_id FROM adj WHERE kind = 'SKIP'))
+              OR e.id IN (SELECT member_id FROM adj WHERE kind = 'EXTRA_MEAL'))
+         AND NOT EXISTS (
+           SELECT 1 FROM meal_collections c
+            WHERE c.mess_id = ${messId}::uuid AND c.member_id = e.id AND c.date = ${date}::date AND c.meal_type_id = ${mealTypeId}::uuid
+              AND NOT EXISTS (SELECT 1 FROM meal_collection_voids v WHERE v.mess_id = c.mess_id AND v.collection_id = c.id))
+    )`;
 }
 
 export function createShortageService(prisma: PrismaClient, options: ShortageOptions = {}) {
@@ -121,7 +157,37 @@ export function createShortageService(prisma: PrismaClient, options: ShortageOpt
     const day = date ?? clock.businessDate;
     const rows = await prisma.mealShortage.findMany({ where: { messId: tenant.messId, date: toDbDate(day) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: shortageSelect });
     const counts = withNotices ? await noticeCounts(tenant.messId, rows.filter((r) => r.status === "AUTHORIZED").map((r) => r.id)) : new Map();
-    return { date: day, timeZone: clock.timeZone, items: rows.map((r) => viewOf(r, counts.get(r.id) ?? null)) };
+    return { deliveryEnabled: await resolveDelivery(options.deliveryEnabled, tenant.messId), date: day, timeZone: clock.timeZone, items: rows.map((r) => viewOf(r, counts.get(r.id) ?? null)) };
+  }
+
+  /** Messwala only: who has not collected and was not sent a message. Names only. */
+  async function recipients(tenant: TenantContext, shortageId: string): Promise<ShortageRecipientsResponse> {
+    const shortage = await prisma.mealShortage.findFirst({ where: { messId: tenant.messId, id: shortageId }, select: { date: true, mealTypeId: true, status: true } });
+    if (!shortage) throw NOT_FOUND();
+    if (shortage.status !== "AUTHORIZED") throw AppError.conflict("SHORTAGE_NOT_AUTHORIZED", "Students are listed after you decide to notify them");
+    const rows = await prisma.$queryRaw<{ id: string; name: string; reachable: boolean; opted_out: boolean; status: WhatsAppMessageStatus | null }[]>`
+      ${expectedNotCollected(tenant.messId, fromDbDate(shortage.date), shortage.mealTypeId)}
+      SELECT x.id::text, x.display_name AS name, x.whatsapp_confirmed_at IS NOT NULL AND x.whatsapp_opted_out_at IS NULL AS reachable,
+             x.whatsapp_opted_out_at IS NOT NULL AS opted_out, n.status::text AS status
+        FROM waiting x
+        LEFT JOIN whatsapp_messages n ON n.mess_id = ${tenant.messId}::uuid AND n.member_id = x.id AND n.shortage_id = ${shortageId}::uuid
+       ORDER BY x.display_name, x.id`;
+    const deliveryEnabled = await resolveDelivery(options.deliveryEnabled, tenant.messId);
+    const students: ShortageRecipientsResponse["students"] = [];
+    let waiting = 0;
+    for (const r of rows) {
+      let reason: ShortageRecipientsResponse["students"][number]["reason"] | null = null;
+      if (r.status === "SENT" || r.status === "DELIVERED" || r.status === "READ") continue;
+      if (r.status === "FAILED") reason = "FAILED";
+      else if (r.opted_out) reason = "OPTED_OUT";
+      else if (!r.reachable) reason = "NO_WHATSAPP";
+      else if (r.status === "QUEUED" || r.status === "SENDING") {
+        if (deliveryEnabled) waiting += 1;
+        else reason = "DELIVERY_OFF";
+      } else reason = "NOT_SENT";
+      if (reason) students.push({ memberId: r.id, studentName: r.name, reason });
+    }
+    return { deliveryEnabled, students, waiting };
   }
 
   async function decide(tenant: TenantContext, shortageId: string, actor: Actor, authorize: boolean): Promise<ShortageView> {
@@ -143,32 +209,9 @@ export function createShortageService(prisma: PrismaClient, options: ShortageOpt
       if (clock.status !== "ACTIVE") throw AppError.messNotActive();
       await assertMealServable(tx, tenant.messId, date, found.mealTypeId, clock.now);
       const targets = await tx.$queryRaw<{ id: string }[]>`
-        WITH eligible AS (
-          SELECT id FROM mess_members
-           WHERE mess_id = ${tenant.messId}::uuid AND ${MEAL_ELIGIBLE_SQL}
-             AND whatsapp_confirmed_at IS NOT NULL AND whatsapp_opted_out_at IS NULL
-        ), billing AS (
-          SELECT EXISTS (SELECT 1 FROM billing_policies WHERE mess_id = ${tenant.messId}::uuid AND effective_from <= ${date}::date) AS enabled
-        ), adj AS (
-          SELECT member_id, kind FROM meal_adjustments
-           WHERE mess_id = ${tenant.messId}::uuid AND date = ${date}::date AND meal_type_id = ${found.mealTypeId}::uuid AND cancelled_at IS NULL
-        ), scheduled AS (
-          SELECT DISTINCT s.member_id FROM subscriptions s
-            JOIN billing_plan_version_meals m ON m.mess_id = s.mess_id AND m.plan_version_id = s.plan_version_id
-           WHERE s.mess_id = ${tenant.messId}::uuid AND m.meal_type_id = ${found.mealTypeId}::uuid
-             AND subscription_dates(s.starts_on, s.ends_on) @> ${date}::date
-             AND (m.weekdays::int & (1 << (extract(isodow FROM ${date}::date)::int - 1))) <> 0
-        ), expected AS (
-          SELECT e.id FROM eligible e
-           WHERE NOT (SELECT enabled FROM billing)
-              OR (e.id IN (SELECT member_id FROM scheduled) AND e.id NOT IN (SELECT member_id FROM adj WHERE kind = 'SKIP'))
-              OR e.id IN (SELECT member_id FROM adj WHERE kind = 'EXTRA_MEAL')
-        )
-        SELECT x.id::text FROM expected x
-         WHERE NOT EXISTS (
-           SELECT 1 FROM meal_collections c
-            WHERE c.mess_id = ${tenant.messId}::uuid AND c.member_id = x.id AND c.date = ${date}::date AND c.meal_type_id = ${found.mealTypeId}::uuid
-              AND NOT EXISTS (SELECT 1 FROM meal_collection_voids v WHERE v.mess_id = c.mess_id AND v.collection_id = c.id))
+        ${expectedNotCollected(tenant.messId, date, found.mealTypeId)}
+        SELECT x.id::text FROM waiting x
+         WHERE x.whatsapp_confirmed_at IS NOT NULL AND x.whatsapp_opted_out_at IS NULL
          ORDER BY x.id`;
       if (targets.length > 0) {
         await tx.whatsAppMessage.createMany({
@@ -202,6 +245,7 @@ export function createShortageService(prisma: PrismaClient, options: ShortageOpt
   }
 
   return {
+    recipients,
     /** Kitchen: report a shortage of one of TODAY's meals (the kitchen's own mess, from its membership). */
     async report(tenant: TenantContext, input: { mealTypeId: string; itemNames: string[] }, actor: Actor): Promise<ShortageView> {
       const id = await inTx(async (tx) => {

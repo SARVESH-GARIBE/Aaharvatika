@@ -1,4 +1,4 @@
-import type { CurrentUserResponse, LoginRequest, RegisterRequest, RegistrationStartedResponse, ResendCodeRequest, VerifyEmailRequest } from "@aaharvatika/shared";
+import type { AuthConfigResponse, ChangePasswordRequest, DemoAccountResponse, ProfileResponse, UpdateProfileRequest, CurrentUserResponse, LoginRequest, RegisterRequest, RegistrationStartedResponse, ResendCodeRequest, VerifyEmailRequest } from "@aaharvatika/shared";
 import { api, ApiError } from "../../lib/api-client";
 
 /** The signed-in user, or null if there is no valid session (that is not an error here). */
@@ -18,4 +18,11 @@ export const startRegistration = (body: RegisterRequest) => api<RegistrationStar
 export const resendCode = (body: ResendCodeRequest) => api<RegistrationStartedResponse>("/auth/register/resend", { method: "POST", body });
 export const verifyEmail = (body: VerifyEmailRequest) => api<CurrentUserResponse>("/auth/register/verify", { method: "POST", body });
 
+/** How sign-up works on this server. A failure is reported to the caller, which then falls back to the code flow. */
+export const getAuthConfig = () => api<AuthConfigResponse>("/auth/config");
 export const register = (body: RegisterRequest) => api<CurrentUserResponse>("/auth/register", { method: "POST", body });
+
+export const getDemoAccount = () => api<DemoAccountResponse>("/auth/demo");
+export const getProfile = () => api<ProfileResponse>("/auth/profile");
+export const updateProfile = (body: UpdateProfileRequest) => api<ProfileResponse>("/auth/profile", { method: "PATCH", body });
+export const changePassword = (body: ChangePasswordRequest) => api<void>("/auth/password", { method: "POST", body });

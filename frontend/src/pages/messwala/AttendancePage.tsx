@@ -29,7 +29,7 @@ export const STATUS: Record<AttendanceStatus, { text: string; tone: BadgeTone }>
 export function AttendancePage() {
   const { membership } = useMess();
   if (!can(membership.role, PERMISSIONS.ATTENDANCE_MANAGE)) return <Alert tone="info">Your role cannot see staff attendance.</Alert>;
-  if (membership.messStatus !== "ACTIVE") return <Alert tone="warning">Attendance is available once this mess has been approved.</Alert>;
+  if (membership.messStatus !== "ACTIVE") return <Alert tone="warning">Attendance is available once this mess is active.</Alert>;
   return <Attendance messId={membership.messId} />;
 }
 

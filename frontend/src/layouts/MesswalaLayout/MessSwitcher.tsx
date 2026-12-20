@@ -10,7 +10,7 @@ const ADD_MESS = "__add_mess__";
 
 const STATUS_NOTE: Record<MembershipSummary["messStatus"], string> = {
   ACTIVE: "",
-  PENDING: " — pending approval",
+  PENDING: " — not active",
   SUSPENDED: " — suspended",
 };
 

@@ -37,8 +37,8 @@ export function TodayPage() {
   }
   if (membership.messStatus !== "ACTIVE") {
     return (
-      <Alert tone="warning" title="Waiting for approval">
-        The daily dashboard is available once this mess has been approved.
+      <Alert tone="warning" title="This mess is not active">
+        The daily dashboard is available once this mess is active.
       </Alert>
     );
   }

@@ -92,7 +92,7 @@ describe("owner commands: topics", () => {
 });
 
 describe("the student commands stay the students'", () => {
-  it.each(["JOIN ABCD-EFGH", "join abcd", "START abcd-efgh", "STOP", "stop", "UNSUBSCRIBE", "PASS", "qr", "meal pass"])("%s is not decided here", (t) => {
+  it.each(["JOIN ABCD-EFGH", "join abcd", "START abcd-efgh", "STOP", "stop", "UNSUBSCRIBE", "PASS", "qr", "meal pass", "band karo", "रोको", "थांबा", "बंद करो", "पास", "मील पास", "क्यूआर"])("%s is not decided here", (t) => {
     expect(isStudentOnlyCommand(t)).toBe(true);
   });
   it.each(["LINK ABCD-EFGH", "today", "dues", "student pass", "stopwatch", "passing"])("%s is not student-only", (t) => {

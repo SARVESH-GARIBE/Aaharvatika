@@ -16,7 +16,7 @@ import {
   VOID_API,
 } from "../../test/meal-fixtures";
 import { allMealTypes, MEAL_TYPES_ALL } from "../../test/publishing-fixtures";
-import { currentUrl, renderApp } from "../../test/render";
+import { currentUrl, renderApp, openSection } from "../../test/render";
 
 const voided = { reason: "Scanned the wrong pass", voidedByName: "Asha", voidedAt: `${TODAY}T08:00:00.000Z` };
 
@@ -33,6 +33,7 @@ describe("messwala: meal collection history", () => {
     api.on("GET", COLLECTIONS_API, ok(collectionList([collection(), collection({ id: C2, studentName: "Priya S", attempt: 2, collectedAt: `${TODAY}T07:20:00.000Z`, void: null }), collection({ id: "0190c011-0000-7000-8000-000000000003", studentName: "Meena", void: voided })])));
     const { user } = renderApp(`/m/${MESS_A}/students`);
     const nav = await screen.findByRole("navigation", { name: "Main" });
+    await openSection(user, "Meals");
     await user.click(within(nav).getByRole("link", { name: "Meal collections" }));
     await waitFor(() => expect(currentUrl()).toBe(collectionsPage));
 

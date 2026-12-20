@@ -26,10 +26,12 @@ export function ReportsPage() {
   const { membership } = useMess();
   const { messId } = membership;
   const allowed = can(membership.role, PERMISSIONS.BILLING_VIEW);
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const linked = params.get("month");
-  // null: the mess's current month (decided by the server); a linked ?month=YYYY-MM opens that month.
-  const [month, setMonth] = useState<string | null>(linked && /^\d{4}-(0[1-9]|1[0-2])$/.test(linked) ? linked : null);
+  // null: the mess's current month (decided by the server). The chosen month lives in the address (?month=YYYY-MM),
+  // so a refresh, the back button and a shared link all show the same month.
+  const month = linked && /^\d{4}-(0[1-9]|1[0-2])$/.test(linked) ? linked : null;
+  const setMonth = (value: string) => setParams({ month: value }, { replace: true });
   const inputId = useId();
   const report = useQuery({
     queryKey: ["mess", messId, "reports", "monthly", month ?? "current"],

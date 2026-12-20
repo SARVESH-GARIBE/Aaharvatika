@@ -43,7 +43,7 @@ function CollectionsGate({ children }: { children: (messId: string, mayVoid: boo
   if (messStatus !== "ACTIVE") {
     return (
       <Alert tone="info" title="This mess is not active yet">
-        Meals can be collected once the mess is approved.
+        Meals can be collected once the mess is active.
       </Alert>
     );
   }

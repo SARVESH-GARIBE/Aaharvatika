@@ -43,7 +43,20 @@ export interface ShortageView {
 }
 
 export interface ShortageListResponse {
+  /** Whether WhatsApp messages can actually be sent. */
+  deliveryEnabled: boolean;
   date: string;
   timeZone: string;
   items: ShortageView[];
+}
+
+/** Why a student must be told in person. */
+export type UnreachedReason = "NO_WHATSAPP" | "OPTED_OUT" | "DELIVERY_OFF" | "FAILED" | "NOT_SENT";
+/** Messwala only: names, never phone numbers. */
+export interface ShortageRecipientsResponse {
+  deliveryEnabled: boolean;
+  /** Expected for the meal, not collected, and no message sent to them. */
+  students: { memberId: string; studentName: string; reason: UnreachedReason }[];
+  /** Messages still queued for sending. */
+  waiting: number;
 }

@@ -6,6 +6,7 @@ import { AlertIcon, CheckIcon, ScanIcon, WarningIcon } from "../../components/ui
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { cardClass, fieldErrorClass, hintClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useMe } from "../../features/auth/auth.hooks";
+import { isDemo } from "../../features/demo/demo-mode";
 import { kitchenRefusal } from "../../features/kitchen/kitchen-refusals";
 import { formatMenuDate } from "../../features/menu-days/day-state";
 import { useCollectMeal, useKitchenCollectionSummary } from "../../features/meals/meals.queries";
@@ -183,6 +184,21 @@ function ScanPanel({ timeZone }: { timeZone: string | undefined }) {
           send(code);
         }}
       />
+
+      {isDemo() ? (
+        <Button
+          onClick={() =>
+            void import("../../features/demo/demo-server").then(({ nextDemoPass }) => {
+              const token = nextDemoPass();
+              if (!token) return setFieldError("Demo: every student has already collected this meal.");
+              fromCamera.current = true;
+              send(token);
+            })
+          }
+        >
+          Simulate a scan (demo)
+        </Button>
+      ) : null}
 
       <div role="status" aria-live="polite" aria-label="Scan result">
         {collect.isPending ? (

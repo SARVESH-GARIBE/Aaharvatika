@@ -22,7 +22,7 @@ describe("dates", () => {
 
 describe("describeError", () => {
   it("gives a plain message for known codes", () => {
-    expect(describeError(new ApiError(403, "MESS_NOT_ACTIVE", "x")).message).toMatch(/not been approved/);
+    expect(describeError(new ApiError(403, "MESS_NOT_ACTIVE", "x")).message).toMatch(/is not active/);
     expect(describeError(new ApiError(0, "NETWORK_ERROR", "x")).message).toMatch(/Cannot reach the server/);
     expect(describeError(new ApiError(429, "TOO_MANY_REQUESTS", "x")).message).toMatch(/Too many/);
   });

@@ -1,9 +1,11 @@
+import { parseCommand } from "./domain.js";
+
 /**
- * What a messwala can ask over WhatsApp (Phase 2A, read-only). Pure: no database, no clock, no network.
+ * What a messwala can ask over WhatsApp (Phase 2A questions, Phase 2B requests). Pure: no database, no clock, no network.
  *
  * Like the student parser (intents.ts) only a WHOLE short message is understood: filler words are dropped and what is
- * left must be one topic. Anything else is OTHER and gets the HELP text, never a guess. Nothing here writes: there is
- * no command that changes data, sends to students or confirms an action (those are Phase 2B).
+ * left must be one topic. Anything else is OTHER and gets the HELP text, never a guess. Parsing writes nothing: a command
+ * that changes data only ASKS, and owner.service.ts waits for `YES <code>` (Phase 2B).
  *
  * LINK, UNLINK, MESS and STUDENT take an argument and are matched first, on the whole message. JOIN, STOP and PASS are
  * the students' commands: they are never decided here (the router sends them to the student path).
@@ -140,5 +142,5 @@ export function parseOwnerCommand(text: string): OwnerCommand {
   return { command: topic };
 }
 
-/** JOIN, STOP and PASS belong to the student path, even from a linked messwala's number. */
-export const isStudentOnlyCommand = (text: string): boolean => /^(?:JOIN|START)\s+.+$/i.test(text.trim()) || /^(?:STOP|UNSUBSCRIBE|PASS|QR|MEAL PASS)$/iu.test(text.trim().replace(/\s+/g, " "));
+/** JOIN, STOP and PASS in every form a student may send them, decided by the students' own parser so none can drift. */
+export const isStudentOnlyCommand = (text: string): boolean => ["JOIN", "STOP", "PASS"].includes(parseCommand(text).command);

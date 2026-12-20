@@ -10,7 +10,7 @@ export const KITCHEN_REFUSALS: Record<string, { title: string; text: string }> =
     title: "This account is linked to more than one kitchen",
     text: "A kitchen account can work for one mess at a time. Ask your messwala to fix this; you cannot choose a mess here.",
   },
-  MESS_NOT_ACTIVE: { title: "This mess is not active yet", text: "Menus and meal collection open here once the mess has been approved." },
+  MESS_NOT_ACTIVE: { title: "This mess is not active yet", text: "Menus and meal collection open here once the mess is active." },
   MESS_SUSPENDED: { title: "This mess is suspended", text: "Menus and meal collection are unavailable while the mess is suspended." },
 };
 

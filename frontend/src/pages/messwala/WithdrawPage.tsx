@@ -38,7 +38,7 @@ export function WithdrawPage() {
   if (messStatus !== "ACTIVE") {
     return (
       <Alert tone="info" title="This mess is not active yet">
-        Nothing can be published or withdrawn until the mess is approved.
+        Nothing can be published or withdrawn until the mess is active.
       </Alert>
     );
   }

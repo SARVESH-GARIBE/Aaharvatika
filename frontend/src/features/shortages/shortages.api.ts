@@ -1,4 +1,4 @@
-import type { ReportShortageRequest, ShortageListResponse, ShortageView } from "@aaharvatika/shared";
+import type { ReportShortageRequest, ShortageRecipientsResponse, ShortageListResponse, ShortageView } from "@aaharvatika/shared";
 import { api } from "../../lib/api-client";
 
 const sig = (signal?: AbortSignal) => (signal ? { signal } : {});
@@ -12,3 +12,4 @@ const base = (messId: string) => `/messes/${encodeURIComponent(messId)}/shortage
 export const listShortages = (messId: string, date: string | undefined, signal?: AbortSignal) => api<ShortageListResponse>(base(messId), { query: { date }, ...sig(signal) });
 export const authorizeShortage = (messId: string, id: string) => api<ShortageView>(`${base(messId)}/${encodeURIComponent(id)}/authorize`, { method: "POST", body: {} });
 export const dismissShortage = (messId: string, id: string) => api<ShortageView>(`${base(messId)}/${encodeURIComponent(id)}/dismiss`, { method: "POST", body: {} });
+export const listShortageRecipients = (messId: string, id: string, signal?: AbortSignal) => api<ShortageRecipientsResponse>(`${base(messId)}/${encodeURIComponent(id)}/recipients`, sig(signal));

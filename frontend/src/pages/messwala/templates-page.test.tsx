@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { fail, membership, ok, signedIn, MESS_A } from "../../test/fake-api";
-import { currentUrl, renderApp } from "../../test/render";
+import { currentUrl, renderApp, openSection } from "../../test/render";
 import { publishedMenus } from "../../test/publishing-fixtures";
 import { activeMealTypes, editorPage, MEAL_TYPES, summary, T1, T2, template, TEMPLATE, templateList, TEMPLATES, templatesPage } from "../../test/template-fixtures";
 
@@ -17,6 +17,7 @@ describe("menu templates list", () => {
     const api = setup();
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 20, offset: 0 }));
     const { user } = renderApp(`/m/${MESS_A}/students`);
+    await openSection(user, "Meals");
     await user.click(await screen.findByRole("link", { name: "Menu templates" }));
     expect(await screen.findByRole("heading", { name: "Menu templates" })).toBeTruthy();
     expect(currentUrl()).toBe(templatesPage);
