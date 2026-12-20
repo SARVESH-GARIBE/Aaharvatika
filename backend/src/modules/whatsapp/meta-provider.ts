@@ -64,7 +64,18 @@ const shortOf = (items: string[]) => (items.length ? items.join(", ") : "some di
 export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>): string {
   switch (m.kind) {
     case "OPT_IN_CONFIRMED":
-      return `${m.messName}: your WhatsApp is connected. Send PASS during meal time to get your meal pass, or HELP to see what else you can ask. Send STOP to stop messages. Meals never depend on WhatsApp.`;
+      return [
+        `Hi! 👋 Welcome to ${m.messName}. Your WhatsApp is now connected.`,
+        "",
+        "Send any of these:",
+        "MENU - see the menu",
+        "DUES - check your dues",
+        "PASS - get your meal pass (during meal time)",
+        "TIMINGS - see meal timings",
+        "HELP - see what else you can ask",
+        "",
+        "Send STOP to stop messages. Meals never depend on WhatsApp.",
+      ].join("\n");
     case "STUDENT_INFO":
     case "OWNER_INFO":
       return m.text;
