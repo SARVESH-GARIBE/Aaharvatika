@@ -80,7 +80,7 @@ describe("W1 · opt-in", () => {
     expect((await inbound(t, ASHA, `JOIN ${created.body.code}`)).outcome).toBe("JOIN_NO_MATCH");
 
     // The reply names the mess only, and "sent" is never "delivered".
-    expect(await dispatcher(t).run()).toEqual({ sent: 1, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 });
+    expect(await dispatcher(t).run()).toEqual({ sent: 1, failed: 0, retried: 0, cancelled: 0 });
     expect(mock.sent).toEqual([expect.objectContaining({ kind: "OPT_IN_CONFIRMED", to: ASHA, messName: "Annapurna Mess" })]);
     const [msg] = await messagesOf(asha);
     expect(msg).toMatchObject({ status: "SENT", attempts: 1, deliveredAt: null });
@@ -153,7 +153,7 @@ describe("W1 · opt-out", () => {
       expect(await prisma.whatsAppConsent.count({ where: { memberId: id, kind: "OPT_OUT", source: "STUDENT_WHATSAPP" } })).toBe(1);
     }
     expect((await messagesOf(asha))[0]).toMatchObject({ status: "CANCELLED", detail: "OPTED_OUT" });
-    expect(await dispatcher(t).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 });
+    expect(await dispatcher(t).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0 });
     expect(mock.sent).toHaveLength(0);
     expect((await inbound(t, ASHA, "STOP")).outcome).toBe("NOTHING_TO_STOP");
     expect((await inbound(t, ASHA, "PASS")).outcome).toBe("PASS_NOT_ALLOWED");
@@ -285,7 +285,7 @@ describe("W2 · meal-pass delivery", () => {
 
     // Disabled provider: nothing is claimed or sent; messages wait.
     await inbound(at(D, "13:10"), BEN, "PASS");
-    expect(await dispatcher(at(D, "13:10"), createDisabledProvider() as never).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 });
+    expect(await dispatcher(at(D, "13:10"), createDisabledProvider() as never).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0 });
     expect((await messagesOf(ben)).at(-1)).toMatchObject({ status: "QUEUED", attempts: 0 });
 
     // Concurrency: two runners, each message sent once.

@@ -1,4 +1,3 @@
-import { hashSender } from "../../src/modules/whatsapp/domain.js";
 import { createHmac } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -247,8 +246,6 @@ describe("shortage notices and changing numbers", () => {
     const shortages = createShortageService(prisma, { clock, deliveryEnabled: createConnectionService(prisma, config).deliverable });
     const s = await shortages.report(kitchenOf(w.messA, w.kitchenMemberId), { mealTypeId: w.meal.Lunch, itemNames: ["dal"] }, actorOf(w.kitchen));
     await shortages.authorize(messwala(w.messA), s.id, actorOf(w.boss));
-    // Ravi wrote to the mess within the last 24 hours, so no template is needed.
-    await prisma.whatsAppInbound.create({ data: { providerMessageId: "wamid.window", senderHash: hashSender(RAVI), messId: w.messA, command: "HELP", outcome: "REPLY_QUEUED", receivedAt: at(date, "11:00") } });
     await createWhatsAppDispatcher(prisma, senders(), createMealsService(prisma, { clock }), { clock }).run();
     expect(sent().length).toBeGreaterThan(0);
     expect(new Set(sent().map((m) => `${m.from} ${m.token}`))).toEqual(new Set([`${A.phone} ${A.token}`]));

@@ -105,7 +105,8 @@ describe("linking a number from the dashboard", () => {
     expect(JSON.stringify(await prisma.auditLog.findMany())).not.toContain(plain);
   });
 
-  it("is for messwalas and kitchen staff only: strangers and anonymous callers are refused", async () => {
+  it("is for messwalas only: kitchen staff, strangers and anonymous callers are refused", async () => {
+    expect((await as(w.server, w.kitchen).post(link("/code"))).status).toBe(403);
     expect((await request(w.server).post(link("/code")).send({})).status).toBe(401);
     expect((await request(w.server).get(link())).status).toBe(401);
     expect((await request(w.server).post(link("/unlink")).send({})).status).toBe(401);
@@ -234,6 +235,12 @@ describe("who the assistant answers", () => {
       for (const text of ["today", "dues", "student ravi", "help", "revenue"]) expect(await ask(from, text)).toBeNull();
     }
     expect({ inbound: await prisma.whatsAppInbound.count(), replies: await prisma.whatsAppOwnerMessage.count() }).toEqual(before);
+  });
+
+  it("kitchen staff cannot get a code, so their number can never be linked", async () => {
+    expect((await as(w.server, w.kitchen).post(link("/code"))).status).toBe(403);
+    expect(await prisma.whatsAppOwnerLinkCode.count({ where: { userId: w.kitchen.id } })).toBe(0);
+    expect((await as(w.server, w.kitchen).get(link())).body.linked).toBe(false);
   });
 
   it("leaves JOIN, STOP and PASS to the student path, even from a linked number that is also a student's", async () => {
@@ -542,7 +549,7 @@ describe("the reply queue", () => {
   it("sends nothing while no provider is connected, and keeps the replies queued", async () => {
     await ask(OWNER, "today");
     const disabled = { name: "disabled" as const, enabled: false, send: () => Promise.reject(new Error("never")) };
-    expect(await createOwnerDispatcher(prisma, disabled).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 });
+    expect(await createOwnerDispatcher(prisma, disabled).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0 });
     expect(await prisma.whatsAppOwnerMessage.count({ where: { status: "QUEUED" } })).toBe(1);
   });
 

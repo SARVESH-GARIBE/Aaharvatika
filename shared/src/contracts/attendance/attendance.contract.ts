@@ -23,9 +23,6 @@ export interface AttendanceRecordView {
   date: string;
   status: AttendanceStatus;
   markedByName: string;
-  /** Times the staff member checked in and out themselves; absent for a mark the messwala made. */
-  checkInAt?: string | null;
-  checkOutAt?: string | null;
   updatedAt: string;
   corrected: boolean;
 }
@@ -42,13 +39,4 @@ export interface AttendanceMonthResponse {
   month: string;
   summary: { memberId: string; name: string; present: number; absent: number; onLeave: number }[];
   records: AttendanceRecordView[];
-}
-
-/** A kitchen staff member's own attendance: today and this month. */
-export interface OwnAttendanceResponse {
-  date: string;
-  today: AttendanceStatus | null;
-  checkInAt?: string | null;
-  checkOutAt?: string | null;
-  month: { month: string; present: number; absent: number; onLeave: number; records: { date: string; status: AttendanceStatus }[] };
 }

@@ -6,7 +6,6 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { can } from "../../features/auth/permissions";
 import { Section } from "../../features/billing/ui";
-import { AgentCard } from "../../features/whatsapp/AgentCard";
 import { ConnectionCard } from "../../features/whatsapp/ConnectionCard";
 import { STATUS } from "../../features/whatsapp/labels";
 import { OwnerLinkCard } from "../../features/whatsapp/OwnerLinkCard";
@@ -46,7 +45,6 @@ function Delivery({ messId, canManage }: { messId: string; canManage: boolean })
       />
       {canManage ? <ConnectionCard messId={messId} /> : null}
       <OwnerLinkCard />
-      <AgentCard messId={messId} canManage={canManage} />
       {q.isPending ? (
         <ListSkeleton label="Loading WhatsApp messages…" rows={3} />
       ) : q.isError ? (

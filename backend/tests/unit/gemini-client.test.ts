@@ -26,24 +26,4 @@ describe("Gemini client", () => {
     vi.stubGlobal("fetch", reply({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [] } }] }));
     await expect(model().generate(input)).rejects.toThrow("Gemini returned no text (finishReason MAX_TOKENS)");
   });
-
-  it("declares functions, returns what was asked for, and sends history as messages and function names only", async () => {
-    const fetch = reply({ candidates: [{ content: { parts: [{ functionCall: { name: "my_menu", args: { day: "today" } }, thoughtSignature: "sig" }] } }], usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 3 } });
-    vi.stubGlobal("fetch", fetch);
-    const tools = [{ name: "my_menu", description: "Menu.", parameters: { type: "object", properties: { day: { type: "string" } } } }];
-    expect(await model().chooseTools({ system: "rules", history: [{ message: "hi", tools: ["reply_greeting"] }], message: "lunch?", tools })).toEqual({ calls: [{ name: "my_menu", args: { day: "today" } }], text: "", inputTokens: 20, outputTokens: 3 });
-    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    expect(body.contents).toEqual([
-      { role: "user", parts: [{ text: "hi" }] },
-      { role: "model", parts: [{ text: "(handled with: reply_greeting)" }] },
-      { role: "user", parts: [{ text: "lunch?" }] },
-    ]);
-    expect(body.tools).toEqual([{ functionDeclarations: tools }]);
-    expect(body.toolConfig).toEqual({ functionCallingConfig: { mode: "ANY" } });
-  });
-
-  it("treats a malformed function call as a failure", async () => {
-    vi.stubGlobal("fetch", reply({ candidates: [{ finishReason: "MALFORMED_FUNCTION_CALL", content: { parts: [] } }] }));
-    await expect(model().chooseTools({ system: "rules", message: "x", tools: [] })).rejects.toThrow("finishReason MALFORMED_FUNCTION_CALL");
-  });
 });

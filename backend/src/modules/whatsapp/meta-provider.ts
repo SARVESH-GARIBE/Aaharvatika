@@ -17,7 +17,6 @@ import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "
  * Template body parameters, in order (create the templates in WhatsApp Manager with exactly these):
  *   COLLECTION_CONFIRMED: {{1}} mess name · {{2}} meal · {{3}} date · {{4}} time collected
  *   SHORTAGE_NOTICE:      {{1}} mess name · {{2}} meal · {{3}} date · {{4}} what ran short
- *   ANNOUNCEMENT:         {{1}} mess name · {{2}} the messwala's message
  */
 
 export interface MetaProviderConfig {
@@ -26,7 +25,7 @@ export interface MetaProviderConfig {
   /** Graph API version, e.g. "v23.0". */
   apiVersion: string;
   templateLanguage: string;
-  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "ANNOUNCEMENT", string>>;
+  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE", string>>;
   timeoutMs?: number;
   /** Injected in tests; the global fetch otherwise. */
   fetch?: typeof fetch;
@@ -53,7 +52,6 @@ export const TEMPLATE_DEFINITIONS = {
     text: "Notice from {{1}}: {{2}} on {{3}} has run short ({{4}}). If you have not collected your meal yet, please check with the mess.",
     example: ["Annapurna Mess", "Lunch", "Sat, 19 Dec", "Dal"],
   },
-  ANNOUNCEMENT: { text: "Notice from {{1}}: {{2}} Please contact the mess if you have any questions.", example: ["Annapurna Mess", "Lunch, Sat, 19 Dec: dal has run out, rajma is being served instead."] },
 } as const;
 
 const day = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
@@ -72,8 +70,6 @@ export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>):
       return `${m.messName}: no meal pass right now, because ${REASONS[m.reason] ?? "a pass cannot be issued"}. Ask at the mess if you need help.`;
     case "COLLECTION_CONFIRMED":
       return `${m.messName}: your ${m.mealName} for ${day(m.date)} was collected at ${time(m.collectedAt, m.timeZone)}.`;
-    case "ANNOUNCEMENT":
-      return `${m.messName}: ${m.text}`;
     case "SHORTAGE_NOTICE":
       return `${m.messName}: ${m.mealName} on ${day(m.date)} has run short (${shortOf(m.itemNames)}). If you have not collected your meal yet, please check with the mess.`;
   }
@@ -89,15 +85,11 @@ export function mapMetaError(httpStatus: number, code: number | undefined): What
   if (httpStatus === 429 || code === 4 || code === 80007 || code === 130429 || code === 131048 || code === 131056) return new WhatsAppSendError("PROVIDER_RATE_LIMITED", true);
   if (code === 131026 || code === 131030 || code === 131021 || code === 1013) return new WhatsAppSendError("INVALID_RECIPIENT", false);
   if (code === 131047) return new WhatsAppSendError("OUTSIDE_SESSION_WINDOW", false);
-  // Not approved for this account, paused or disabled.
-  if (code === 132001 || code === 132015 || code === 132016) return new WhatsAppSendError("TEMPLATE_UNAVAILABLE", false);
   if (code !== undefined && code >= 132000 && code < 133000) return new WhatsAppSendError("TEMPLATE_ERROR", false);
   if (httpStatus === 401 || code === 190) return new WhatsAppSendError("PROVIDER_AUTH_FAILED", true); // fixable config: keep retrying
-  // A server error can come after the message was taken: unknown, so never sent again.
-  if (httpStatus >= 500) return new WhatsAppSendError("PROVIDER_UNAVAILABLE", false, true);
-  if (code === 1 || code === 2 || code === 131000 || code === 131016) return new WhatsAppSendError("PROVIDER_UNAVAILABLE", true);
+  if (httpStatus >= 500 || code === 1 || code === 2 || code === 131000 || code === 131016) return new WhatsAppSendError("PROVIDER_UNAVAILABLE", true);
   if (httpStatus >= 400) return new WhatsAppSendError("PROVIDER_REJECTED", false);
-  return new WhatsAppSendError("PROVIDER_UNAVAILABLE", false, true);
+  return new WhatsAppSendError("PROVIDER_UNAVAILABLE", true);
 }
 
 export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider {
@@ -116,8 +108,9 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
-      // Network error or timeout. Meta may or may not have accepted it.
-      throw new WhatsAppSendError("PROVIDER_UNAVAILABLE", false, true);
+      // Network error or timeout. Meta may or may not have accepted it; the queue retries (a retried meal pass is a
+      // fresh pass that revokes the earlier one, so a duplicate message never means two working passes).
+      throw new WhatsAppSendError("PROVIDER_UNAVAILABLE", true);
     }
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
@@ -130,26 +123,18 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
   async function message(to: string, payload: Record<string, unknown>): Promise<{ providerMessageId: string }> {
     const body = await call("messages", { json: true, body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: to.replace(/^\+/, ""), ...payload }) });
     const id = (body["messages"] as Array<{ id?: unknown }> | undefined)?.[0]?.id;
-    if (typeof id !== "string" || id.length === 0 || id.length > 128) throw new WhatsAppSendError("PROVIDER_BAD_RESPONSE", false, true);
+    if (typeof id !== "string" || id.length === 0 || id.length > 128) throw new WhatsAppSendError("PROVIDER_BAD_RESPONSE", true);
     return { providerMessageId: id };
   }
 
   const template = (name: string, params: string[]) => ({
     type: "template",
-    template: { name, language: { code: config.templateLanguage }, components: [{
-      type: "body",
-      // Meta refuses line breaks, tabs and long runs of spaces inside a parameter; a written announcement can have them.
-      parameters: params.map((text) => ({ type: "text", text: text.replace(/\s+/g, " ").trim().slice(0, 1000) })),
-    }] },
+    template: { name, language: { code: config.templateLanguage }, components: [{ type: "body", parameters: params.map((text) => ({ type: "text", text: text.slice(0, 1000) })) }] },
   });
 
   return {
     name: "meta",
     enabled: true,
-    needsOpenWindow(m) {
-      if (m.kind === "COLLECTION_CONFIRMED" || m.kind === "SHORTAGE_NOTICE" || m.kind === "ANNOUNCEMENT") return !config.templates[m.kind];
-      return true;
-    },
     async send(m) {
       if (m.kind === "MEAL_PASS") {
         const png = await QRCode.toBuffer(m.token, { errorCorrectionLevel: "M", margin: 4, width: 512, type: "png" });
@@ -157,11 +142,7 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
         form.append("messaging_product", "whatsapp");
         form.append("type", "image/png");
         form.append("file", new Blob([new Uint8Array(png)], { type: "image/png" }), "meal-pass.png");
-        // Uploading the picture sends nothing to anyone: whatever goes wrong here is safe to try again.
-        const media = await call("media", { json: false, body: form }).catch((err: unknown) => {
-          if (err instanceof WhatsAppSendError && err.uncertain) throw new WhatsAppSendError(err.code, true);
-          throw err;
-        });
+        const media = await call("media", { json: false, body: form });
         if (typeof media["id"] !== "string") throw new WhatsAppSendError("PROVIDER_BAD_RESPONSE", true);
         return message(m.to, { type: "image", image: { id: media["id"], caption: passCaption(m) } });
       }
@@ -170,9 +151,6 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
       }
       if (m.kind === "SHORTAGE_NOTICE" && config.templates.SHORTAGE_NOTICE) {
         return message(m.to, template(config.templates.SHORTAGE_NOTICE, [m.messName, m.mealName, day(m.date), shortOf(m.itemNames)]));
-      }
-      if (m.kind === "ANNOUNCEMENT" && config.templates.ANNOUNCEMENT) {
-        return message(m.to, template(config.templates.ANNOUNCEMENT, [m.messName, m.text]));
       }
       return message(m.to, { type: "text", text: { body: sessionText(m), preview_url: false } });
     },

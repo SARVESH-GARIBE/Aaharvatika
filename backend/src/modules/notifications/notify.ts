@@ -131,13 +131,6 @@ export async function draftsForAudit(db: NotifyDb, e: AuditLike): Promise<Notifi
         { audience: "KITCHEN_STAFF", kind: "shortage_reported", severity: "INFO", title: "Shortage reported", body: `${meal}, ${dayLabel(str(m.date))}`, link: "/kitchen/today" },
       ];
     }
-    case "shortage_report.created":
-      return [{ audience: "MESSWALA", kind: "shortage_reported", severity: m.urgency === "URGENT" ? "CRITICAL" : "WARNING", important: true, title: "Kitchen reported a shortage", body: `${str(m.item)} (${m.kind === "FOOD" ? "prepared food" : "ingredient"})`, link: `${M}/shortages` }];
-    case "meal_request.submitted":
-      // An approved alternative needs no decision, but someone has to cook it.
-      return m.status === "PENDING_APPROVAL"
-        ? [{ audience: "MESSWALA", kind: "meal_request_waiting", severity: "WARNING", important: true, title: "A student request needs your approval", body: dayLabel(str(m.date)), link: `${M}/meal-requests` }]
-        : [{ audience: "MESSWALA", kind: "meal_request_approved", severity: "INFO", title: "A student chose a pre-approved option", body: dayLabel(str(m.date)), link: `${M}/meal-requests` }];
     case "shortage.authorized":
     case "shortage.dismissed": {
       const sent = e.action === "shortage.authorized";

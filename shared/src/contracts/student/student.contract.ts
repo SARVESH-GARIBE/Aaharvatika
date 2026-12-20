@@ -21,7 +21,7 @@ export const indianPhoneSchema = z
   .refine((value) => value !== "", "Enter a 10-digit Indian mobile number, e.g. 98765 43210 or +91 98765 43210");
 
 /** Control characters and text-direction overrides (which can disguise a name) are refused. */
-export const studentNameSchema = z
+const studentNameSchema = z
   .string()
   .trim()
   .min(1, "Name is required")

@@ -20,12 +20,6 @@ export type AuditAction =
   | "mess.status_changed"
   | "mess.time_zone_changed"
   | "member.added"
-  | "whatsapp.agent_switched"
-  | "join.link_rotated"
-  | "join.link_disabled"
-  | "join.verified"
-  | "join.approved"
-  | "join.rejected"
   | "member.role_changed"
   | "member.deactivated"
   | "member.reactivated"
@@ -97,13 +91,6 @@ export type AuditAction =
   | "shortage.reported"
   | "shortage.authorized"
   | "shortage.dismissed"
-  | "shortage_report.created"
-  | "shortage_report.updated"
-  | "announcement.sent"
-  | "meal_request.submitted"
-  | "meal_request.decided"
-  | "meal_alternative.created"
-  | "meal_alternative.retired"
   | "menu.share_link_enabled"
   | "menu.share_link_rotated"
   | "menu.share_link_disabled"
@@ -111,8 +98,7 @@ export type AuditAction =
   | "inventory.item_updated"
   | "inventory.stock_recorded"
   | "attendance.marked"
-  | "attendance.corrected"
-  | "attendance.checked_out";
+  | "attendance.corrected";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -134,10 +120,6 @@ export interface AuditEntry {
     | "weekly_off"
     | "whatsapp_invite"
     | "meal_shortage"
-    | "shortage_report"
-    | "announcement"
-    | "meal_request"
-    | "meal_alternative"
     | "inventory_item"
     | "expense"
   | "staff_attendance";

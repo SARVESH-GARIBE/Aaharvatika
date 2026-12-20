@@ -53,8 +53,6 @@ export const PERMISSIONS = {
   /** KITCHEN: set the cooking status (not started / cooking / ready) of today's meals. The messwala sees it on Today. */
   COOKING_UPDATE: "cooking:update",
   ATTENDANCE_MANAGE: "attendance:manage",
-  /** Kitchen staff: see and mark their OWN attendance only. */
-  ATTENDANCE_SELF: "attendance:self",
   /** MESSWALA: the mess's own expenses and receipt images. Never kitchen staff. */
   EXPENSES_MANAGE: "expenses:manage",
 } as const;
@@ -84,6 +82,6 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.ATTENDANCE_MANAGE,
     PERMISSIONS.EXPENSES_MANAGE,
   ],
-  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT, PERMISSIONS.COOKING_UPDATE, PERMISSIONS.ATTENDANCE_SELF],
+  KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT, PERMISSIONS.COOKING_UPDATE],
   STUDENT: [],
 };

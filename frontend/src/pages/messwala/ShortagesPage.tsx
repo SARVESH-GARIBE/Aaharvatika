@@ -10,7 +10,6 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
-import { ShortageReports } from "../../features/announcements/ShortageReports";
 import { can } from "../../features/auth/permissions";
 import { formatDay } from "../../features/billing/ui";
 import { describeShortage } from "../../features/shortages/KitchenShortages";
@@ -82,8 +81,6 @@ export function ShortagesPage() {
         </ul>
       )}
 
-      <ShortageReports messId={messId} />
-
       {pending ? (
         <ConfirmDialog
           title={pending.action === "authorize" ? "Notify students on WhatsApp?" : "Dismiss this report?"}
@@ -124,8 +121,6 @@ const UNREACHED: Record<UnreachedReason, string> = {
   OPTED_OUT: "Opted out",
   DELIVERY_OFF: "WhatsApp is off",
   FAILED: "Delivery failed",
-  UNCERTAIN: "Delivery unknown",
-  TEMPLATE_REQUIRED: "Template required",
   NOT_SENT: "Not sent",
 };
 
@@ -175,7 +170,6 @@ function Notices({ shortage, messId }: { shortage: ShortageView; messId: string 
         </ul>
       ) : null}
       {counts && counts.FAILED > 0 ? <Alert tone="error">{`${counts.FAILED} message(s) could not be delivered.`}</Alert> : null}
-      {counts && counts.UNCERTAIN > 0 ? <p className="text-slate-500">{`${counts.UNCERTAIN} message(s) may or may not have arrived. They are not sent again.`}</p> : null}
       <Unreached shortage={shortage} messId={messId} />
     </div>
   );

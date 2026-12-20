@@ -6,7 +6,7 @@ import { createSubscriptionService } from "../billing/subscription.service.js";
 import { createClosureLookup } from "../closures/closure-lookup.js";
 import { getPublishedMenus, singleDay } from "../menus/published-menu.service.js";
 import { toDbDate } from "../menus/menu-read.js";
-import { duesText, helpText, menuText, paymentsText, planText, timingsText, type PlanFact } from "./info-text.js";
+import { duesText, helpText, menuText, planText, timingsText, type PlanFact } from "./info-text.js";
 
 /**
  * The read side of a student's WhatsApp questions (Phase 1). It answers from the SAME services the panel uses
@@ -17,7 +17,7 @@ import { duesText, helpText, menuText, paymentsText, planText, timingsText, type
  * and item changes are not used (see info-text.ts).
  */
 
-export const INFO_TOPICS = ["MENU", "TIMINGS", "DUES", "PLAN", "HELP", "PAYMENTS"] as const;
+export const INFO_TOPICS = ["MENU", "TIMINGS", "DUES", "PLAN", "HELP"] as const;
 export type InfoTopic = (typeof INFO_TOPICS)[number];
 export const isInfoTopic = (v: unknown): v is InfoTopic => typeof v === "string" && (INFO_TOPICS as readonly string[]).includes(v);
 
@@ -28,8 +28,6 @@ export interface InfoRequest {
   topic: InfoTopic;
   /** MENU and TIMINGS: the mess's calendar date that was asked for (YYYY-MM-DD). */
   date: string | null;
-  /** PAYMENTS: which part of a long history. */
-  page?: number | null;
 }
 
 export function createStudentInfoReader(prisma: PrismaClient, options: BillingOptions = {}) {
@@ -44,15 +42,7 @@ export function createStudentInfoReader(prisma: PrismaClient, options: BillingOp
     return singleDay(await getPublishedMenus(prisma, messId, { from: date, to: date }, { closures, clock: options }));
   }
 
-  /** Every payment of this one student, newest first. Shown even if the mess has since stopped billing. */
-  async function paymentsOf(messId: string, memberId: string) {
-    const { payments } = await ledger.getAccount(tenantOf(messId, memberId), memberId);
-    return [...payments].sort((a, b) => b.receivedOn.localeCompare(a.receivedOn) || b.createdAt.localeCompare(a.createdAt));
-  }
-
   return {
-    paymentsOf,
-
     /** The text to send. Throws only for a database failure (the queue retries). */
     async render(r: InfoRequest): Promise<string> {
       switch (r.topic) {
@@ -80,8 +70,6 @@ export function createStudentInfoReader(prisma: PrismaClient, options: BillingOp
             lastPayment: last ? { amountPaise: last.amountPaise, receivedOn: last.receivedOn } : null,
           });
         }
-        case "PAYMENTS":
-          return paymentsText(r.messName, await paymentsOf(r.messId, r.memberId), r.page ?? 1);
         case "PLAN": {
           const { subscriptions: current } = await subscriptions.list(tenantOf(r.messId, r.memberId), { memberId: r.memberId, status: "current" });
           const plans: PlanFact[] = current.flatMap((s) =>

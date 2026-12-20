@@ -179,8 +179,6 @@ export function createShortageService(prisma: PrismaClient, options: ShortageOpt
       let reason: ShortageRecipientsResponse["students"][number]["reason"] | null = null;
       if (r.status === "SENT" || r.status === "DELIVERED" || r.status === "READ") continue;
       if (r.status === "FAILED") reason = "FAILED";
-      else if (r.status === "UNCERTAIN") reason = "UNCERTAIN";
-      else if (r.status === "TEMPLATE_REQUIRED") reason = "TEMPLATE_REQUIRED";
       else if (r.opted_out) reason = "OPTED_OUT";
       else if (!r.reachable) reason = "NO_WHATSAPP";
       else if (r.status === "QUEUED" || r.status === "SENDING") {

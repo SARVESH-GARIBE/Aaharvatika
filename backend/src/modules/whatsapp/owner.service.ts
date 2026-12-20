@@ -13,20 +13,15 @@ import {
 import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
-import { createShortageReportService } from "../shortage-reports/shortage-report.service.js";
-import { createOwnerOperations } from "../agents/owner-operations.js";
 import { recordAudit } from "../audit/audit.service.js";
 import { addDays } from "../menus/domain/calendar.js";
 import { toDbDate } from "../menus/menu-read.js";
-import { recordSelfCheckout, recordSelfPresent } from "../attendance/attendance.service.js";
-import { readMessToday } from "../billing/billing-tx.js";
-import { whatsAppEligibleWhere } from "../students/eligibility.js";
 import { assertClockSeamAllowed, isLockTimeout, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import { formatInviteCode, hashSender, newInviteCode, normalizeInviteCode, normalizeSender, WHATSAPP_JOIN_FAILURES_PER_HOUR } from "./domain.js";
 import { createInventoryService } from "../inventory/inventory.service.js";
 import { createShortageService } from "../shortages/shortage.service.js";
-import { actionParam, loadOwnerAccesses, WHATSAPP_OWNER_ACTION_TTL_MINUTES, loadStaffAccess, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
-import { isStudentOnlyCommand, parseOwnerCommand, parseReportBody, parseStaffCommand, type OwnerCommand, type StaffCommand } from "./owner-intents.js";
+import { actionParam, loadOwnerAccesses, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
+import { isStudentOnlyCommand, parseOwnerCommand, type OwnerCommand } from "./owner-intents.js";
 import type { OwnerIntentResolver } from "./intent-model.js";
 import { resolveDelivery, type DeliveryFlag, type InboundMessage } from "./whatsapp.service.js";
 
@@ -77,12 +72,7 @@ export type OwnerInboundOutcome =
   | "ACTION_CONFIRMED"
   | "ACTION_CANCELLED"
   | "NO_PENDING"
-  | "RATE_LIMITED"
-  | "STAFF_MARKED"
-  | "STAFF_ALREADY_MARKED"
-  | "STAFF_CHECKED_OUT"
-  | "STAFF_NOT_CHECKED_IN"
-  | "STAFF_ANSWER_QUEUED";
+  | "RATE_LIMITED";
 
 const MASKED = (phone: string) => `${phone.slice(0, 3)}${"•".repeat(Math.max(0, phone.length - 6))}${phone.slice(-3)}`;
 
@@ -108,7 +98,8 @@ const TOPIC_OF: Record<Exclude<OwnerCommand["command"], "LINK" | "UNLINK" | "O_M
   O_SHORTAGES: "SHORTAGES",
 };
 
-export { WHATSAPP_OWNER_ACTION_TTL_MINUTES };
+/** A confirmation request lives this long. */
+export const WHATSAPP_OWNER_ACTION_TTL_MINUTES = 10;
 
 const UNIT_WORDS: Record<string, StockUnit> = {
   kg: "KG", g: "GRAM", gm: "GRAM", gram: "GRAM", grams: "GRAM",
@@ -130,53 +121,6 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
   assertClockSeamAllowed(options);
   const shortages = createShortageService(prisma, options);
   const inventory = createInventoryService(prisma, options);
-  const operations = createOwnerOperations(prisma, options);
-  const reports = createShortageReportService(prisma, options.clock ? { clock: options.clock } : {});
-
-  interface PendingReport {
-    linkId: string;
-    userId: string;
-    messId: string;
-    membershipId: string;
-    inboundId: string;
-    date: string;
-    kind: "INGREDIENT" | "FOOD";
-    text: string;
-  }
-
-  /** Records a keyword report after the inbound claim has committed, then queues what happened. */
-  async function fileReport(p: PendingReport) {
-    const tenant = { messId: p.messId, membershipId: p.membershipId, role: "KITCHEN_STAFF" as const, permissions: [] };
-    let arg = "HELP";
-    let body = p.text;
-    let mealTypeId: string | null = null;
-    if (p.kind === "FOOD") {
-      // The meal comes first; the longest meal name of this mess that starts the text wins.
-      const meals = await prisma.mealType.findMany({ where: { messId: p.messId, archivedAt: null }, select: { id: true, name: true } });
-      const meal = meals.sort((a, b) => b.name.length - a.name.length).find((m) => body.toLowerCase().startsWith(`${m.name.toLowerCase()} `));
-      mealTypeId = meal?.id ?? null;
-      body = meal ? body.slice(meal.name.length + 1) : "";
-    }
-    const parsed = parseReportBody(body);
-    if (parsed && (p.kind === "INGREDIENT" || mealTypeId)) {
-      const { report, duplicate } = await reports.report(
-        tenant,
-        {
-          kind: p.kind,
-          item: parsed.item,
-          quantity: parsed.quantity,
-          unit: parsed.unit,
-          quantityKind: p.kind === "FOOD" ? "REMAINING" : "NEEDED",
-          mealTypeId,
-          date: p.date,
-          urgency: parsed.urgent ? "URGENT" : "NORMAL",
-        },
-        { userId: p.userId, ipAddress: undefined },
-      );
-      arg = duplicate ? `DUP:${report.id}` : report.id;
-    }
-    await inTx((tx, now) => queueReply(tx, now, p.inboundId, p.linkId, "STAFF_REPORT", { messId: p.messId, arg }));
-  }
   const BUSY = () => AppError.conflict("WHATSAPP_BUSY", "Another change is in progress. Try again");
 
   async function inTx<T>(work: (tx: Tx, now: Date) => Promise<T>): Promise<T> {
@@ -235,11 +179,10 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       SELECT used_at, revoked_at, expires_at FROM whatsapp_owner_link_codes WHERE id = ${found.id}::uuid FOR UPDATE`;
     const c = locked[0];
     if (!c || c.used_at || c.revoked_at || c.expires_at.getTime() <= now.getTime()) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
-    // The code's owner must still be an active messwala, or kitchen staff of the mess that was written to; a number that is already linked to someone else is
+    // The code's owner must still be an active messwala somewhere; a number that is already linked to someone else is
     // never taken over (the same "no match", nothing is revealed).
     const accesses = await scopedAccesses(tx, found.userId, scope);
-    const staff = accesses.length === 0 && scope ? await loadStaffAccess(tx, found.userId, scope) : null;
-    if ((accesses.length === 0 && !staff) || (existing && existing.userId !== found.userId)) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
+    if (accesses.length === 0 || (existing && existing.userId !== found.userId)) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
 
     await tx.whatsAppOwnerLinkCode.update({ where: { id: found.id }, data: { usedAt: now } });
     // One live link per person: a new number replaces the old one.
@@ -250,7 +193,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       linkId = (await tx.whatsAppOwnerLink.create({ data: { userId: found.userId, phone, createdAt: now }, select: { id: true } })).id;
       await recordAudit(tx, { action: "whatsapp.owner_linked", actorUserId: found.userId, targetType: "user", targetId: found.userId, metadata: { inboundId, messes: accesses.length } });
     }
-    await queueReply(tx, now, inboundId, linkId, staff ? "STAFF_LINKED" : "LINKED", staff ? { messId: staff.messId } : {});
+    await queueReply(tx, now, inboundId, linkId, "LINKED");
     return { outcome: "LINKED" as const, userId: found.userId };
   }
 
@@ -261,11 +204,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         phoneMasked: live ? MASKED(live.phone) : null,
         linkedAt: live?.createdAt.toISOString() ?? null,
         lastUsedAt: live?.lastUsedAt?.toISOString() ?? null,
-        deliveryEnabled: (
-          await Promise.all(
-            (await prisma.messMember.findMany({ where: { userId, role: { in: ["MESSWALA", "KITCHEN_STAFF"] }, deactivatedAt: null }, select: { messId: true } })).map((m) => resolveDelivery(options.deliveryEnabled, m.messId)),
-          )
-        ).some(Boolean),
+        deliveryEnabled: (await Promise.all((await loadOwnerAccesses(prisma, userId)).map((a) => resolveDelivery(options.deliveryEnabled, a.messId)))).some(Boolean),
       };
   }
 
@@ -277,8 +216,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     /** A new one-time code (shown once). Only an active messwala may make one; older unused codes stop working. */
     async createLinkCode(actor: { userId: string; ipAddress?: string | undefined }): Promise<CreateWhatsAppOwnerLinkCodeResponse> {
       return inTx(async (tx, now) => {
-        const isStaff = async () => (await tx.messMember.count({ where: { userId: actor.userId, role: "KITCHEN_STAFF", deactivatedAt: null, mess: { status: "ACTIVE" } } })) > 0;
-        if ((await loadOwnerAccesses(tx, actor.userId)).length === 0 && !(await isStaff())) throw AppError.forbidden();
+        if ((await loadOwnerAccesses(tx, actor.userId)).length === 0) throw AppError.forbidden();
         const recent = await tx.whatsAppOwnerLinkCode.count({ where: { userId: actor.userId, createdAt: { gt: new Date(now.getTime() - 3_600_000) } } });
         if (recent >= WHATSAPP_OWNER_LINK_CODES_PER_HOUR) throw new AppError(429, "TOO_MANY_REQUESTS", "Too many link codes. Please try again later.");
         await tx.whatsAppOwnerLinkCode.updateMany({ where: { userId: actor.userId, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
@@ -318,7 +256,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       // stranger, so strangers cannot spend it). Called outside the transaction; a failure means "not understood".
       if (cmd.command === "O_OTHER" && options.intentResolver && msg.text.trim().length > 0) {
         try {
-          if (await prisma.whatsAppOwnerLink.findFirst({ where: { phone, revokedAt: null, user: { status: "ACTIVE", memberships: { some: { role: "MESSWALA", deactivatedAt: null } } } }, select: { id: true } })) {
+          if (await prisma.whatsAppOwnerLink.findFirst({ where: { phone, revokedAt: null, user: { status: "ACTIVE" } }, select: { id: true } })) {
             cmd = await options.intentResolver.resolve(msg.text, senderHash);
           }
         } catch {
@@ -327,22 +265,15 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       }
 
       let exec: PendingExec | null = null;
-      let filing: PendingReport | null = null;
       const handled = await inTx(async (tx, now) => {
         exec = null;
-        filing = null;
         const live = await tx.whatsAppOwnerLink.findFirst({
           where: { phone, revokedAt: null },
           select: { id: true, userId: true, selectedMessId: true, selectedAt: true, user: { select: { status: true } } },
         });
         if (!live && cmd.command !== "LINK") return null;
         // On another mess's number (where this person is, say, a student) they are not its owner: the student path decides.
-        if (live && msg.messId && cmd.command !== "LINK" && cmd.command !== "UNLINK" && (await scopedAccesses(tx, live.userId, msg.messId)).length === 0) {
-          // …unless they are kitchen staff there and sent one of the staff keywords.
-          const r = await staff(tx, now, msg, phone, senderHash, live);
-          filing = r?.filing ?? null;
-          return r && { outcome: r.outcome, inboundId: r.inboundId };
-        }
+        if (live && msg.messId && cmd.command !== "LINK" && cmd.command !== "UNLINK" && (await scopedAccesses(tx, live.userId, msg.messId)).length === 0) return null;
 
         const inserted = await tx.$queryRaw<{ id: string }[]>`
           INSERT INTO whatsapp_inbound (id, provider_message_id, sender_hash, user_id, command, outcome, received_at, mess_id)
@@ -378,51 +309,9 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       // A confirmed change runs only AFTER the claim has committed, outside that transaction (the services take their own
       // locks). It was claimed first, so a crash here loses the change rather than ever doing it twice.
       if (exec) await execute(exec);
-      if (filing) await fileReport(filing);
       return handled;
     },
   };
-
-  /** A linked kitchen staff member's keyword. null: not theirs, and nothing was written. */
-  async function staff(tx: Tx, now: Date, msg: InboundMessage, phone: string, senderHash: string, live: { id: string; userId: string; user: { status: string } }) {
-    const command: StaffCommand = parseStaffCommand(msg.text);
-    if (command === "S_OTHER" || live.user.status !== "ACTIVE" || !msg.messId) return null;
-    const access = await loadStaffAccess(tx, live.userId, msg.messId);
-    if (!access) return null;
-    // Someone who is also a student of this mess keeps the student HELP.
-    if (command === "S_HELP" && (await tx.messMember.count({ where: { messId: msg.messId, ...whatsAppEligibleWhere, user: { phone } } })) > 0) return null;
-
-    const inserted = await tx.$queryRaw<{ id: string }[]>`
-      INSERT INTO whatsapp_inbound (id, provider_message_id, sender_hash, user_id, command, outcome, received_at, mess_id)
-      VALUES (gen_random_uuid(), ${msg.providerMessageId}, ${senderHash}, ${live.userId}::uuid, ${command}, 'PROCESSING', ${now}, ${msg.messId}::uuid)
-      ON CONFLICT (provider_message_id) DO NOTHING
-      RETURNING id::text`;
-    const inboundId = inserted[0]?.id;
-    if (!inboundId) return { outcome: "DUPLICATE" as const, inboundId: null };
-
-    let outcome: OwnerInboundOutcome = "STAFF_ANSWER_QUEUED";
-    let filing: PendingReport | null = null;
-    const recent = await tx.whatsAppOwnerMessage.count({ where: { linkId: live.id, createdAt: { gt: new Date(now.getTime() - 3_600_000) } } });
-    if (recent >= WHATSAPP_OWNER_REPLIES_PER_HOUR) outcome = "RATE_LIMITED";
-    else if (command === "S_HELP") await queueReply(tx, now, inboundId, live.id, "STAFF_HELP", { messId: access.messId });
-    else if (command === "S_REPORTS") await queueReply(tx, now, inboundId, live.id, "STAFF_REPORTS", { messId: access.messId });
-    else {
-      const { businessDate } = await readMessToday(tx as unknown as PrismaClient, access.messId, options);
-      if (command === "S_PRESENT") {
-        const { created } = await recordSelfPresent(tx, { messId: access.messId, memberId: access.membershipId, userId: live.userId, date: businessDate, at: now });
-        outcome = created ? "STAFF_MARKED" : "STAFF_ALREADY_MARKED";
-      } else if (command === "S_CHECKOUT") {
-        const { checkedOut } = await recordSelfCheckout(tx, { messId: access.messId, memberId: access.membershipId, userId: live.userId, date: businessDate, at: now });
-        outcome = checkedOut ? "STAFF_CHECKED_OUT" : "STAFF_NOT_CHECKED_IN";
-      }
-      if (command === "S_LOW" || command === "S_FOOD") {
-        filing = { linkId: live.id, userId: live.userId, messId: access.messId, membershipId: access.membershipId, inboundId, date: businessDate, kind: command === "S_LOW" ? "INGREDIENT" : "FOOD", text: msg.text.trim().replace(/\s+/g, " ").replace(/^\S+ ?/, "") };
-      } else await queueReply(tx, now, inboundId, live.id, command === "S_ATTEND" ? "STAFF_MONTH" : "STAFF_ATTEND", { messId: access.messId, date: businessDate });
-    }
-    await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
-    await tx.whatsAppOwnerLink.update({ where: { id: live.id }, data: { lastUsedAt: now } });
-    return { outcome, inboundId, filing };
-  }
 
   /** Ends every live request of this link (at most one exists; the unique index guarantees it). */
   async function endLive(tx: Tx, linkId: string, now: Date, result: string) {
@@ -538,9 +427,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     const actor = { userId: e.userId, ipAddress: undefined };
     let result = "DONE";
     try {
-      if (e.kind !== "SHORTAGE_AUTHORIZE" && e.kind !== "SHORTAGE_DISMISS" && actionParam(e.params, "summary")) {
-        result = await operations.execute(e.kind, e.access, e.params, actor, e.actionId);
-      } else if (e.kind === "STOCK_USAGE") {
+      if (e.kind === "STOCK_USAGE") {
         const itemId = actionParam(e.params, "itemId");
         const quantity = actionParam(e.params, "quantity");
         if (!itemId || !quantity) throw new Error("BAD_PARAMS");

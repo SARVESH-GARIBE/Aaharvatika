@@ -1,5 +1,5 @@
 /**
- * Student questions (Phase 1): MENU, TIMINGS, DUES, PAYMENTS, PLAN, HELP, in English, romanized Hindi/Marathi and common
+ * Student questions (Phase 1): MENU, TIMINGS, DUES, PLAN, HELP, in English, romanized Hindi/Marathi and common
  * Devanagari words. Pure: no database, no clock, no network.
  *
  * Only a WHOLE short message is understood: filler words are dropped, then what is left must be one topic (plus an
@@ -17,7 +17,6 @@ export type InfoCommand =
   | { command: "MENU"; day: InfoDay }
   | { command: "TIMINGS"; day: InfoDay }
   | { command: "DUES" }
-  | { command: "PAYMENTS" }
   | { command: "PLAN" }
   | { command: "HELP" };
 
@@ -46,17 +45,10 @@ const FILLER = words(
 const TOPIC_WORDS: Record<Topic, ReadonlySet<string>> = {
   MENU: words("menu menus khana khaana jevan jevan जेवण खाना मेनू मेन्यू मेनु"),
   TIMINGS: words("timing timings time times timetable schedule waqt vel vele वेळ वेळा समय टाइमिंग टायमिंग"),
-  DUES: words("dues due balance bill payment pay paid pending baki baaki bakaya बाकी बकाया बिल पेमेंट भुगतान शिल्लक बैलेंस बॅलन्स हिशोब"),
-  PAYMENTS: words("payments transaction transactions"),
+  DUES: words("dues due balance bill payment payments pay paid pending baki baaki bakaya बाकी बकाया बिल पेमेंट भुगतान शिल्लक बैलेंस बॅलन्स हिशोब"),
   PLAN: words("plan plans subscription subscriptions scheme yojana योजना प्लान प्लॅन सब्सक्रिप्शन"),
   HELP: words("help hi hii hello helo hey namaste namaskar madad madat मदत मदद सहायता नमस्ते नमस्कार"),
 };
-
-/** "payment history" asks for the list of payments; "payment" alone still asks what is owed. */
-const HISTORY = words("history record records list statement itihas इतिहास हिस्ट्री रेकॉर्ड रिकॉर्ड");
-const PAYMENT_WORDS = words("payment payments paid transaction transactions पेमेंट भुगतान");
-/** Ignored only when the rest is about the payment list, so other questions are read as before. */
-const PAYMENT_FILLER = words("all complete full entire past old previous can could i see view want need mujhe sab saare sagle सारे सब सगळे पूर्ण");
 
 const MAX_LENGTH = 60;
 const MAX_WORDS = 8;
@@ -80,18 +72,7 @@ export function parseInfoIntent(text: string): InfoCommand | null {
   let today = false;
   let tomorrow = false;
   let topic: Topic | null = null;
-  let history = false;
-  let extra = false;
-  const about = all.some((w) => PAYMENT_WORDS.has(w));
   for (const word of all) {
-    if (about && HISTORY.has(word)) {
-      history = true;
-      continue;
-    }
-    if (about && PAYMENT_FILLER.has(word)) {
-      extra = true;
-      continue;
-    }
     if (FILLER.has(word)) continue;
     if (TODAY.has(word)) {
       today = true;
@@ -101,18 +82,10 @@ export function parseInfoIntent(text: string): InfoCommand | null {
       tomorrow = true;
       continue;
     }
-    let found = (Object.keys(TOPIC_WORDS) as Topic[]).find((t) => TOPIC_WORDS[t].has(word));
-    // "payments due", "pending payments" ask what is owed; the list is only meant when nothing says otherwise.
-    if (found === "PAYMENTS" && all.some((w) => TOPIC_WORDS.DUES.has(w) && !PAYMENT_WORDS.has(w))) found = "DUES";
+    const found = (Object.keys(TOPIC_WORDS) as Topic[]).find((t) => TOPIC_WORDS[t].has(word));
     if (!found || (topic !== null && topic !== found)) return null; // an unknown word, or two different topics
     topic = found;
   }
-  if (history) {
-    // Only words about payments may be asked for as a history.
-    if ((topic !== null && topic !== "PAYMENTS" && topic !== "DUES") || all.some((w) => TOPIC_WORDS.DUES.has(w) && !PAYMENT_WORDS.has(w))) return null;
-    topic = "PAYMENTS";
-  }
-  if (extra && topic !== "PAYMENTS") return null;
   if (topic === null || (today && tomorrow)) return null;
   const day: InfoDay = tomorrow ? "TOMORROW" : "TODAY";
   return topic === "MENU" || topic === "TIMINGS" ? { command: topic, day } : { command: topic };
