@@ -23,6 +23,8 @@ const MenuDayPage = lazyPage(() => import("./pages/messwala/MenuDayPage"), "Menu
 const MenuCalendarPage = lazyPage(() => import("./pages/messwala/MenuCalendarPage"), "MenuCalendarPage");
 const ClosuresPage = lazyPage(() => import("./pages/messwala/ClosuresPage"), "ClosuresPage");
 const WhatsAppPage = lazyPage(() => import("./pages/messwala/WhatsAppPage"), "WhatsAppPage");
+const MealRequestsPage = lazyPage(() => import("./pages/messwala/MealRequestsPage"), "MealRequestsPage");
+const AnnouncementsPage = lazyPage(() => import("./pages/messwala/AnnouncementsPage"), "AnnouncementsPage");
 const ShortagesPage = lazyPage(() => import("./pages/messwala/ShortagesPage"), "ShortagesPage");
 const ActivityPage = lazyPage(() => import("./pages/messwala/ActivityPage"), "ActivityPage");
 const ReportsPage = lazyPage(() => import("./pages/messwala/ReportsPage"), "ReportsPage");
@@ -143,6 +145,8 @@ export function AppRoutes() {
               <Route path="menus/templates/:templateId" element={<TemplateEditorPage />} />
               <Route path="collections" element={<MealCollectionsPage />} />
               <Route path="shortages" element={<ShortagesPage />} />
+              <Route path="announcements" element={<AnnouncementsPage />} />
+              <Route path="meal-requests" element={<MealRequestsPage />} />
               <Route path="activity" element={<ActivityPage />} />
               <Route path="reports" element={<ReportsPage />} />
               <Route path="analytics" element={<AnalyticsPage />} />

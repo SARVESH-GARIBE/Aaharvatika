@@ -87,6 +87,8 @@ function sections(role: MessRole, notifications: boolean): Section[] {
         { path: "closures", label: "Closures and holidays", icon: CalendarIcon, show: menus },
         { path: "collections", label: "Meal collections", icon: CheckCircleIcon, show: meals },
         { path: "shortages", label: "Shortages", icon: WarningIcon, show: can(role, PERMISSIONS.SHORTAGES_AUTHORIZE) },
+        { path: "announcements", label: "Notify students", icon: BellIcon, show: can(role, PERMISSIONS.SHORTAGES_AUTHORIZE) },
+        { path: "meal-requests", label: "Meal requests", icon: BellIcon, show: can(role, PERMISSIONS.BILLING_MANAGE) },
       ],
     },
     {

@@ -168,7 +168,7 @@ describe("shortages", () => {
     await user.click(within(item).getByRole("button", { name: "Notify students" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("Only students who opted in to WhatsApp, are expected for this meal and have not collected it are told.");
-    const counts = { QUEUED: 0, SENDING: 0, SENT: 2, DELIVERED: 0, READ: 0, FAILED: 0, CANCELLED: 1 };
+    const counts = { QUEUED: 0, SENDING: 0, SENT: 2, DELIVERED: 0, READ: 0, FAILED: 0, UNCERTAIN: 0, CANCELLED: 1, TEMPLATE_REQUIRED: 0 };
     api.on("GET", URL, ok(shortages([shortage({ status: "AUTHORIZED", targetCount: 3, decidedByName: "Boss", notices: counts })])));
     await user.click(within(dialog).getByRole("button", { name: "Notify students" }));
     await waitFor(() => expect(api.callsTo("POST", `${URL}/s1/authorize`)).toHaveLength(1));

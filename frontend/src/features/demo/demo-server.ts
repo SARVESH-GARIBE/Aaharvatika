@@ -511,6 +511,10 @@ const decide = (status: "AUTHORIZED" | "DISMISSED"): Handler => ({ s, params }) 
   }
   return shortage;
 };
+// The demo keeps no kitchen reports and sends no notifications.
+on("GET", `${M}/shortage-reports`, () => ({ items: [] }));
+on("GET", `${M}/meal-requests`, () => ({ requests: [], alternatives: [] }));
+on("GET", `${M}/announcements`, () => ({ deliveryEnabled: false, items: [] }));
 on("GET", `${M}/shortages/:/recipients`, ({ s, params }) => {
   const shortage = found(s.shortages.find((x) => x.id === params[0]));
   const waiting = activeStudents(s).filter((m) => !collectedToday(s, shortage.mealTypeId).some((c) => c.memberId === m.id));
@@ -530,6 +534,7 @@ on("GET", `${M}/activity`, ({ s, query }) => {
 on("GET", `${M}/analytics`, analytics);
 on("GET", `${M}/reports/monthly`, monthlyReport);
 on("GET", `${M}/assistant`, () => ({ enabled: false }));
+on("GET", `${M}/whatsapp-agent`, () => ({ enabled: false, available: false, limits: { perSenderPerMinute: 5, perSenderPerDay: 40, perMessPerDay: 300, perMessTokensPerDay: 300_000 }, today: { messages: 0, tokens: 0 } }));
 
 on("GET", `${M}/attendance`, ({ s, query }) => {
   const date = str(query["date"]) ?? s.today;
@@ -651,6 +656,7 @@ on("GET", `${B}/statements/:`, ({ s, params }) => {
 // Kitchen
 on("GET", "/kitchen/published-menus", ({ s }) => published(s));
 on("GET", "/kitchen/today", ({ s }) => ({ ...todayView(s), attention: [] }));
+on("GET", "/kitchen/meal-requests", ({ s }) => ({ today: s.today, items: [] }));
 on("GET", "/kitchen/collections/summary", ({ s }) => ({ ...clock(s), date: s.today, meals: MEALS.map((m) => ({ mealTypeId: m.id, name: m.name, collected: collectedToday(s, m.id).length, closed: false })) }));
 on("POST", "/kitchen/collections", collect);
 on("POST", "/kitchen/cooking", ({ s, body }) => {
@@ -670,6 +676,10 @@ on("POST", "/kitchen/shortages", ({ s, body }) => {
 on("GET", "/kitchen/notifications", ({ s }) => notificationList(s, true));
 on("POST", "/kitchen/notifications/read", markRead);
 on("GET", "/kitchen/assistant", () => ({ enabled: false }));
+on("GET", "/kitchen/attendance", () => {
+  const date = new Date().toISOString().slice(0, 10);
+  return { date, today: null, month: { month: date.slice(0, 7), present: 0, absent: 0, onLeave: 0, records: [] } };
+});
 
 const matchPath = (pattern: string, path: string): string[] | null => {
   const a = pattern.split("/");
