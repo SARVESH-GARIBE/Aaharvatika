@@ -132,3 +132,16 @@ sign in by email and have no verified phone number, so WhatsApp for the kitchen 
 - Approved utility templates for notifications sent more than 24 hours after a student's last message.
 - A payment method on each mess's WhatsApp account for paid template messages.
 - A number still in use in the WhatsApp Business app cannot be connected (coexistence is not supported).
+
+## 9. Phase 2 status: joining by QR (built; not deployed)
+
+- **Link:** one rotatable token per mess, expiring after a year. It is stored readable so the dashboard can redraw the
+  QR code; it only lets someone ask to join.
+- **Flow:** `/join/:token` collects name and number, the student sends `VERIFY <code>` to that mess's own number
+  (hashed, single use, 30 minutes), and the messwala approves or rejects on the "Student joining" page.
+- **Requests** live in `join_requests`, apart from `mess_members`: one open request per mess and phone, 7 days to be
+  decided, deleted 30 days after that. Approval uses the existing enrollment service and records the opt-in.
+- **Welcome:** queued only after approval, and only inside WhatsApp's 24-hour window. Outside it the dashboard says an
+  approved template is needed; none exists yet.
+- **Migration:** `20261223090000_student_join`, additive; not applied to production. Apply it before deploying this code.
+- **Not checked:** a real browser pass and a real WhatsApp message.

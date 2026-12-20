@@ -117,6 +117,8 @@ const KNOWN: Record<string, string> = {
   STOCK_COUNT_UNCHANGED: "The count matches the current stock: nothing to adjust.",
   STOCK_DATE_IN_FUTURE: "Stock cannot be recorded for a future date.",
   STOCK_DATE_TOO_OLD: "Stock can be recorded for the last 31 days only.",
+  // Joining by QR code
+  JOIN_WHATSAPP_NOT_READY: "This mess has not connected its WhatsApp number yet.",
   // WhatsApp number connection
   WHATSAPP_SIGNUP_UNAVAILABLE: "Connecting WhatsApp is not set up on this server yet.",
   WHATSAPP_NUMBER_IN_USE: "This WhatsApp number is already connected to another mess.",

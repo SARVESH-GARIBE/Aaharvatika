@@ -455,6 +455,8 @@ const publication = (s: DemoState) => ({ id: id(24, 1), kind: "PUBLISH" as const
 on("GET", `${M}/menu-publications`, ({ s }) => ({ items: [publication(s)], total: 1, limit: 20, offset: 0 }));
 on("GET", `${M}/menu-publications/:`, ({ s }) => ({ ...publication(s), meals: publishedDays(s, publication(s).from, publication(s).to).flatMap((d) => d.meals.map((m) => ({ date: d.date, mealTypeId: m.mealTypeId, mealTypeName: m.name, version: 1, state: "PUBLISHED" }))) }));
 on("GET", `${M}/menu-share`, () => ({ enabled: true, token: "demo-menu-link" }));
+on("GET", `${M}/join-link`, () => ({ enabled: false, token: null, expiresAt: null, whatsappNumber: null }));
+on("GET", `${M}/join-requests`, () => ({ items: [], unverified: 0 }));
 
 on("GET", `${M}/students`, ({ s, query }) => {
   const status = str(query["status"]) ?? "active";

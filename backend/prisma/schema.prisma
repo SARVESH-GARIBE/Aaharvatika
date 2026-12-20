@@ -46,6 +46,7 @@ model User {
 
   sessions    Session[]
   memberships MessMember[]
+  joinDecisions JoinRequest[]
   auditLogs   AuditLog[]   @relation("AuditActor")
 
   windowsSet      MealServiceWindow[]
@@ -153,11 +154,15 @@ model Mess {
   city           String?    @db.VarChar(64)
   /// Public read-only published-menu link token (random, rotatable); null = link off.
   menuShareToken String?    @unique @map("menu_share_token") @db.VarChar(32)
+  /// The Student Joining QR's token; null = off. It only lets someone ask to join.
+  joinToken          String?   @unique @map("join_token") @db.VarChar(32)
+  joinTokenExpiresAt DateTime? @map("join_token_expires_at") @db.Timestamptz(3)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   members   MessMember[]
   auditLogs AuditLog[]
+  joinRequests JoinRequest[]
 
   mealTypes        MealType[]
   serviceWindows   MealServiceWindow[]
@@ -263,6 +268,7 @@ model MessMember {
   billingOutbox     BillingOutbox[]
   billingStatements BillingStatement[]
   whatsappInvites   WhatsAppInvite[]
+  joinRequests      JoinRequest[]
   whatsappConsents  WhatsAppConsent[]
   whatsappMessages  WhatsAppMessage[]
   staffAttendance   StaffAttendance[]
@@ -1458,6 +1464,8 @@ model WhatsAppConsent {
   source     WhatsAppConsentSource
   /// OPT_IN only: the code that was used (CHECK: every opt-in has one).
   inviteId   String?               @map("invite_id") @db.Uuid
+  /// OPT_IN from the joining QR instead of an invite code (CHECK: exactly one of the two).
+  joinRequestId String?            @map("join_request_id") @db.Uuid
   /// STUDENT_WHATSAPP only: the inbound message (CHECK).
   inboundId  String?               @map("inbound_id") @db.Uuid
   /// MESSWALA_RECORDED only (CHECK).
@@ -2237,4 +2245,41 @@ model StudentBillLink {
 
   @@unique([messId, memberId])
   @@map("student_bill_links")
+}
+
+enum JoinRequestStatus {
+  PENDING
+  VERIFIED
+  APPROVED
+  REJECTED
+  EXPIRED
+
+  @@map("join_request_status")
+}
+
+/// Someone asking to join from a mess's QR. NOT a membership; approval creates one through the student service.
+/// The partial unique index (one open request per mess and phone) is in the migration.
+model JoinRequest {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  messId        String            @map("mess_id") @db.Uuid
+  name          String            @db.VarChar(100)
+  phone         String            @db.VarChar(16)
+  status        JoinRequestStatus @default(PENDING)
+  codeHash      String?           @map("code_hash") @db.Char(64)
+  codeExpiresAt DateTime?         @map("code_expires_at") @db.Timestamptz(3)
+  verifiedAt    DateTime?         @map("verified_at") @db.Timestamptz(3)
+  inboundId     String?           @map("inbound_id") @db.Uuid
+  decidedAt     DateTime?         @map("decided_at") @db.Timestamptz(3)
+  decidedBy     String?           @map("decided_by") @db.Uuid
+  memberId      String?           @map("member_id") @db.Uuid
+  expiresAt     DateTime          @map("expires_at") @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess    Mess        @relation(fields: [messId], references: [id], onDelete: Restrict)
+  decider User?       @relation(fields: [decidedBy], references: [id], onDelete: Restrict)
+  member  MessMember? @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@index([messId, status, createdAt])
+  @@map("join_requests")
 }

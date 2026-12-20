@@ -20,6 +20,8 @@ import { connectionRouter } from "./modules/whatsapp/connection.routes.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
+import { createJoinService } from "./modules/join/join.service.js";
+import { joinRouter, publicJoinRouter } from "./modules/join/join.routes.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
 import { ownerLinkRouter } from "./modules/whatsapp/owner.routes.js";
 import { createOwnerService } from "./modules/whatsapp/owner.service.js";
@@ -179,6 +181,7 @@ export function createApp(deps: AppDependencies): Express {
   const shortageService = createShortageService(prisma, { deliveryEnabled });
   const whatsappService = createWhatsAppService(prisma, { deliveryEnabled });
   const ownerService = createOwnerService(prisma, { deliveryEnabled });
+  const joinService = createJoinService(prisma, studentService);
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -191,7 +194,7 @@ export function createApp(deps: AppDependencies): Express {
     );
     app.use(
       "/api/v1/whatsapp/webhook",
-      whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService), receipts, logger: deps.logger }),
+      whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService, joinService), receipts, logger: deps.logger }),
     );
   }
   const razorpay = deps.razorpay ? { client: deps.razorpay.client, service: createRazorpayService(prisma, { ...deps.razorpay, ledger: ledgerService }) } : null;
@@ -205,6 +208,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
   // The student menu link: read-only published menus by a revocable random token, no session.
   app.use("/api/v1/public/menus", publicMenuRouter(menuShareService));
+  // The joining QR: asks to join, grants nothing.
+  app.use("/api/v1/public/join", publicJoinRouter(joinService));
 
   // A student paying their dues: authorized by a one-order pay token, no session.
   if (razorpay) app.use("/api/v1/public/payments", razorpayPublicRouter(razorpay.service));
@@ -232,6 +237,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
+  app.use("/api/v1/messes", joinRouter(prisma, joinService));
   app.use("/api/v1/messes", connectionRouter(prisma, connections));
   app.use("/api/v1/whatsapp/owner-link", ownerLinkRouter(ownerService));
   app.use("/api/v1/messes", shortageRouter(prisma, shortageService));

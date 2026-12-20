@@ -13,6 +13,7 @@ import { createMealsService } from "./modules/meals/meals.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
 import { alertExpiringBatches } from "./modules/inventory/expiry.js";
+import { purgeOldJoinRequests } from "./modules/join/join.service.js";
 import { createRazorpayClient } from "./modules/razorpay/razorpay.client.js";
 import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
 import { createUpiCipher } from "./modules/upi/upi-cipher.js";
@@ -153,6 +154,7 @@ const HOUSEKEEPING_MS = 60 * 60_000;
 function housekeeping(): void {
   alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
+  purgeOldJoinRequests(prisma).catch((err: unknown) => logger.error({ err }, "Join request cleanup failed"));
 }
 const housekeepingSweep = setInterval(housekeeping, HOUSEKEEPING_MS);
 housekeepingSweep.unref();

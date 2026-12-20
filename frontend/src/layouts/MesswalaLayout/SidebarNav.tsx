@@ -70,6 +70,7 @@ function sections(role: MessRole, notifications: boolean): Section[] {
       title: "Mess management",
       items: [
         { path: "students", label: "Students", icon: UsersIcon, show: students },
+        { path: "join", label: "Student joining", icon: UsersIcon, show: can(role, PERMISSIONS.STUDENTS_MANAGE) },
         { path: "whatsapp", label: "WhatsApp", icon: ChatIcon, show: students },
         { path: "staff", label: "Staff", icon: UsersIcon, show: can(role, PERMISSIONS.MEMBERS_MANAGE) },
         { path: "attendance", label: "Attendance", icon: CheckCircleIcon, show: can(role, PERMISSIONS.ATTENDANCE_MANAGE) },
