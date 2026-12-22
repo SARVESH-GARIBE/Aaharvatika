@@ -146,12 +146,18 @@ export interface ReceiptDraft {
   spentOn: string | null;
   taxPaise: number | null;
   totalPaise: number | null;
+  /** Only when the receipt states how it was paid; otherwise null (never defaulted here). */
+  paymentMethod: ExpensePaymentMethod | null;
   lines: { name: string; quantity: string | null; unitPricePaise: number | null; amountPaise: number }[];
 }
+/** MISSING: not found on the receipt. CHECK: read, but uncertain. Fields not listed were read with no doubts. */
+export type ReceiptField = "vendor" | "spentOn" | "totalPaise" | "taxPaise" | "paymentMethod";
+export type ReceiptFieldFlags = Partial<Record<ReceiptField, "MISSING" | "CHECK">>;
 export interface ReceiptScanResponse {
   receiptId: string;
   status: "OK" | "LOW_QUALITY" | "FAILED";
   draft: ReceiptDraft;
+  fields: ReceiptFieldFlags;
   warnings: string[];
   /** An expense already saved from this exact image. */
   duplicateExpenseId: string | null;

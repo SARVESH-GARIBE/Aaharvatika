@@ -243,7 +243,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
-  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null });
+  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null, logger: deps.logger });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
   app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
   const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);

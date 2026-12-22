@@ -13,6 +13,8 @@ import {
   type ExpenseSummaryResponse,
   type ExpenseView,
   type ReceiptDraft,
+  type ReceiptField,
+  type ReceiptFieldFlags,
   type ReceiptScanResponse,
   type ReceiptUploadRequest,
   type StockExpenseLineRequest,
@@ -28,8 +30,13 @@ import { readMessToday } from "../billing/billing-tx.js";
 import { recordStockInTx } from "../inventory/inventory.service.js";
 import type { Actor } from "../mess/mess.service.js";
 import { addDays } from "../menus/domain/calendar.js";
+import type { Logger } from "pino";
 import type { OcrEngine } from "./receipt-ocr.js";
-import { parseReceipt, structureWithModel } from "./receipt-parser.js";
+import { amountInText, appearsInText, dateInText, parseReceipt, structureWithModel } from "./receipt-parser.js";
+
+const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+const todayOf = (clock?: () => Date) => istDay(clock?.() ?? new Date());
+const yearAgo = (clock?: () => Date) => istDay(new Date((clock?.() ?? new Date()).getTime() - 366 * 86_400_000));
 
 /**
  * The mess's expenses (messwala only). Nothing read from a receipt is saved until a person submits the reviewed form.
@@ -86,7 +93,7 @@ export async function purgeAbandonedReceipts(db: Prisma.TransactionClient | Pris
 
 export function createExpenseService(
   prisma: PrismaClient,
-  deps: { ocr: OcrEngine; structurer?: AssistantModel | null; clock?: () => Date },
+  deps: { ocr: OcrEngine; structurer?: AssistantModel | null; clock?: () => Date; logger?: Logger },
 ) {
   const options = deps.clock ? { clock: deps.clock } : {};
 
@@ -175,30 +182,60 @@ export function createExpenseService(
       });
       const used = await prisma.expense.findFirst({ where: { messId: tenant.messId, voidedAt: null, receipt: { sha256 } }, select: { id: true } });
 
-      let draft: ReceiptDraft = { vendor: null, spentOn: null, taxPaise: null, totalPaise: null, lines: [] };
+      const nothing: ReceiptDraft = { vendor: null, spentOn: null, taxPaise: null, totalPaise: null, paymentMethod: null, lines: [] };
       const result = { receiptId: receipt.id, duplicateExpenseId: used?.id ?? null };
+      const failed = (warning: string): ReceiptScanResponse => ({ ...result, status: "FAILED", draft: nothing, fields: { vendor: "MISSING", spentOn: "MISSING", totalPaise: "MISSING", paymentMethod: "MISSING" }, warnings: [warning] });
       let ocr: { text: string; confidence: number };
       try {
         ocr = await deps.ocr.recognize(data);
       } catch (err) {
         if (err instanceof AppError) throw err;
-        return { ...result, status: "FAILED", draft, warnings: ["The photo could not be read. Enter the details yourself; the photo will be kept with the expense."] };
+        deps.logger?.warn({ err, messId: tenant.messId, bytes: data.length }, "Receipt OCR failed");
+        const slow = err instanceof Error && /timed out/i.test(err.message);
+        return failed(`${slow ? "Reading the photo took too long." : "The photo could not be read."} Enter the details yourself; the photo will be kept with the expense.`);
       }
       if (ocr.text.replace(/\s/g, "").length < 10) {
-        return { ...result, status: "FAILED", draft, warnings: ["No text was found. Retake the photo in good light, or enter the details yourself."] };
+        return failed("No text was found. Retake the photo in good light with the whole receipt in view, or enter the details yourself.");
       }
-      draft = parseReceipt(ocr.text);
-      if (deps.structurer && (draft.totalPaise === null || draft.lines.length === 0)) draft = (await structureWithModel(deps.structurer, ocr.text)) ?? draft;
+      const rules = parseReceipt(ocr.text);
+      let draft: ReceiptDraft = rules;
+      const guessed = new Set<ReceiptField>();
+      // The model only fills what the rules left empty, and only with values that can be found in the OCR text.
+      if (deps.structurer && (rules.totalPaise === null || rules.spentOn === null || rules.vendor === null || rules.lines.length === 0)) {
+        const ai = await structureWithModel(deps.structurer, ocr.text);
+        if (ai) {
+          draft = { ...rules, lines: rules.lines.length ? rules.lines : ai.lines };
+          if (rules.vendor === null && ai.vendor && appearsInText(ocr.text, ai.vendor)) (draft.vendor = ai.vendor, guessed.add("vendor"));
+          if (rules.totalPaise === null && ai.totalPaise && amountInText(ocr.text, ai.totalPaise)) (draft.totalPaise = ai.totalPaise, guessed.add("totalPaise"));
+          if (rules.taxPaise === null && ai.taxPaise && amountInText(ocr.text, ai.taxPaise)) (draft.taxPaise = ai.taxPaise, guessed.add("taxPaise"));
+          if (rules.spentOn === null && ai.spentOn && dateInText(ocr.text, ai.spentOn)) (draft.spentOn = ai.spentOn, guessed.add("spentOn"));
+        }
+      }
 
       const warnings: string[] = [];
-      if (ocr.confidence < 60) warnings.push("The photo is hard to read. Check every value.");
-      if (draft.totalPaise === null) warnings.push("The total was not found.");
-      if (draft.spentOn === null) warnings.push("The date was not found.");
+      const fields: ReceiptFieldFlags = {};
+      const hard = ocr.confidence < 60;
+      if (hard) warnings.push("The photo is hard to read. Check every value.");
+      const letters = (draft.vendor?.match(/[A-Za-z]/g)?.length ?? 0) / Math.max(1, draft.vendor?.replace(/\s/g, "").length ?? 1);
+      if (draft.vendor === null) fields.vendor = "MISSING";
+      else if (hard || guessed.has("vendor") || letters < 0.8) fields.vendor = "CHECK";
+      if (draft.spentOn === null) fields.spentOn = "MISSING";
+      else if (hard || guessed.has("spentOn") || draft.spentOn > todayOf(deps.clock) || draft.spentOn < yearAgo(deps.clock)) fields.spentOn = "CHECK";
+      if (draft.totalPaise === null) fields.totalPaise = "MISSING";
+      else if (hard || guessed.has("totalPaise")) fields.totalPaise = "CHECK";
+      if (draft.taxPaise !== null && (hard || guessed.has("taxPaise"))) fields.taxPaise = "CHECK";
+      if (draft.paymentMethod === null) fields.paymentMethod = "MISSING";
+      else if (hard) fields.paymentMethod = "CHECK";
       const sum = draft.lines.reduce((a, l) => a + l.amountPaise, 0);
       if (draft.totalPaise !== null && draft.lines.length && Math.abs(sum + (draft.taxPaise ?? 0) - draft.totalPaise) > EXPENSE_LIMITS.totalTolerancePaise && Math.abs(sum - draft.totalPaise) > EXPENSE_LIMITS.totalTolerancePaise) {
         warnings.push("The items read do not add up to the total.");
+        fields.totalPaise ??= "CHECK";
       }
-      return { ...result, status: ocr.confidence < 60 || draft.totalPaise === null ? "LOW_QUALITY" : "OK", draft, warnings };
+      if (draft.totalPaise === null) warnings.push("The total was not found.");
+      if (draft.spentOn === null) warnings.push("The date was not found.");
+      else if (fields.spentOn === "CHECK" && (draft.spentOn > todayOf(deps.clock) || draft.spentOn < yearAgo(deps.clock))) warnings.push("The date read looks wrong. Check it.");
+      if (guessed.size) warnings.push("Some values were laid out by the assistant from the receipt text. Check them.");
+      return { ...result, status: hard || draft.totalPaise === null ? "LOW_QUALITY" : "OK", draft, fields, warnings };
     },
 
     async image(tenant: TenantContext, receiptId: string): Promise<{ mimeType: string; data: Buffer }> {

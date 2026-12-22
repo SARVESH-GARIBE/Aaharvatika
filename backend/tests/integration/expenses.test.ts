@@ -50,7 +50,7 @@ const expense = (over: Record<string, unknown> = {}) => ({
 describe("receipt reading", () => {
   it("parses an Indian receipt: vendor, date, items, taxes and total", () => {
     expect(parseReceipt(TEXT)).toEqual({
-      vendor: "SHREE GANESH TRADERS", spentOn: "2026-12-12", taxPaise: 19376, totalPaise: 406876,
+      vendor: "SHREE GANESH TRADERS", spentOn: "2026-12-12", taxPaise: 19376, totalPaise: 406876, paymentMethod: null,
       lines: [
         { name: "Basmati Rice", quantity: "25", unitPricePaise: 7200, amountPaise: 180000 },
         { name: "Toor Dal", quantity: "10", unitPricePaise: 14000, amountPaise: 140000 },
@@ -78,6 +78,29 @@ describe("receipt reading", () => {
     expect((await upload()).body).toMatchObject({ status: "FAILED", draft: { totalPaise: null, lines: [] } });
     ocrText = "~";
     expect((await upload()).body.status).toBe("FAILED");
+    ocrText = TEXT;
+  });
+
+  it("flags every value that is missing or uncertain, and never fills the gaps", async () => {
+    const clean = await upload();
+    expect(clean.body.fields).toEqual({ paymentMethod: "MISSING" }); // the receipt does not say how it was paid
+    ocrText = "KIRAN STORE\nAtta 840.00\nTOTAL 840.00";
+    const noDate = (await upload()).body;
+    expect(noDate).toMatchObject({ status: "OK", draft: { spentOn: null, totalPaise: 84000 }, fields: { spentOn: "MISSING" } });
+    expect(noDate.warnings).toContain("The date was not found.");
+    ocrText = "KIRAN STORE\nDate 14/12/2026\nAtta";
+    expect((await upload()).body).toMatchObject({ status: "LOW_QUALITY", draft: { totalPaise: null }, fields: { totalPaise: "MISSING" } });
+    ocrText = "KIRAN STORE\nDate 14/12/2020\nTOTAL 840.00\nPaid by UPI";
+    expect((await upload()).body).toMatchObject({ draft: { paymentMethod: "UPI" }, fields: { spentOn: "CHECK" } }); // years old: read, but doubtful
+    ocrText = TEXT;
+  });
+
+  it("explains an engine that is too slow, and keeps the photo", async () => {
+    ocrText = new Error("OCR timed out");
+    const { body } = await upload();
+    expect(body.status).toBe("FAILED");
+    expect(body.warnings[0]).toContain("took too long");
+    expect(await prisma.expenseReceipt.count({ where: { id: body.receiptId } })).toBe(1);
     ocrText = TEXT;
   });
 });

@@ -8,8 +8,9 @@ import {
   type ExpenseDetailView,
   type ExpensePaymentMethod,
   type ReceiptDraft,
+  type ReceiptFieldFlags,
 } from "@aaharvatika/shared";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { fieldErrorClass, inputClass, labelClass } from "../../components/ui/styles";
@@ -37,12 +38,23 @@ export const valuesFromDraft = (d: ReceiptDraft, today: string): ExpenseValues =
   spentOn: d.spentOn ?? "",
   total: money(d.totalPaise),
   tax: money(d.taxPaise),
+  paymentMethod: d.paymentMethod ?? "CASH", // the form needs a value; a receipt that does not say is flagged "not read"
   lines: d.lines.map((l) => ({ key: ++nextKey, name: l.name, quantity: l.quantity ?? "", unitPrice: money(l.unitPricePaise), amount: money(l.amountPaise), stocked: false })),
 });
 export const valuesFromExpense = (e: ExpenseDetailView): ExpenseValues => ({
   vendor: e.vendor, spentOn: e.spentOn, category: e.category, paymentMethod: e.paymentMethod, total: money(e.totalPaise), tax: e.taxPaise ? money(e.taxPaise) : "", notes: e.notes ?? "",
   lines: e.lines.map((l) => ({ key: ++nextKey, id: l.id, name: l.name, quantity: l.quantity ?? "", unitPrice: money(l.unitPricePaise), amount: money(l.amountPaise), stocked: l.stock !== null })),
 });
+
+/** A receipt read while the form is open: its values, and which of them the reader was unsure about. */
+export interface ScanFill {
+  id: number;
+  values: ExpenseValues;
+  flags: ReceiptFieldFlags;
+}
+type Touchable = "vendor" | "spentOn" | "total" | "tax" | "category" | "paymentMethod" | "notes" | "lines";
+const FLAG_KEY: Partial<Record<Touchable, keyof ReceiptFieldFlags>> = { vendor: "vendor", spentOn: "spentOn", total: "totalPaise", tax: "taxPaise", paymentMethod: "paymentMethod" };
+const FILL_LABELS: Record<"vendor" | "spentOn" | "total" | "tax" | "paymentMethod" | "lines", string> = { vendor: "Vendor", spentOn: "Date", total: "Total", tax: "Tax", paymentMethod: "Payment method", lines: "Items" };
 
 export interface ExpensePayload {
   vendor: string;
@@ -57,8 +69,10 @@ export interface ExpensePayload {
   allowDuplicate: boolean;
 }
 
-export function ExpenseForm({ initial, saving, error, submitLabel, onSubmit, onCancel }: {
+export function ExpenseForm({ initial, scan, saving, error, submitLabel, onSubmit, onCancel }: {
   initial: ExpenseValues;
+  /** The first scan fills `initial`; a later one (a new `id`) fills only what the person has not touched. */
+  scan?: ScanFill | null;
   saving: boolean;
   error: unknown;
   submitLabel: string;
@@ -68,8 +82,44 @@ export function ExpenseForm({ initial, saving, error, submitLabel, onSubmit, onC
   const [v, setV] = useState(initial);
   const [problems, setProblems] = useState<string[]>([]);
   const [ack, setAck] = useState({ mismatch: false, duplicate: false });
-  const set = (patch: Partial<ExpenseValues>) => setV({ ...v, ...patch });
+  const [flags, setFlags] = useState<ReceiptFieldFlags>(scan?.flags ?? {});
+  const [kept, setKept] = useState<string[]>([]);
+  const touched = useRef(new Set<Touchable>());
+  const filled = useRef(scan?.id ?? 0);
+  const set = (patch: Partial<ExpenseValues>) => {
+    const keys = Object.keys(patch) as Touchable[];
+    keys.forEach((k) => touched.current.add(k));
+    setFlags((f) => {
+      const next = { ...f };
+      for (const k of keys) if (FLAG_KEY[k]) delete next[FLAG_KEY[k]!]; // typing in a field means the person has looked at it
+      return next;
+    });
+    setV((cur) => ({ ...cur, ...patch }));
+  };
   const setLine = (key: number, patch: Partial<ExpenseValues["lines"][number]>) => set({ lines: v.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
+
+  // A newer scan never overwrites what the person typed: those fields stay as they are, and are listed.
+  useEffect(() => {
+    if (!scan || scan.id === filled.current) return;
+    filled.current = scan.id;
+    const keptNow: string[] = [];
+    const next = { ...v };
+    const nextFlags: ReceiptFieldFlags = { ...flags };
+    for (const k of ["vendor", "spentOn", "total", "tax", "paymentMethod", "lines"] as const) {
+      const changed = JSON.stringify(k === "lines" ? scan.values.lines.map(({ key: _k, ...l }) => l) : scan.values[k]) !== JSON.stringify(k === "lines" ? v.lines.map(({ key: _k, ...l }) => l) : v[k]);
+      if (touched.current.has(k)) {
+        if (changed && (k === "lines" ? scan.values.lines.length > 0 : String(scan.values[k]).trim() !== "")) keptNow.push(FILL_LABELS[k]);
+        continue;
+      }
+      Object.assign(next, { [k]: scan.values[k] });
+      const f = FLAG_KEY[k];
+      if (f) scan.flags[f] ? (nextFlags[f] = scan.flags[f]) : delete nextFlags[f];
+    }
+    setV(next);
+    setFlags(nextFlags);
+    setKept(keptNow);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scan?.id]);
   const code = error instanceof ApiError ? error.code : null;
   const itemsPaise = v.lines.reduce((a, l) => a + (parseRupees(l.amount) ?? 0), 0);
 
@@ -106,22 +156,28 @@ export function ExpenseForm({ initial, saving, error, submitLabel, onSubmit, onC
     if (!found.length) onSubmit(payload);
   }
 
-  const field = (id: string, label: string, control: ReactNode) => (
+  const field = (id: string, label: string, control: ReactNode, flag?: ReceiptFieldFlags[keyof ReceiptFieldFlags]) => (
     <div className="min-w-0">
       <label htmlFor={id} className={labelClass}>
         {label}
       </label>
       {control}
+      {flag ? (
+        <p id={`${id}-flag`} className="mt-1 text-xs font-medium text-warning-800">
+          {flag === "MISSING" ? "Not found on the receipt. Please fill this in." : "Read with some doubt. Please check it."}
+        </p>
+      ) : null}
     </div>
   );
+  const described = (id: string, flag: ReceiptFieldFlags[keyof ReceiptFieldFlags]) => (flag ? { "aria-describedby": `${id}-flag` } : {});
 
   return (
     <form noValidate onSubmit={submit} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        {field("expense-vendor", "Vendor", <input id="expense-vendor" className={inputClass} value={v.vendor} onChange={(e) => set({ vendor: e.target.value })} />)}
-        {field("expense-date", "Date", <input id="expense-date" type="date" className={inputClass} value={v.spentOn} onChange={(e) => set({ spentOn: e.target.value })} />)}
-        {field("expense-total", "Total (₹)", <input id="expense-total" inputMode="decimal" className={inputClass} value={v.total} onChange={(e) => set({ total: e.target.value })} />)}
-        {field("expense-tax", "Tax (₹)", <input id="expense-tax" inputMode="decimal" className={inputClass} value={v.tax} onChange={(e) => set({ tax: e.target.value })} />)}
+        {field("expense-vendor", "Vendor", <input id="expense-vendor" {...described("expense-vendor", flags.vendor)} className={inputClass} value={v.vendor} onChange={(e) => set({ vendor: e.target.value })} />, flags.vendor)}
+        {field("expense-date", "Date", <input id="expense-date" type="date" {...described("expense-date", flags.spentOn)} className={inputClass} value={v.spentOn} onChange={(e) => set({ spentOn: e.target.value })} />, flags.spentOn)}
+        {field("expense-total", "Total (₹)", <input id="expense-total" inputMode="decimal" {...described("expense-total", flags.totalPaise)} className={inputClass} value={v.total} onChange={(e) => set({ total: e.target.value })} />, flags.totalPaise)}
+        {field("expense-tax", "Tax (₹)", <input id="expense-tax" inputMode="decimal" {...described("expense-tax", flags.taxPaise)} className={inputClass} value={v.tax} onChange={(e) => set({ tax: e.target.value })} />, flags.taxPaise)}
         {field(
           "expense-category",
           "Category",
@@ -136,15 +192,17 @@ export function ExpenseForm({ initial, saving, error, submitLabel, onSubmit, onC
         {field(
           "expense-method",
           "Payment method",
-          <select id="expense-method" className={inputClass} value={v.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as ExpensePaymentMethod })}>
+          <select id="expense-method" {...described("expense-method", flags.paymentMethod)} className={inputClass} value={v.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as ExpensePaymentMethod })}>
             {EXPENSE_PAYMENT_METHODS.map((m) => (
               <option key={m} value={m}>
                 {EXPENSE_PAYMENT_LABELS[m]}
               </option>
             ))}
           </select>,
+          flags.paymentMethod,
         )}
       </div>
+      {kept.length ? <Alert tone="info">A new receipt was read, but what you entered was kept for: {kept.join(", ")}.</Alert> : null}
       {field("expense-notes", "Notes", <input id="expense-notes" className={inputClass} maxLength={500} value={v.notes} onChange={(e) => set({ notes: e.target.value })} />)}
 
       <fieldset className="space-y-2">
