@@ -12,6 +12,7 @@ import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
 import { buttonClass, cardClass, inputClass } from "../../components/ui/styles";
 import { attendanceCsvPath, useAttendanceActions, useAttendanceDay, useAttendanceMonth } from "../../features/attendance/attendance.queries";
+import { StudentAttendance } from "../../features/attendance/StudentAttendance";
 import { can } from "../../features/auth/permissions";
 import { FormDialog, Select, TextInput } from "../../features/billing/ui";
 import { formatMenuDate } from "../../features/menu-days/day-state";
@@ -93,6 +94,7 @@ function Attendance({ messId }: { messId: string }) {
           ))}
         </ul>
       )}
+      <StudentAttendance messId={messId} />
       <MonthSummary messId={messId} month={params.get("month") ?? undefined} onMonth={(v) => set("month", v)} />
       {correcting ? <CorrectDialog messId={messId} record={correcting} onClose={() => setCorrecting(null)} /> : null}
     </div>

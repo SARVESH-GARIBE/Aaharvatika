@@ -33,3 +33,4 @@ export * from "./contracts/attendance/attendance.contract.js";
 export * from "./contracts/expenses/expenses.contract.js";
 export * from "./contracts/payments/razorpay.contract.js";
 export * from "./contracts/payments/upi.contract.js";
+export * from "./contracts/student-attendance/student-attendance.contract.js";

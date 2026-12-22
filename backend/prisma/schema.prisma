@@ -57,6 +57,7 @@ model User {
   mealCollectionVoids    MealCollectionVoid[]
   assistantUsage         AssistantUsage[]
   attendanceMarked       StaffAttendance[]
+  studentAttendanceCreated StudentAttendance[] @relation("StudentAttendanceCreator")
 
   billingPoliciesSet       BillingPolicy[]
   billingPlanVersions      BillingPlanVersion[]
@@ -207,6 +208,7 @@ model Mess {
   stockMovements              StockMovement[]
   assistantUsage              AssistantUsage[]
   staffAttendance             StaffAttendance[]
+  studentAttendance           StudentAttendance[]
   expenses                    Expense[]
   expenseReceipts             ExpenseReceipt[]
   inventoryBatches            InventoryBatch[]
@@ -266,6 +268,7 @@ model MessMember {
   whatsappConsents  WhatsAppConsent[]
   whatsappMessages  WhatsAppMessage[]
   staffAttendance   StaffAttendance[]
+  studentAttendance StudentAttendance[]
 
   // One membership per person per mess is a PARTIAL unique index in the migration
   // (mess_members_one_current, WHERE wrong_number_at IS NULL), which Prisma cannot declare.
@@ -1961,6 +1964,26 @@ model StaffAttendance {
   @@unique([messId, memberId, date])
   @@index([messId, date])
   @@map("staff_attendance")
+}
+
+/// One STUDENT's attendance on one mess date (present, absent or on leave). Read-only in the app (filled by data imports); the
+/// app's real record of a student's meals is the pass-based collection, which this never touches or bills.
+model StudentAttendance {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  messId    String           @map("mess_id") @db.Uuid
+  memberId  String           @map("member_id") @db.Uuid
+  date      DateTime         @db.Date
+  status    AttendanceStatus
+  createdBy String           @map("created_by") @db.Uuid
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess    Mess       @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member  MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  creator User       @relation("StudentAttendanceCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, memberId, date])
+  @@index([messId, date])
+  @@map("student_attendance")
 }
 
 /// A sign-up waiting for its email code. No account exists until the code is verified; then the row is deleted

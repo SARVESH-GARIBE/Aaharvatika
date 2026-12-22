@@ -7,6 +7,7 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { demoReadOnly } from "./middleware/demo-read-only.js";
+import { studentAttendanceRouter } from "./modules/student-attendance/student-attendance.routes.js";
 import { expenseRouter, RECEIPT_UPLOAD_PATH } from "./modules/expenses/expense.routes.js";
 import { createExpenseService } from "./modules/expenses/expense.service.js";
 import { createTesseractOcr, type OcrEngine } from "./modules/expenses/receipt-ocr.js";
@@ -245,6 +246,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
   const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
+  app.use("/api/v1/messes", studentAttendanceRouter(prisma));
   app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
   const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);
   app.use("/api/v1/messes", assistantRouter(prisma, assistantService, "mess", config.assistantRateLimit));
