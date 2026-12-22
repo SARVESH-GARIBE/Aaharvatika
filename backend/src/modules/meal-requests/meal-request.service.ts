@@ -140,7 +140,8 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
 
   /** A pre-approved option this wording names, if any. */
   async function matchAlternative(db: Db, messId: string, mealTypeId: string, text: string) {
-    const wanted = clean(text).toLowerCase();
+    // "curd rice instead, please" names the option "Curd rice".
+    const wanted = clean(text).toLowerCase().replace(/(?:[\s,.!]+(?:instead|please|pls))+[\s.!]*$/, "");
     const active = await db.mealAlternative.findMany({ where: { messId, mealTypeId, retiredAt: null } });
     return active.find((a) => wanted === a.name.toLowerCase()) ?? null;
   }

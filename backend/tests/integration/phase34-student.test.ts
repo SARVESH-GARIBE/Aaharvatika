@@ -332,7 +332,9 @@ describe("customisation", () => {
 describe("the kitchen's list of approved changes", () => {
   it("shows only approved changes that still apply, to kitchen staff only, with nothing private", async () => {
     await api().post(`${base()}/meal-alternatives`, { mealTypeId: w.meal.Lunch, name: "Curd rice", dailyLimit: null });
-    await yes(await ask("curd rice for lunch", ["customize_meal", { meal: "Lunch", request: "Curd rice" }]));
+    const offered = await ask("curd rice for lunch", ["customize_meal", { meal: "Lunch", request: "curd rice instead, please" }]);
+    expect(offered).toContain("(a pre-approved option)");
+    await yes(offered);
     await yes(await ask("less oil at dinner", ["customize_meal", { meal: "Dinner", request: "less oil" }]));
     // The server's clock is the real one, so the list for the test's day is read through the service.
     const kitchen = () => createMealRequestService(prisma, { clock }).kitchenList(w.messA);
