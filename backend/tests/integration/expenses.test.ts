@@ -386,7 +386,7 @@ describe("unclear photos", () => {
     expect(result.body).toMatchObject({ status: "FAILED", warnings: [SAID], draft: { vendor: null, totalPaise: null, lines: [] } });
   });
 
-  it("keeps the lines the engine was sure of, leaves the doubtful total blank, and says which", async () => {
+  it("blanks the whole bill when the items read cannot be matched to a total", async () => {
     fresh(undefined, engine([
       line(["SHREE", 95], ["GANESH", 95], ["TRADERS", 95]),
       line(["Date:", 95], ["12/12/2026", 95]),
@@ -395,12 +395,66 @@ describe("unclear photos", () => {
       line(["GRAND", 95], ["TOTAL", 95], ["4068.76", 40]),
     ]));
     const result = (await upload(await variant(61))).body;
-    expect(result.status).toBe("LOW_QUALITY");
-    expect(result.draft).toMatchObject({ vendor: "SHREE GANESH TRADERS", spentOn: "2026-12-12", totalPaise: null, unread: ["totalPaise"] });
-    expect(result.draft.lines.map((l: { name: string; amountPaise: number }) => [l.name, l.amountPaise])).toEqual([["Basmati Rice", 180000], ["Toor Dal", 140000]]);
-    expect(result.warnings.join(" ")).toContain("left blank: total");
-    expect(result.warnings.join(" ")).not.toContain("Not found on the receipt: total");
+    expect(result).toMatchObject({ status: "FAILED", warnings: [SAID], draft: { vendor: null, totalPaise: null, lines: [] } });
   });
+
+  it("keeps a bill whose items add up to the total, and leaves a doubtful vendor and date blank", async () => {
+    fresh(undefined, engine([
+      line(["SHANA", 53], ["KIDANA", 0], ["STORE", 81]),
+      line(["Date:", 95], ["12/12/2026", 30]),
+      line(["Basmati", 95], ["Rice", 95], ["25", 95], ["72.00", 95], ["1800.00", 95]),
+      line(["Toor", 95], ["Dal", 95], ["10", 95], ["140.00", 95], ["1400.00", 95]),
+      line(["TOTAL", 95], ["3200.00", 95]),
+    ]));
+    const result = (await upload(await variant(63))).body;
+    expect(result.status).toBe("LOW_QUALITY");
+    expect(result.draft).toMatchObject({ vendor: null, spentOn: null, totalPaise: 320000, unread: expect.arrayContaining(["vendor", "spentOn"]) });
+    expect(result.draft.lines).toHaveLength(2);
+  });
+
+  it("does not take a vendor from below a header line that was lost", async () => {
+    fresh(undefined, engine([
+      line(["SHANA", 53], ["KIDANA", 0], ["STORE", 81]),
+      line(["Market", 95], ["Yard,", 95], ["Pune", 95]),
+      line(["Basmati", 95], ["Rice", 95], ["25", 95], ["72.00", 95], ["1800.00", 95]),
+      line(["TOTAL", 95], ["1800.00", 95]),
+    ]));
+    const result = (await upload(await variant(64))).body;
+    expect(result.draft.vendor).toBeNull();
+    expect(result.draft.unread).toContain("vendor");
+  });
+
+  it("drops a tax figure when another tax line was lost, so half a tax is never shown", async () => {
+    fresh(undefined, engine([
+      line(["SHREE", 95], ["GANESH", 95], ["TRADERS", 95]),
+      line(["Basmati", 95], ["Rice", 95], ["25", 95], ["72.00", 95], ["1800.00", 95]),
+      line(["Toor", 95], ["Dal", 95], ["10", 95], ["140.00", 95], ["1400.00", 95]),
+      line(["CGST", 95], ["80.00", 95]),
+      line(["SGST", 95], ["80.0O", 30]),
+      line(["TOTAL", 95], ["3200.00", 95]),
+    ]));
+    const result = (await upload(await variant(65))).body;
+    expect(result.draft).toMatchObject({ totalPaise: 320000, taxPaise: null });
+    expect(result.draft.unread).toContain("taxPaise");
+  });
+
+  it("keeps a clean bill that has a total and no item lines", async () => {
+    fresh(undefined, engine([
+      line(["SHREE", 95], ["GAS", 95], ["AGENCY", 95]),
+      line(["Date:", 95], ["12/12/2026", 95]),
+      line(["TOTAL", 95], ["950.00", 95]),
+    ], 90));
+    expect((await upload(await variant(66))).body).toMatchObject({ draft: { totalPaise: 95000, lines: [] } });
+  });
+
+  it("straightens a tilted photo on a table and reads it with the real engine", async () => {
+    fresh(undefined, createTesseractOcr());
+    const meta = await sharp(photo).metadata();
+    const tilted = await sharp(photo).rotate(9, { background: "#4a4a4a" }).extend({ top: 120, bottom: 120, left: 120, right: 120, background: "#4a4a4a" }).png().toBuffer();
+    expect(meta.width).toBeGreaterThan(0);
+    const result = (await upload(tilted)).body;
+    expect(result.draft).toMatchObject({ totalPaise: 406876 });
+  }, 120_000);
 
   it("with the real engine, a photo blurred past reading yields nothing, and a lightly blurred one still reads", async () => {
     fresh(undefined, createTesseractOcr());

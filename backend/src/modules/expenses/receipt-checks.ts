@@ -58,17 +58,31 @@ export function lineIsReliable(words: readonly OcrWord[]): boolean {
   return letters.reduce((a, b) => a + b, 0) / letters.length >= WORDS_MEAN_MIN && Math.min(...letters) >= WORDS_MIN;
 }
 
-/** The text of the lines the engine was sure of, and the text of the lines it was not (never used as values). */
-export function reliableRead(read: { text: string; lines?: readonly OcrLine[] | undefined }): { text: string; dropped: string[] } {
+/**
+ * The text of the lines the engine was sure of, and the text of the lines it was not (never used as values).
+ * `gapBefore[i]` says a line was dropped just before kept line i, so the parser knows what it cannot see: a vendor
+ * is not taken from the third line when the first two were lost.
+ */
+export function reliableRead(read: { text: string; lines?: readonly OcrLine[] | undefined }): { text: string; dropped: string[]; gapBefore: boolean[] } {
   // An engine that reports no per-word detail (a test double) is taken as it is.
-  if (!read.lines) return { text: read.text, dropped: [] };
+  if (!read.lines) return { text: read.text, dropped: [], gapBefore: [] };
   const kept: string[] = [];
   const dropped: string[] = [];
+  const gapBefore: boolean[] = [];
+  let gap = false;
   for (const line of read.lines) {
     const text = line.words.map((w) => w.text).join(" ").trim();
-    if (text) (lineIsReliable(line.words) ? kept : dropped).push(text);
+    if (!text) continue;
+    if (lineIsReliable(line.words)) {
+      kept.push(text);
+      gapBefore.push(gap);
+      gap = false;
+    } else {
+      dropped.push(text);
+      gap = true;
+    }
   }
-  return { text: kept.join("\n"), dropped };
+  return { text: kept.join("\n"), dropped, gapBefore };
 }
 
 const VOWEL = /[aeiouy]/i;

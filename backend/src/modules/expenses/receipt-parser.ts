@@ -31,6 +31,8 @@ function findDate(text: string): string | null {
   return named ? isoDate(Number(named[3]), MONTHS.indexOf(named[2]!.toLowerCase()) + 1, Number(named[1])) : null;
 }
 
+/** A garbled total line ("GRAND Tora, 406g 76") is never an item, even when the word "total" itself was misread. */
+const TOTAL_LIKE = /\bgrand\b|\bnet\s+(?:amt|amount|payable)\b/i;
 const NOT_AN_ITEM = /total|\b[csi]?gst\b|gstin|\bvat\b|\btax\b|\bdate\b|\bbill\b|invoice|receipt|taxable|\bhsn\b|phone|\bmob|\bph\b|thank|\bcash\b|\bupi\b|\bcard\b|change|balance|discount|round|amount|\bqty\b|\brate\b|\bpaid\b/i;
 const ITEM = new RegExp(String.raw`^(.*?[A-Za-z].*?)\s+(?:(\d{1,5}(?:\.\d{1,3})?)\s*(?:kgs?|g|gm|l|ltr|ml|pcs?|nos?|pkt)?\s*[x×@*]?\s+(?:rs\.?|₹|\$)?\s*(${MONEY})\s+)?(?:rs\.?|₹|\$)?\s*(${MONEY})\s*(?:/-)?$`, "i");
 
@@ -156,7 +158,7 @@ export function fillGaps(rules: ReceiptDraft, model: ReceiptDraft): ReceiptDraft
   };
 }
 
-export function parseReceipt(text: string): ReceiptDraft {
+export function parseReceipt(text: string, gapBefore?: readonly boolean[]): ReceiptDraft {
   const spaced = text.split(/\r?\n/).map((l) => l.trim().replace(/\s+/g, " ")).filter(Boolean);
   const printed = spaced.map(tidy);
   /**
@@ -180,7 +182,7 @@ export function parseReceipt(text: string): ReceiptDraft {
 
   const itemsRepaired: boolean[] = [];
   const items = lines.flatMap((line, index) => {
-    if (NOT_AN_ITEM.test(line) || findDate(line)) return [];
+    if (NOT_AN_ITEM.test(line) || TOTAL_LIKE.test(line) || findDate(line)) return [];
     const m = ITEM.exec(line.replace(/^\d{1,2}[.)]\s+/, ""));
     if (!m) return [];
     const amountPaise = toPaise(m[4]!);
@@ -192,10 +194,14 @@ export function parseReceipt(text: string): ReceiptDraft {
   });
 
   // The first line that could be a name, and only that one: if it is noise, the vendor stays blank rather than
-  // becoming the next line (an address, say) that merely looks like a name.
-  const vendorLine = lines.find((l) => (l.match(/[A-Za-z]/g)?.length ?? 0) >= 3 && !NOT_AN_ITEM.test(l) && !findDate(l)) ?? null;
-  const vendor = vendorLine !== null && looksLikeName(vendorLine) ? vendorLine.slice(0, 120) : null;
-  if (vendorLine !== null && vendor === null) unread.add("vendor");
+  // becoming the next line (an address, say) that merely looks like a name. The same when a line above it was
+  // dropped as unreadable: the real header may have been that line, and what is left is not the vendor.
+  const gaps = gapBefore && gapBefore.length === lines.length ? gapBefore : null;
+  const vendorAt = lines.findIndex((l) => (l.match(/[A-Za-z]/g)?.length ?? 0) >= 3 && !NOT_AN_ITEM.test(l) && !findDate(l));
+  const vendorLine = vendorAt >= 0 ? lines[vendorAt]! : null;
+  const headerLost = gaps !== null && gaps.slice(0, Math.max(vendorAt, 0) + 1).some(Boolean);
+  const vendor = vendorLine !== null && !headerLost && looksLikeName(vendorLine) ? vendorLine.slice(0, 120) : null;
+  if ((vendorLine !== null && vendor === null) || (vendorLine === null && gaps?.[0])) unread.add("vendor");
 
   // An item whose name is not made of words is a misread, however clean its price looks: it is left out.
   const named = splitQuantities(items).map((i) => ({ ...i, name: readable(i.name) }));

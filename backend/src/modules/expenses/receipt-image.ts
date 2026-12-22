@@ -152,3 +152,157 @@ export async function forOcr(photo: Buffer): Promise<Buffer> {
 export function turned(image: Buffer, degrees: 90 | 180 | 270): Promise<Buffer> {
   return sharp(image).rotate(degrees).png().toBuffer();
 }
+
+type Point = [number, number];
+
+/** The grey level that best separates two groups of pixels (a dark surface from pale paper). */
+function otsu(grey: Uint8Array): number {
+  const hist = new Array<number>(256).fill(0);
+  for (const v of grey) hist[v]! += 1;
+  let sum = 0;
+  for (let i = 0; i < 256; i += 1) sum += i * hist[i]!;
+  let below = 0;
+  let sumBelow = 0;
+  let best = 0;
+  let threshold = 128;
+  for (let t = 0; t < 256; t += 1) {
+    below += hist[t]!;
+    if (!below) continue;
+    const above = grey.length - below;
+    if (!above) break;
+    sumBelow += t * hist[t]!;
+    const between = below * above * (sumBelow / below - (sum - sumBelow) / above) ** 2;
+    if (between > best) {
+      best = between;
+      threshold = t;
+    }
+  }
+  return threshold;
+}
+
+/** The homography taking each `from` point to the matching `to` point (eight unknowns, Gaussian elimination). */
+function homography(from: Point[], to: Point[]): number[] {
+  const m: number[][] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const [x, y] = from[i]!;
+    const [u, v] = to[i]!;
+    m.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  }
+  for (let i = 0; i < 8; i += 1) {
+    let pivot = i;
+    for (let r = i + 1; r < 8; r += 1) if (Math.abs(m[r]![i]!) > Math.abs(m[pivot]![i]!)) pivot = r;
+    [m[i], m[pivot]] = [m[pivot]!, m[i]!];
+    for (let r = i + 1; r < 8; r += 1) {
+      const f = m[r]![i]! / m[i]![i]!;
+      for (let c = i; c <= 8; c += 1) m[r]![c]! -= f * m[i]![c]!;
+    }
+  }
+  const h = new Array<number>(9).fill(1);
+  for (let i = 7; i >= 0; i -= 1) {
+    let s = m[i]![8]!;
+    for (let c = i + 1; c < 8; c += 1) s -= m[i]![c]! * h[c]!;
+    h[i] = s / m[i]![i]!;
+  }
+  return h;
+}
+
+/**
+ * The second attempt at a photo that did not read cleanly: find the receipt (the biggest pale area, as paper on a
+ * darker surface), cut it out, and when it is tilted or seen at an angle stretch its four corners into a flat
+ * rectangle. The usual straightening looks at where the text lies and is thrown off by whatever is around the paper.
+ * Null when no receipt-sized pale area is found (a white receipt on a white desk, or a photo that is all paper).
+ * Works on a grey copy of at most 2200 px, so memory stays small whatever the camera.
+ */
+export async function rectifyReceipt(photo: Buffer): Promise<Buffer | null> {
+  try {
+    const { data: grey, info } = await sharp(photo, INPUT).rotate().flatten({ background: "#fff" }).resize({ width: 2200, height: 2200, fit: "inside", withoutEnlargement: true }).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const { width: W, height: H } = info;
+    const { data: small, info: smallInfo } = await sharp(grey, { raw: { width: W, height: H, channels: 1 } }).resize({ width: 400, height: 400, fit: "inside" }).blur(1.2).toColourspace("b-w").raw().toBuffer({ resolveWithObject: true });
+    const [sw, sh] = [smallInfo.width, smallInfo.height];
+    const t = otsu(small);
+    const pale = new Uint8Array(sw * sh);
+    for (let i = 0; i < pale.length; i += 1) pale[i] = small[i]! > t ? 1 : 0;
+
+    // The biggest connected pale area.
+    const label = new Int32Array(pale.length);
+    const stack = new Int32Array(pale.length);
+    let bestId = 0;
+    let bestArea = 0;
+    let id = 0;
+    for (let start = 0; start < pale.length; start += 1) {
+      if (!pale[start] || label[start]) continue;
+      id += 1;
+      let top = 0;
+      let area = 0;
+      stack[top++] = start;
+      label[start] = id;
+      while (top) {
+        const p = stack[--top]!;
+        area += 1;
+        const x = p % sw;
+        const y = (p - x) / sw;
+        if (x > 0 && pale[p - 1] && !label[p - 1]) { label[p - 1] = id; stack[top++] = p - 1; }
+        if (x < sw - 1 && pale[p + 1] && !label[p + 1]) { label[p + 1] = id; stack[top++] = p + 1; }
+        if (y > 0 && pale[p - sw] && !label[p - sw]) { label[p - sw] = id; stack[top++] = p - sw; }
+        if (y < sh - 1 && pale[p + sw] && !label[p + sw]) { label[p + sw] = id; stack[top++] = p + sw; }
+      }
+      if (area > bestArea) {
+        bestArea = area;
+        bestId = id;
+      }
+    }
+    const share = bestArea / pale.length;
+    // Too little is a patch of something else; nearly all is a photo with no surface around the paper to find.
+    if (share < 0.12 || share > 0.9) return null;
+
+    let tl: Point = [0, 0], tr: Point = [0, 0], br: Point = [0, 0], bl: Point = [0, 0];
+    let minSum = Infinity, maxSum = -Infinity, minDiff = Infinity, maxDiff = -Infinity;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, 0, 0];
+    for (let i = 0; i < label.length; i += 1) {
+      if (label[i] !== bestId) continue;
+      const x = i % sw;
+      const y = (i - x) / sw;
+      if (x + y < minSum) { minSum = x + y; tl = [x, y]; }
+      if (x + y > maxSum) { maxSum = x + y; br = [x, y]; }
+      if (x - y > maxDiff) { maxDiff = x - y; tr = [x, y]; }
+      if (x - y < minDiff) { minDiff = x - y; bl = [x, y]; }
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    const k = W / sw;
+    const up = (p: Point): Point => [p[0] * k, p[1] * k];
+    const corners = [up(tl), up(tr), up(br), up(bl)];
+    const box = [x0 * k, y0 * k, x1 * k, y1 * k] as const;
+    const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const outW = Math.round(Math.max(dist(corners[0]!, corners[1]!), dist(corners[3]!, corners[2]!)));
+    const outH = Math.round(Math.max(dist(corners[0]!, corners[3]!), dist(corners[1]!, corners[2]!)));
+    // How far the corners are from the corners of the bounding box: near zero means the paper is already upright.
+    const boxCorners: Point[] = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]];
+    const off = Math.max(...corners.map((c) => Math.min(...boxCorners.map((b) => dist(c, b))))) / Math.max(outW, outH, 1);
+
+    if (off >= 0.025 && outW >= 100 && outH >= 100) {
+      const back = homography([[0, 0], [outW - 1, 0], [outW - 1, outH - 1], [0, outH - 1]], corners);
+      const out = Buffer.alloc(outW * outH);
+      const at = (x: number, y: number) => grey[Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))]!;
+      for (let y = 0; y < outH; y += 1)
+        for (let x = 0; x < outW; x += 1) {
+          const d = back[6]! * x + back[7]! * y + back[8]!;
+          const u = (back[0]! * x + back[1]! * y + back[2]!) / d;
+          const v = (back[3]! * x + back[4]! * y + back[5]!) / d;
+          const [ux, vy] = [Math.floor(u), Math.floor(v)];
+          const [fx, fy] = [u - ux, v - vy];
+          out[y * outW + x] = (at(ux, vy) * (1 - fx) + at(ux + 1, vy) * fx) * (1 - fy) + (at(ux, vy + 1) * (1 - fx) + at(ux + 1, vy + 1) * fx) * fy;
+        }
+      return await sharp(out, { raw: { width: outW, height: outH, channels: 1 } }).png().toBuffer();
+    }
+    // Upright already: just the paper, with a small margin.
+    const margin = Math.round(0.02 * Math.max(box[2] - box[0], box[3] - box[1]));
+    const left = Math.max(0, Math.floor(box[0]) - margin);
+    const topEdge = Math.max(0, Math.floor(box[1]) - margin);
+    return await sharp(grey, { raw: { width: W, height: H, channels: 1 } })
+      .extract({ left, top: topEdge, width: Math.min(W - left, Math.ceil(box[2] - box[0]) + 2 * margin), height: Math.min(H - topEdge, Math.ceil(box[3] - box[1]) + 2 * margin) })
+      .png()
+      .toBuffer();
+  } catch {
+    return null;
+  }
+}

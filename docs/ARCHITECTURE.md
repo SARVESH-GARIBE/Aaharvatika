@@ -640,7 +640,13 @@ person pressing Save does.
    The engine reports every word with its own confidence. **A line is used for values only if every word with a
    digit scored at least 70 and its letter-words averaged at least 60 (none under 30)** (`receipt-checks.ts`, one
    place for the limits). Other lines are never used as values; if they look like a total, tax, date, GSTIN, invoice
-   number or an item, that field is left blank and listed in `draft.unread`.
+   number or an item, that field is left blank and listed in `draft.unread`. A vendor is never taken from below a
+   line that was dropped (the real header may have been it), and a tax figure is blanked if another tax line was lost
+   (half a tax is not shown). A garbled total line ("GRAND ...") is never made into an item.
+   **Rescue pass:** if that reading does not add up (items + tax = total) or lost lines, one more reading is made on a
+   copy with the background cropped away and a tilted or angled page straightened (`rectifyReceipt`: biggest pale
+   area, four corners, perspective warp). It replaces the first reading only if it adds up and the first did not (or
+   it lost fewer lines). Photos that read cleanly the first time never pay for it (about 1-2 s extra otherwise).
 4. **Model reading** (`receipt-vision.ts`, only with `EXPENSE_AI_VISION=true`): one Gemini request with a copy of the
    photo at most 1600 px. The model may answer `legible: false`, which discards its reading. Each field is validated;
    anything malformed is dropped. A failure or timeout falls back to the local reading.
@@ -655,6 +661,10 @@ person pressing Save does.
    - Item and vendor names must look like words (`looksLikeName`); a GSTIN must pass its check character; an amount
      whose decimal comma was repaired (`3,50`) is kept only if the bill adds up.
    - A value that is trusted stays; one that is read but not corroborated is in `draft.check` ("please check").
+   - **Blank if nothing adds up:** with no model to cross-check, a reading is kept only if the items and tax make the
+     total, or it is a bill with a total and no item lines, read cleanly (no lost lines, confidence 80 or more).
+     Anything else (items without a matching total, a total without matching items) is refused as below. With a model,
+     the figure-by-figure checks above apply instead.
    - If nothing usable is left (no total, no item, no date), the scan is `FAILED` with: "Unable to read this bill
      clearly. Please upload a sharper, well-lit image. No information has been added." and an empty draft.
    What could not be read is null, never a default and never a guess.
@@ -671,8 +681,8 @@ no cost in inventory.
 | `EXPENSE_AI_STRUCTURING` | `false` | Send only the OCR text to Gemini when the rules miss something. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model used for both. |
 
-Limits: the local reading knows English letters only; HEIC and very large photos cost more memory; no perspective
-correction of a photo taken at an angle. The confidence limits and the image checks were set from synthetic receipts
+Limits: the local reading knows English letters only; HEIC and very large photos cost more memory; the rescue
+pass fixes tilt and angle, not blur, motion, strong shadow or tiny text. The confidence limits and the image checks were set from synthetic receipts
 and the test fixture, not from a set of real bills; tune `receipt-checks.ts` and `receipt-image.ts` against real
 ones. Name plausibility is a backstop (a random string with vowels passes it); the word confidences are the main
 defence. Handwritten bills are mostly refused or left blank by the local reading.

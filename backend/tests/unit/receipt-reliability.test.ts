@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import type { AssistantModel } from "../../src/modules/assistant/gemini.client.js";
 import { lineIsReliable, looksLikeName, reliableRead, validGstin } from "../../src/modules/expenses/receipt-checks.js";
-import { assessPhoto } from "../../src/modules/expenses/receipt-image.js";
+import { assessPhoto, rectifyReceipt } from "../../src/modules/expenses/receipt-image.js";
 import { parseReceipt, structureWithModel } from "../../src/modules/expenses/receipt-parser.js";
 import { draftFromReply } from "../../src/modules/expenses/receipt-vision.js";
 
@@ -48,10 +48,10 @@ describe("lines the engine was sure of, word by word", () => {
       text: "ignored",
       lines: [{ words: [w("TOTAL", 96), w("866.26", 95)] }, { words: [w("Rice", 92), w("5", 63), w("290.00", 40)] }],
     });
-    expect(read).toEqual({ text: "TOTAL 866.26", dropped: ["Rice 5 290.00"] });
+    expect(read).toEqual({ text: "TOTAL 866.26", dropped: ["Rice 5 290.00"], gapBefore: [false] });
   });
   it("takes an engine that reports no word detail as it is", () => {
-    expect(reliableRead({ text: "Shop\nTotal 10.00" })).toEqual({ text: "Shop\nTotal 10.00", dropped: [] });
+    expect(reliableRead({ text: "Shop\nTotal 10.00" })).toEqual({ text: "Shop\nTotal 10.00", dropped: [], gapBefore: [] });
   });
 });
 
@@ -124,5 +124,42 @@ describe("a photo nobody could read is turned away before any reading", () => {
     expect(await assessPhoto(blank)).toEqual({ readable: false, reason: "flat" });
     expect(await assessPhoto(await sharp(await stripes()).linear(0.04, 0).png().toBuffer())).toEqual({ readable: false, reason: "flat" });
     expect(await assessPhoto(await sharp(await stripes()).resize(150, 200).png().toBuffer())).toEqual({ readable: false, reason: "tiny" });
+  });
+});
+
+describe("what a lost line leaves behind", () => {
+  it("remembers where lines were lost", () => {
+    const read = reliableRead({ text: "", lines: [{ words: [w("Smudge", 20)] }, { words: [w("Market", 95), w("Yard", 95)] }, { words: [w("Rice", 95), w("5.00", 95)] }] });
+    expect(read.gapBefore).toEqual([true, false]);
+  });
+  it("does not take a vendor from below a lost header line", () => {
+    const text = "Market Yard, Pune\nRice 5.00\nTotal 5.00";
+    expect(parseReceipt(text, [true, false, false])).toMatchObject({ vendor: null, unread: expect.arrayContaining(["vendor"]) });
+    expect(parseReceipt(text, [false, false, false]).vendor).toBe("Market Yard, Pune");
+    expect(parseReceipt(text).vendor).toBe("Market Yard, Pune");
+  });
+  it("never makes an item of a garbled total line, but still allows Grand as a shop name", () => {
+    const draft = parseReceipt("Grand Sweets\nGRAND Tora, 406g 76\nRice 5 kg 250.00\nTotal 250.00");
+    expect(draft.vendor).toBe("Grand Sweets");
+    expect(draft.lines).toHaveLength(1);
+    expect(draft.lines[0]!.name).toMatch(/^Rice/);
+  });
+});
+
+describe("straightening a photographed receipt", () => {
+  it("crops the table away and straightens a tilted page", async () => {
+    const page = await sharp({ create: { width: 400, height: 600, channels: 3, background: "#ffffff" } })
+      .composite([{ input: Buffer.from("<svg width=\"400\" height=\"600\"><rect x=\"40\" y=\"60\" width=\"320\" height=\"6\" fill=\"#000\"/><rect x=\"40\" y=\"300\" width=\"320\" height=\"6\" fill=\"#000\"/></svg>") }])
+      .png().toBuffer();
+    const onTable = await sharp(page).rotate(12, { background: "#555555" }).extend({ top: 150, bottom: 150, left: 150, right: 150, background: "#555555" }).png().toBuffer();
+    const flat = await rectifyReceipt(onTable);
+    expect(flat).not.toBeNull();
+    const before = await sharp(onTable).metadata();
+    const after = await sharp(flat!).metadata();
+    expect(after.width! * after.height!).toBeLessThan(before.width! * before.height!);
+  });
+  it("gives up on a photo with no page in it", async () => {
+    const grey = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#777777" } }).png().toBuffer();
+    expect(await rectifyReceipt(grey)).toBeNull();
   });
 });

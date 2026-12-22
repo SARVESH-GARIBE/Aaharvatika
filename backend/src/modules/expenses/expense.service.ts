@@ -33,7 +33,7 @@ import type { Actor } from "../mess/mess.service.js";
 import { addDays } from "../menus/domain/calendar.js";
 import type { OcrEngine, OcrReading } from "./receipt-ocr.js";
 import { reliableRead } from "./receipt-checks.js";
-import { acceptPhoto, assessPhoto, forModel, forOcr, turned } from "./receipt-image.js";
+import { acceptPhoto, assessPhoto, forModel, forOcr, rectifyReceipt, turned } from "./receipt-image.js";
 import { mergeDrafts, reconciles } from "./receipt-merge.js";
 import { emptyDraft, fillGaps, parseReceipt, structureWithModel } from "./receipt-parser.js";
 import { readWithModel } from "./receipt-vision.js";
@@ -65,6 +65,8 @@ const FIELD_WORDS: Record<ReceiptField, string> = { vendor: "vendor", spentOn: "
 
 /** Shown when the photo cannot be read reliably. Nothing is filled in. */
 export const UNREADABLE_MESSAGE = "Unable to read this bill clearly. Please upload a sharper, well-lit image. No information has been added.";
+/** A total-only bill (no item lines) needs at least this OCR confidence to be kept. */
+const SURE_TOTAL_ONLY = 80;
 const ENGINE_FAILED_MESSAGE = "This bill could not be read just now. Please try again with a sharper, well-lit image, or enter the details yourself. No information has been added.";
 
 /** A line the OCR was not sure of is never used as a value; what it was about is said, so the person types it. */
@@ -94,6 +96,15 @@ async function readLocally(ocr: OcrEngine, photo: Buffer, tryTurned: () => Promi
     if (best.confidence >= 70) break;
   }
   return best;
+}
+
+/** One more read of the straightened copy; a failing engine just means no second opinion. */
+async function readFlat(ocr: OcrEngine, flat: Buffer): Promise<OcrReading | null> {
+  try {
+    return await ocr.recognize(await forOcr(flat));
+  } catch {
+    return null;
+  }
 }
 
 type Input = Omit<CreateExpenseRequest, "receiptId">;
@@ -226,16 +237,46 @@ export function createExpenseService(
       // A busy OCR queue only matters when nothing else read the photo.
       if (!model && local.error instanceof AppError) throw local.error;
       // Only the lines the engine was sure of, word by word, are read for values.
-      const reliable = reliableRead(local);
-      const readable = reliable.text.replace(/\s/g, "").length >= 10;
+      let reliable = reliableRead(local);
+      let confidence = local.confidence;
+      let readable = reliable.text.replace(/\s/g, "").length >= 10;
+      let parsed: ReceiptDraft = readable ? parseReceipt(reliable.text, reliable.gapBefore) : emptyDraft();
+
+      // Rescue pass: a reading that does not add up (or lost lines) gets one more try on a copy with the background
+      // cropped away and a tilted page straightened. The new reading is used only if it is clearly the better one:
+      // it must add up, and the first must not. Clean photos never get here, so they pay nothing.
+      if (!local.error && !(readable && reliable.dropped.length === 0 && reconciles(parsed))) {
+        const flat = await rectifyReceipt(photo.data);
+        if (flat) {
+          const second = await readFlat(deps.ocr, flat);
+          if (second) {
+            const again = reliableRead(second);
+            const secondText = again.text.replace(/\s/g, "").length >= 10;
+            const next = secondText ? parseReceipt(again.text, again.gapBefore) : emptyDraft();
+            const firstAddsUp = readable && reconciles(parsed);
+            if (reconciles(next) && (!firstAddsUp || again.dropped.length < reliable.dropped.length)) {
+              reliable = again;
+              confidence = second.confidence;
+              readable = secondText;
+              parsed = next;
+            }
+          }
+        }
+      }
       if (!model && !readable) return refuse(local.error ? ENGINE_FAILED_MESSAGE : UNREADABLE_MESSAGE);
 
-      let parsed: ReceiptDraft = readable ? parseReceipt(reliable.text) : emptyDraft();
       if (!model && readable && deps.structurer && (parsed.totalPaise === null || parsed.spentOn === null || parsed.vendor === null || parsed.lines.length === 0)) {
         const laidOut = await structureWithModel(deps.structurer, reliable.text);
         if (laidOut) parsed = fillGaps(parsed, laidOut);
       }
-      const draft = mergeDrafts(parsed, model, local.confidence, reliable.text);
+      const draft = mergeDrafts(parsed, model, confidence, reliable.text);
+
+      // Without a model to cross-check, a reading is kept only if it adds up: the items and tax make the total, or
+      // (a bill with no item lines) a total read cleanly on a clearly legible photo. Anything else is blank.
+      if (!model) {
+        const cleanTotalOnly = draft.lines.length === 0 && draft.totalPaise !== null && reliable.dropped.length === 0 && confidence >= SURE_TOTAL_ONLY;
+        if (!reconciles(draft) && !cleanTotalOnly) return refuse(UNREADABLE_MESSAGE);
+      }
 
       // Nothing usable (no total, no item, no date) is not a partial reading: it is an unreadable bill.
       if (draft.totalPaise === null && draft.lines.length === 0 && draft.spentOn === null) return refuse(UNREADABLE_MESSAGE);
@@ -245,6 +286,11 @@ export function createExpenseService(
       for (const line of reliable.dropped) {
         const hint = UNREAD_HINTS.find(([, re]) => re.test(line));
         if (hint && isBlank(draft, hint[0])) unread.add(hint[0]);
+        // A tax line that was lost may have been half of the tax (CGST without SGST): a partial figure is not kept.
+        if (UNREAD_HINTS[1]![1].test(line) && draft.taxPaise !== null) {
+          draft.taxPaise = null;
+          unread.add("taxPaise");
+        }
       }
       draft.unread = [...unread].filter((f) => isBlank(draft, f));
 
