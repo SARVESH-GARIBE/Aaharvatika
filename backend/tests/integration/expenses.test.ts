@@ -352,9 +352,17 @@ describe("photo formats and the model's reading", () => {
     const LOWES = "LOWE'S\n05/25/2025\nGrill sponge 120.00\nTax 5.50\nTotal $125.50";
     let local = () => ({ text: LOWES, confidence: 90 });
     const ocr: OcrEngine = { recognize: async () => local() };
-    fresh(modelSaying(() => reply()), ocr);
+    let asked = 0;
+    fresh(modelSaying(() => (asked += 1, reply())), ocr);
     const before = await prisma.expense.count({ where: { messId: w.messA } });
-    expect((await upload(await variant(42))).body.draft).toMatchObject({ vendor: "Lowe's", currency: "USD", totalPaise: 12550 });
+    // A clean local reading that adds up is enough: the paid model is not asked at all.
+    expect((await upload(await variant(42))).body.draft).toMatchObject({ vendor: "LOWE'S", currency: null, totalPaise: 12550 }); // a bare $ stays unknown without the model
+    expect(asked).toBe(0);
+    // A local reading that cannot be verified (nothing but noise) falls back to the model.
+    local = () => ({ text: "~~~~~~~~~~~~", confidence: 20 });
+    expect((await upload(await variant(47))).body.draft).toMatchObject({ vendor: null, currency: "USD", totalPaise: 12550 });
+    expect(asked).toBe(1);
+    local = () => ({ text: LOWES, confidence: 90 });
 
     local = () => {
       throw new Error("engine broke");
