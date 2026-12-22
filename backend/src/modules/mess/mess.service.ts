@@ -72,7 +72,7 @@ const MEMBER_WRONG_NUMBER = () =>
  * time, then re-read the mess status and the ACTOR's current role. What the middleware saw
  * may be stale by now (e.g. two messwalas removing each other at the same moment).
  */
-async function lockMess(
+export async function lockMess(
   tx: Prisma.TransactionClient,
   messId: string,
   actorUserId: string,
@@ -146,14 +146,14 @@ async function checkStudentEnrolment(
 }
 
 /** Decision D1 (Step 7): a kitchen account belongs to at most one mess at a time. Does not say which mess. */
-const KITCHEN_MEMBERSHIP_EXISTS = () =>
+export const KITCHEN_MEMBERSHIP_EXISTS = () =>
   AppError.conflict(
     "KITCHEN_MEMBERSHIP_EXISTS",
     "This account is already kitchen staff at a mess. A kitchen account can work for one mess at a time; end that membership first",
   );
 
 /** Before making `userId` active kitchen staff: no OTHER active kitchen membership may exist, in any mess. */
-async function assertNoOtherKitchenMembership(tx: Prisma.TransactionClient, userId: string, exceptMemberId?: string): Promise<void> {
+export async function assertNoOtherKitchenMembership(tx: Prisma.TransactionClient, userId: string, exceptMemberId?: string): Promise<void> {
   const other = await tx.messMember.findFirst({
     where: {
       userId,
@@ -168,7 +168,7 @@ async function assertNoOtherKitchenMembership(tx: Prisma.TransactionClient, user
 }
 
 /** The database index behind D1 (mess_members_one_active_kitchen), hit only by concurrent requests. */
-function isKitchenIndexViolation(err: unknown): boolean {
+export function isKitchenIndexViolation(err: unknown): boolean {
   if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") return false;
   return `${err.message} ${JSON.stringify(err.meta ?? {})}`.includes("mess_members_one_active_kitchen");
 }

@@ -25,6 +25,7 @@ import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { FormDialog, Section, Select, TextInput } from "../../features/billing/ui";
 import { parseStudentCsv, STUDENT_CSV_TEMPLATE } from "../../features/mess/csv";
+import { InviteKitchenStaffDialog, PendingStaffInvitations } from "../../features/staff-invitations/StaffInvitations";
 import { useMembers, useMenuSettings, useMessProfile, useSetupActions, useStaffActions, useStudentSetupActions } from "../../features/mess/mess.queries";
 import { useAllMealTypes } from "../../features/publishing/publishing.queries";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon } from "../../components/ui/icons";
@@ -335,7 +336,7 @@ export function StaffPage() {
   return <Staff messId={membership.messId} />;
 }
 
-type StaffDialog = { kind: "add" } | { kind: "role"; member: MemberResponse } | { kind: "deactivate"; member: MemberResponse } | { kind: "reactivate"; member: MemberResponse };
+type StaffDialog = { kind: "add" } | { kind: "invite" } | { kind: "role"; member: MemberResponse } | { kind: "deactivate"; member: MemberResponse } | { kind: "reactivate"; member: MemberResponse };
 
 function Staff({ messId }: { messId: string }) {
   const members = useMembers(messId, true);
@@ -353,11 +354,15 @@ function Staff({ messId }: { messId: string }) {
         eyebrow="Mess"
         title="Staff"
         actions={
-          <Button variant="primary" onClick={() => (actions.add.reset(), setDialog({ kind: "add" }))}>
-            Add staff
-          </Button>
+          <>
+            <Button variant="primary" onClick={() => setDialog({ kind: "invite" })}>
+              Invite Kitchen Staff
+            </Button>
+            <Button onClick={() => (actions.add.reset(), setDialog({ kind: "add" }))}>Add staff</Button>
+          </>
         }
       />
+      <PendingStaffInvitations messId={messId} />
       {members.isPending ? (
         <ListSkeleton label="Loading staff…" rows={3} />
       ) : members.isError ? (
@@ -395,6 +400,7 @@ function Staff({ messId }: { messId: string }) {
           ))}
         </ul>
       )}
+      {dialog?.kind === "invite" ? <InviteKitchenStaffDialog messId={messId} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "add" ? <AddStaffDialog pending={actions.add.isPending} error={actions.add.error} onClose={() => setDialog(null)} onSave={(v) => actions.add.mutate(v, { onSuccess: (m) => done(`${m.name} added as ${ROLE_LABEL[v.role].toLowerCase()}.`) })} /> : null}
       {dialog?.kind === "role" ? (
         <RoleDialog

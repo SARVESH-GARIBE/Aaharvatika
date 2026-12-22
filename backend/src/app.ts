@@ -20,6 +20,8 @@ import { connectionRouter } from "./modules/whatsapp/connection.routes.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
+import { createStaffInvitationService } from "./modules/staff-invitations/staff-invitation.service.js";
+import { publicStaffInvitationRouter, staffInvitationAcceptRouter, staffInvitationRouter } from "./modules/staff-invitations/staff-invitation.routes.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
 import { ownerLinkRouter } from "./modules/whatsapp/owner.routes.js";
 import { createOwnerService } from "./modules/whatsapp/owner.service.js";
@@ -179,6 +181,7 @@ export function createApp(deps: AppDependencies): Express {
   const shortageService = createShortageService(prisma, { deliveryEnabled });
   const whatsappService = createWhatsAppService(prisma, { deliveryEnabled });
   const ownerService = createOwnerService(prisma, { deliveryEnabled });
+  const staffInvitations = createStaffInvitationService(prisma);
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -205,6 +208,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
   // The student menu link: read-only published menus by a revocable random token, no session.
   app.use("/api/v1/public/menus", publicMenuRouter(menuShareService));
+  // A kitchen-staff invitation link: shows who invited you, grants nothing.
+  app.use("/api/v1/public/staff-invitations", publicStaffInvitationRouter(staffInvitations));
 
   // A student paying their dues: authorized by a one-order pay token, no session.
   if (razorpay) app.use("/api/v1/public/payments", razorpayPublicRouter(razorpay.service));
@@ -232,6 +237,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
+  app.use("/api/v1/messes", staffInvitationRouter(prisma, staffInvitations));
+  app.use("/api/v1/staff-invitations", staffInvitationAcceptRouter(staffInvitations));
   app.use("/api/v1/messes", connectionRouter(prisma, connections));
   app.use("/api/v1/whatsapp/owner-link", ownerLinkRouter(ownerService));
   app.use("/api/v1/messes", shortageRouter(prisma, shortageService));

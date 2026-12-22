@@ -1,6 +1,7 @@
 import { createMessRequestSchema, MAHARASHTRA_CITIES, registerRequestSchema, verifyEmailRequestSchema, type RegistrationStartedResponse } from "@aaharvatika/shared";
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, Navigate, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import { safeReturnPath } from "./LoginPage";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { LogoMark, UndoIcon } from "../components/ui/icons";
@@ -37,6 +38,8 @@ export function SignupPage() {
   const resend = useResendCode();
   const verify = useVerifyEmail();
   const navigate = useNavigate();
+  // An invitation link sends people here and expects them back, signed in.
+  const returnTo = safeReturnPath((useLocation().state as { from?: unknown } | null)?.from);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -46,7 +49,7 @@ export function SignupPage() {
   const [sent, setSent] = useState<RegistrationStartedResponse | null>(null);
   const now = useNow(sent !== null);
 
-  if (me.data) return <Navigate to="/" replace />;
+  if (me.data) return <Navigate to={returnTo} replace />;
 
   function submitDetails() {
     const parsed = registerRequestSchema.safeParse({ name, email, password });
@@ -65,7 +68,7 @@ export function SignupPage() {
       .then((needsCode) => {
         setChecking(false);
         if (needsCode) start.mutate(parsed.data, { onSuccess: (r) => (setSent(r), setCode("")) });
-        else direct.mutate(parsed.data, { onSuccess: () => void navigate("/", { replace: true }) });
+        else direct.mutate(parsed.data, { onSuccess: () => void navigate(returnTo, { replace: true }) });
       });
   }
 
@@ -73,7 +76,7 @@ export function SignupPage() {
     const parsed = verifyEmailRequestSchema.safeParse({ email: sent?.email, code });
     if (!parsed.success) return setErrors({ code: "Enter the 6-digit code" });
     setErrors({});
-    verify.mutate(parsed.data, { onSuccess: () => void navigate("/", { replace: true }) });
+    verify.mutate(parsed.data, { onSuccess: () => void navigate(returnTo, { replace: true }) });
   }
 
   function submit(event: FormEvent) {

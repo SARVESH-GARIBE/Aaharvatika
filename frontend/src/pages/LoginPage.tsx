@@ -10,7 +10,7 @@ import { useLogin, useMe } from "../features/auth/auth.hooks";
 import { describeError } from "../lib/errors";
 
 /** Only same-site paths are accepted as a place to return to (never "//host" or a full URL). */
-function safeReturnPath(value: unknown): string {
+export function safeReturnPath(value: unknown): string {
   return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\") ? value : "/";
 }
 

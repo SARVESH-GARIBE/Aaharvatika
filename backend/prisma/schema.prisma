@@ -47,6 +47,8 @@ model User {
   sessions    Session[]
   memberships MessMember[]
   auditLogs   AuditLog[]   @relation("AuditActor")
+  staffInvitationsCreated  StaffInvitation[] @relation("StaffInvitationCreator")
+  staffInvitationsAccepted StaffInvitation[] @relation("StaffInvitationAccepter")
 
   windowsSet      MealServiceWindow[]
   overridesEdited MenuDayOverride[]
@@ -158,6 +160,7 @@ model Mess {
 
   members   MessMember[]
   auditLogs AuditLog[]
+  staffInvitations  StaffInvitation[]
 
   mealTypes        MealType[]
   serviceWindows   MealServiceWindow[]
@@ -263,6 +266,7 @@ model MessMember {
   billingOutbox     BillingOutbox[]
   billingStatements BillingStatement[]
   whatsappInvites   WhatsAppInvite[]
+  staffInvitation   StaffInvitation?
   whatsappConsents  WhatsAppConsent[]
   whatsappMessages  WhatsAppMessage[]
   staffAttendance   StaffAttendance[]
@@ -2237,4 +2241,30 @@ model StudentBillLink {
 
   @@unique([messId, memberId])
   @@map("student_bill_links")
+}
+
+/// A kitchen-staff invitation (a one-time link). Only the hash of the link is stored. Accepting it creates the membership.
+model StaffInvitation {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  messId     String    @map("mess_id") @db.Uuid
+  name       String    @db.VarChar(100)
+  phone      String    @db.VarChar(16)
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  createdBy  String    @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
+  acceptedBy String?   @map("accepted_by") @db.Uuid
+  memberId   String?   @map("member_id") @db.Uuid
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  mess     Mess        @relation(fields: [messId], references: [id], onDelete: Restrict)
+  creator  User        @relation("StaffInvitationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  accepter User?       @relation("StaffInvitationAccepter", fields: [acceptedBy], references: [id], onDelete: Restrict)
+  member   MessMember? @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@unique([messId, memberId])
+  @@index([messId, createdAt])
+  @@map("staff_invitations")
 }
