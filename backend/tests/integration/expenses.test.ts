@@ -85,6 +85,29 @@ describe("receipt reading", () => {
     expect((await upload()).body.status).toBe("FAILED");
     ocrText = TEXT;
   });
+
+  it("flags every value that is missing or uncertain, and never fills the gaps", async () => {
+    const clean = await upload();
+    expect(clean.body.fields).toEqual({ vendor: "CHECK", paymentMethod: "MISSING" }); // a name read by the engine alone is shown for checking; the receipt does not say how it was paid
+    ocrText = "KIRAN STORE\nAtta 840.00\nTOTAL 840.00";
+    const noDate = (await upload()).body;
+    expect(noDate).toMatchObject({ status: "OK", draft: { spentOn: null, totalPaise: 84000 }, fields: { spentOn: "MISSING" } });
+    expect(noDate.warnings.join(" ")).toContain("Not found on the receipt: date");
+    ocrText = "KIRAN STORE\nDate 14/12/2026\nAtta";
+    expect((await upload()).body).toMatchObject({ status: "FAILED", draft: { totalPaise: null }, fields: { totalPaise: "MISSING" } }); // items with no total do not add up: nothing is kept
+    ocrText = "KIRAN STORE\nDate 14/12/2020\nTOTAL 840.00\nPaid by UPI";
+    expect((await upload()).body).toMatchObject({ draft: { paymentMethod: "UPI" }, fields: { spentOn: "CHECK" } }); // years old: read, but doubtful
+    ocrText = TEXT;
+  });
+
+  it("explains an engine that is too slow, and keeps the photo", async () => {
+    ocrText = new Error("OCR timed out");
+    const { body } = await upload();
+    expect(body.status).toBe("FAILED");
+    expect(body.warnings[0]).toContain("took too long");
+    expect(await prisma.expenseReceipt.count({ where: { id: body.receiptId } })).toBe(1);
+    ocrText = TEXT;
+  });
 });
 
 describe("saving, correcting and stocking", () => {

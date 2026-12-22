@@ -7,6 +7,7 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { demoReadOnly } from "./middleware/demo-read-only.js";
+import { studentAttendanceRouter } from "./modules/student-attendance/student-attendance.routes.js";
 import { expenseRouter, RECEIPT_UPLOAD_PATH } from "./modules/expenses/expense.routes.js";
 import { createExpenseService } from "./modules/expenses/expense.service.js";
 import { createTesseractOcr, type OcrEngine } from "./modules/expenses/receipt-ocr.js";
@@ -20,6 +21,8 @@ import { connectionRouter } from "./modules/whatsapp/connection.routes.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
+import { createStaffInvitationService } from "./modules/staff-invitations/staff-invitation.service.js";
+import { publicStaffInvitationRouter, staffInvitationAcceptRouter, staffInvitationRouter } from "./modules/staff-invitations/staff-invitation.routes.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
 import { ownerLinkRouter } from "./modules/whatsapp/owner.routes.js";
 import { createOwnerService } from "./modules/whatsapp/owner.service.js";
@@ -181,6 +184,7 @@ export function createApp(deps: AppDependencies): Express {
   const shortageService = createShortageService(prisma, { deliveryEnabled });
   const whatsappService = createWhatsAppService(prisma, { deliveryEnabled });
   const ownerService = createOwnerService(prisma, { deliveryEnabled });
+  const staffInvitations = createStaffInvitationService(prisma);
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
@@ -207,6 +211,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
   // The student menu link: read-only published menus by a revocable random token, no session.
   app.use("/api/v1/public/menus", publicMenuRouter(menuShareService));
+  // A kitchen-staff invitation link: shows who invited you, grants nothing.
+  app.use("/api/v1/public/staff-invitations", publicStaffInvitationRouter(staffInvitations));
 
   // A student paying their dues: authorized by a one-order pay token, no session.
   if (razorpay) app.use("/api/v1/public/payments", razorpayPublicRouter(razorpay.service));
@@ -234,6 +240,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
+  app.use("/api/v1/messes", staffInvitationRouter(prisma, staffInvitations));
+  app.use("/api/v1/staff-invitations", staffInvitationAcceptRouter(staffInvitations));
   app.use("/api/v1/messes", connectionRouter(prisma, connections));
   app.use("/api/v1/whatsapp/owner-link", ownerLinkRouter(ownerService));
   app.use("/api/v1/messes", shortageRouter(prisma, shortageService));
@@ -245,8 +253,9 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
-  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null });
+  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null, logger: deps.logger });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
+  app.use("/api/v1/messes", studentAttendanceRouter(prisma));
   app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
   const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);
   app.use("/api/v1/messes", assistantRouter(prisma, assistantService, "mess", config.assistantRateLimit));

@@ -70,14 +70,14 @@ export function ExpensesPage() {
   const filtersOn = Boolean(filters.from || filters.to || filters.category || filters.vendor);
   const clearFilters = () => setParams(new URLSearchParams(), { replace: true });
   const [month, setMonth] = useState("");
-  const [adding, setAdding] = useState<{ scan: ReceiptScanResponse | null; n: number } | null>(null);
+  const [adding, setAdding] = useState<{ scan: ReceiptScanResponse | null; n: number; fill: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   const list = useQuery({ queryKey: [...expenseKey(messId), "list", filters], queryFn: ({ signal }) => listExpenses(messId, filters, signal) });
   const summary = useQuery({ queryKey: [...expenseKey(messId), "summary", month], queryFn: ({ signal }) => getExpenseSummary(messId, month || undefined, signal) });
   const scan = useMutation({
     mutationFn: async (photo: File) => scanReceipt(messId, await prepareReceipt(photo)),
-    onSuccess: (result) => (save.reset(), setAdding((a) => ({ scan: result, n: (a?.n ?? 0) + 1 }))),
+    onSuccess: (result) => (save.reset(), setAdding((a) => (a ? { ...a, scan: result, fill: a.fill + 1 } : { scan: result, n: 1, fill: 0 }))),
   });
   const save = useMutation({
     mutationFn: (payload: ExpensePayload) => createExpense(messId, { ...payload, receiptId: adding?.scan?.receiptId ?? null }),
@@ -96,7 +96,7 @@ export function ExpensesPage() {
             <Button onClick={() => file.current?.click()} loading={scan.isPending}>
               {scan.isPending ? "Reading receipt…" : "Scan receipt"}
             </Button>
-            <Button variant="primary" onClick={() => (save.reset(), scan.reset(), setAdding((a) => ({ scan: null, n: (a?.n ?? 0) + 1 })))}>
+            <Button variant="primary" onClick={() => (save.reset(), scan.reset(), setAdding((a) => a ?? { scan: null, n: 1, fill: 0 }))}>
               Add expense
             </Button>
           </>
@@ -141,9 +141,8 @@ export function ExpensesPage() {
           ) : null}
           <ExpenseForm
             key={adding.n}
-            initial={adding.scan ? valuesFromDraft(adding.scan.draft, today()) : emptyValues(today())}
-            check={adding.scan?.draft.check}
-            unread={adding.scan?.draft.unread}
+            initial={adding.scan && adding.fill === 0 ? valuesFromDraft(adding.scan.draft, today()) : emptyValues(today())}
+            scan={adding.scan ? { id: adding.fill, values: valuesFromDraft(adding.scan.draft, today()), flags: adding.scan.fields ?? {} } : null}
             saving={save.isPending}
             error={save.error}
             submitLabel="Save expense"

@@ -21,14 +21,30 @@ export function isoDate(year: number, month: number, day: number): string | null
   const d = new Date(Date.UTC(y, month - 1, day));
   return y >= 2000 && y <= 2100 && d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? d.toISOString().slice(0, 10) : null;
 }
+/**
+ * OCR often reads a 0 as O and a 1 as l or I inside numbers ("l4/I2/2O26", "84O.00"). Only tokens made of
+ * digit look-alikes with at least two real digits are repaired, so words ("Oil", "Illy") are left alone.
+ */
+export function repairDigits(line: string): string {
+  return line.replace(/(?<![A-Za-z])[\dOoIl|][\dOoIl|,./-]*[\dOoIl|](?![A-Za-z])/g, (token) => {
+    const digits = token.replace(/[^\d]/g, "").length;
+    return digits >= 2 ? token.replace(/[Oo]/g, "0").replace(/[Il|]/g, "1") : token;
+  });
+}
+
+const MONTH_NAME = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
 function findDate(text: string): string | null {
   const iso = /\b(20\d{2})-(\d{2})-(\d{2})\b/.exec(text);
   if (iso) return isoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   const dmy = /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b/.exec(text); // Indian receipts: day first
   // Month first ("05-25-25") is accepted only when day first is impossible, so nothing ambiguous is swapped.
   if (dmy) return isoDate(Number(dmy[3]), Number(dmy[2]), Number(dmy[1])) ?? (Number(dmy[2]) > 12 ? isoDate(Number(dmy[3]), Number(dmy[1]), Number(dmy[2])) : null);
-  const named = /\b(\d{1,2})[\s-]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,.-]*(\d{4}|\d{2})\b/i.exec(text);
-  return named ? isoDate(Number(named[3]), MONTHS.indexOf(named[2]!.toLowerCase()) + 1, Number(named[1])) : null;
+  const named = new RegExp(String.raw`\b(\d{1,2})(?:st|nd|rd|th)?[\s-]*${MONTH_NAME}[\s,.-]*(\d{4}|\d{2})\b`, "i").exec(text);
+  if (named) return isoDate(Number(named[3]), MONTHS.indexOf(named[2]!.toLowerCase()) + 1, Number(named[1]));
+  const monthFirst = new RegExp(String.raw`\b${MONTH_NAME}\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b`, "i").exec(text);
+  if (monthFirst) return isoDate(Number(monthFirst[3]), MONTHS.indexOf(monthFirst[1]!.toLowerCase()) + 1, Number(monthFirst[2]));
+  const spaced = /\b(\d{1,2})\s+(\d{1,2})\s+(20\d{2})\b/.exec(text); // "14 12 2026": a separator the OCR dropped
+  return spaced ? isoDate(Number(spaced[3]), Number(spaced[2]), Number(spaced[1])) : null;
 }
 
 /** A garbled total line ("GRAND Tora, 406g 76") is never an item, even when the word "total" itself was misread. */
@@ -36,8 +52,21 @@ const TOTAL_LIKE = /\bgrand\b|\bnet\s+(?:amt|amount|payable)\b/i;
 const NOT_AN_ITEM = /total|\b[csi]?gst\b|gstin|\bvat\b|\btax\b|\bdate\b|\bbill\b|invoice|receipt|taxable|\bhsn\b|phone|\bmob|\bph\b|thank|\bcash\b|\bupi\b|\bcard\b|change|balance|discount|round|amount|\bqty\b|\brate\b|\bpaid\b/i;
 const ITEM = new RegExp(String.raw`^(.*?[A-Za-z].*?)\s+(?:(\d{1,5}(?:\.\d{1,3})?)\s*(?:kgs?|g|gm|l|ltr|ml|pcs?|nos?|pkt)?\s*[x×@*]?\s+(?:rs\.?|₹|\$)?\s*(${MONEY})\s+)?(?:rs\.?|₹|\$)?\s*(${MONEY})\s*(?:/-)?$`, "i");
 
-/** A line that is only an amount, as printed below a "TOTAL" heading. */
-const BARE_AMOUNT = new RegExp(String.raw`^(?:rs\.?|₹|inr)?\s*${MONEY}\s*(?:/-)?$`, "i");
+const STRONG_TOTAL = /grand\s*total|net\s*(?:payable|amount|amt)|(?:amount|amt)\s*(?:payable|due)|bill\s*(?:amount|amt|total)|total\s*(?:amount|amt|payable|due)|round(?:ed)?\s*(?:off\s*)?total/i;
+const NOT_THE_TOTAL = /sub\s*-?\s*total|total\s*(?:qty|quantity|items?|tax|gst|savings?|saved|discount)|(?:qty|items?)\s*total/i;
+/** A total must be a clean amount: "840 00" (decimal point lost) is unreadable, not ₹0. */
+function totalOf(line: string | undefined): number | null {
+  if (!line || /\d\s+\d{2}\s*(?:\/-)?$/.test(line)) return null;
+  const paise = lastAmount(line);
+  return paise !== null && paise > 0 ? paise : null;
+}
+/** "TOTAL" with the amount on the next line is common on narrow receipts. */
+function totalNear(lines: string[], i: number): number | null {
+  const same = totalOf(lines[i]);
+  if (same !== null) return same;
+  const next = lines[i + 1];
+  return next && (next.match(/[A-Za-z]/g)?.length ?? 0) <= 3 ? totalOf(next) : null;
+}
 /** A pack size or count inside a name ("Sugar 5 kg 225"): then a whole number at the end of the line is a price. */
 const MEASURE = /\b\d+(?:\.\d+)?\s*(?:kgs?|g|gm|l|ltr|ml|pcs?|nos?|pkts?|dozen)\b/i;
 
@@ -51,10 +80,10 @@ function findInvoiceNumber(lines: string[]): string | null {
 }
 
 const PAYMENTS: [ExpensePaymentMethod, RegExp][] = [
-  ["UPI", /\bupi\b|g-?pay|google pay|phone ?pe|paytm|bhim/i],
-  ["CARD", /\b(?:credit|debit) card\b|\bby card\b|card payment|\bvisa\b|master ?card|rupay/i],
+  ["UPI", /\bupi\b|g-?pay|\bg\s*pay\b|google\s*pay|phone\s*pe|paytm|bhim/i],
+  ["CARD", /\b(?:credit|debit)\s*card\b|\bby card\b|\bcard\s*(?:payment|no|number|paid)|paid\s*(?:by|via|through|with)\s*card|\bvisa\b|master\s*card|rupay|\bpos\b/i],
   ["BANK_TRANSFER", /\bneft\b|\brtgs\b|\bimps\b|bank transfer/i],
-  ["CASH", /\b(?:by|in|paid|mode[: -]*) cash\b|\bcash (?:paid|received|tendered)\b|\bpaid\b.*\bcash\b/i],
+  ["CASH", /\b(?:by|in|paid|mode[: -]*) cash\b|\bcash\s*(?:paid|received|tendered|payment)\b|\bpaid\b.*\bcash\b|(?:paid|payment|mode|tender(?:ed)?)\b[^\n]{0,20}\bcash\b/i],
   ["CREDIT", /\bon credit\b|\bpayment\b.*\bdue\b|\budhaa?r\b/i],
 ];
 /** Only when the receipt names one way of paying; "Cash Memo" is a kind of bill, not a payment. */
@@ -159,7 +188,7 @@ export function fillGaps(rules: ReceiptDraft, model: ReceiptDraft): ReceiptDraft
 }
 
 export function parseReceipt(text: string, gapBefore?: readonly boolean[]): ReceiptDraft {
-  const spaced = text.split(/\r?\n/).map((l) => l.trim().replace(/\s+/g, " ")).filter(Boolean);
+  const spaced = text.split(/\r?\n/).map((l) => repairDigits(l.trim().replace(/\s+/g, " "))).filter(Boolean);
   const printed = spaced.map(tidy);
   /**
    * A decimal comma was turned into a point ("3,50" → "3.50"). That reading is a guess ("3,50" could also be a
@@ -168,12 +197,15 @@ export function parseReceipt(text: string, gapBefore?: readonly boolean[]): Rece
   const repaired = spaced.map((l) => decimalComma(groupedThousands(l)) !== groupedThousands(l));
   const unread = new Set<ReceiptField>();
   const lines = printed.map((l) => l.replace(SIGN_BEFORE, "").replace(SIGN_AFTER, "").trim());
-  const totals = lines.filter((l) => /total|net payable|net amount|amount payable/i.test(l) && !/sub\s*-?total|total\s*(qty|items?|tax|gst|savings?|discount)/i.test(l));
-  const totalLine = totals.find((l) => /grand|net payable|amount payable|net amount/i.test(l)) ?? totals.at(-1);
-  let totalPaise = totalLine ? lastAmount(totalLine) : null;
-  if (totalLine && totalPaise === null) {
-    const next = lines[lines.indexOf(totalLine) + 1];
-    if (next && BARE_AMOUNT.test(next)) totalPaise = lastAmount(next);
+  // A clearly named total beats a bare "Total"; within each, the last one wins (the bottom line).
+  let totalPaise: number | null = null;
+  let totalAt = -1;
+  for (const pattern of [STRONG_TOTAL, /\btotal\b/i]) {
+    const found = lines.flatMap((l, i) => (pattern.test(l) && !NOT_THE_TOTAL.test(l) ? [[i, totalNear(lines, i)] as const] : [])).filter((f): f is readonly [number, number] => f[1] !== null);
+    if (found.length) {
+      [totalAt, totalPaise] = found.at(-1)!;
+      break;
+    }
   }
   const taxes = lines
     .filter((l) => /\b([csi]gst|gst|vat|tax)\b/i.test(l) && !/gstin|total|invoice/i.test(l))
@@ -214,7 +246,7 @@ export function parseReceipt(text: string, gapBefore?: readonly boolean[]): Rece
 
   const draft: ReceiptDraft = {
     vendor,
-    spentOn: findDate(text),
+    spentOn: findDate(spaced.join("\n")),
     currency: detectCurrency(text),
     taxPaise: taxes.length ? taxes.reduce((a, b) => a + b, 0) : null,
     totalPaise,
@@ -228,7 +260,7 @@ export function parseReceipt(text: string, gapBefore?: readonly boolean[]): Rece
   };
 
   // Amounts whose separators were repaired are kept only when the bill's own arithmetic bears them out.
-  const totalRepaired = totalLine !== undefined && repaired[lines.indexOf(totalLine)] === true;
+  const totalRepaired = totalAt >= 0 && repaired[totalAt] === true;
   if (draft.totalPaise !== null && totalRepaired && !reconciles(draft)) {
     draft.totalPaise = null;
     unread.add("totalPaise");
@@ -316,4 +348,18 @@ export async function structureWithModel(model: AssistantModel, text: string): P
   } catch {
     return null;
   }
+}
+
+/** Checks used before a model's answer is trusted: the value has to be visible in what OCR read. */
+export const appearsInText = (text: string, value: string) => text.toLowerCase().replace(/\s+/g, " ").includes(value.toLowerCase().replace(/\s+/g, " ").trim());
+export function amountInText(text: string, paise: number): boolean {
+  const flat = repairDigits(text).replace(/,/g, "");
+  const rupees = paise / 100;
+  return [rupees.toFixed(2), Number.isInteger(rupees) ? String(rupees) : ""].some((v) => v !== "" && new RegExp(String.raw`(?<![\d.])${v.replace(".", "\\.")}(?![\d])`).test(flat));
+}
+export function dateInText(text: string, iso: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m || isoDate(Number(m[1]), Number(m[2]), Number(m[3])) !== iso) return false;
+  const flat = repairDigits(text);
+  return new RegExp(String.raw`(?<!\d)0?${Number(m[3])}(?!\d)`).test(flat) && (flat.includes(m[1]!) || flat.includes(`${m[1]!.slice(2)}`));
 }

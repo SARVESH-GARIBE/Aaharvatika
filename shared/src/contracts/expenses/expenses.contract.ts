@@ -166,7 +166,7 @@ export interface ExpenseSummaryResponse {
   foreign: ForeignTotal[];
 }
 /** The values of a scan that can be marked "please check". */
-export type ReceiptField = "vendor" | "spentOn" | "currency" | "totalPaise" | "taxPaise" | "lines" | "invoiceNumber" | "gstin";
+export type ReceiptField = "vendor" | "spentOn" | "currency" | "totalPaise" | "taxPaise" | "lines" | "invoiceNumber" | "gstin" | "paymentMethod";
 /** What was read: a suggestion for the review form, never saved by itself. */
 export interface ReceiptDraft {
   vendor: string | null;
@@ -187,10 +187,16 @@ export interface ReceiptDraft {
   /** Values that are on the receipt but could not be read reliably. They are left blank: the person types them. */
   unread: ReceiptField[];
 }
+/**
+ * MISSING: not found on the receipt. CHECK: read, but uncertain. UNREAD: on the receipt but not readable reliably, so left
+ * blank. Fields not listed were read with no doubts.
+ */
+export type ReceiptFieldFlags = Partial<Record<ReceiptField, "MISSING" | "CHECK" | "UNREAD">>;
 export interface ReceiptScanResponse {
   receiptId: string;
   status: "OK" | "LOW_QUALITY" | "FAILED";
   draft: ReceiptDraft;
+  fields: ReceiptFieldFlags;
   warnings: string[];
   /** An expense already saved from this exact image. */
   duplicateExpenseId: string | null;

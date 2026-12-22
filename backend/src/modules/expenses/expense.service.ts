@@ -16,6 +16,7 @@ import {
   type ForeignTotal,
   type ReceiptDraft,
   type ReceiptField,
+  type ReceiptFieldFlags,
   type ReceiptScanResponse,
   type ReceiptUploadRequest,
   type StockExpenseLineRequest,
@@ -31,12 +32,17 @@ import { readMessToday } from "../billing/billing-tx.js";
 import { recordStockInTx } from "../inventory/inventory.service.js";
 import type { Actor } from "../mess/mess.service.js";
 import { addDays } from "../menus/domain/calendar.js";
+import type { Logger } from "pino";
 import type { OcrEngine, OcrReading } from "./receipt-ocr.js";
 import { reliableRead } from "./receipt-checks.js";
 import { acceptPhoto, assessPhoto, forModel, forOcr, rectifyReceipt, turned } from "./receipt-image.js";
 import { mergeDrafts, reconciles } from "./receipt-merge.js";
 import { emptyDraft, fillGaps, parseReceipt, structureWithModel } from "./receipt-parser.js";
 import { readWithModel } from "./receipt-vision.js";
+
+const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+const todayOf = (clock?: () => Date) => istDay(clock?.() ?? new Date());
+const yearAgo = (clock?: () => Date) => istDay(new Date((clock?.() ?? new Date()).getTime() - 366 * 86_400_000));
 
 /**
  * The mess's expenses (messwala only). Nothing read from a receipt is saved until a person submits the reviewed form.
@@ -61,12 +67,13 @@ const view = (e: Row): ExpenseView => ({
 
 /** Below this the local reading is poor: it may be a sideways photo. */
 const POOR_OCR = 55;
-const FIELD_WORDS: Record<ReceiptField, string> = { vendor: "vendor", spentOn: "date", currency: "currency", totalPaise: "total", taxPaise: "tax", lines: "items", invoiceNumber: "invoice number", gstin: "GSTIN" };
+const FIELD_WORDS: Record<ReceiptField, string> = { vendor: "vendor", spentOn: "date", currency: "currency", totalPaise: "total", taxPaise: "tax", lines: "items", invoiceNumber: "invoice number", gstin: "GSTIN", paymentMethod: "payment method" };
 
 /** Shown when the photo cannot be read reliably. Nothing is filled in. */
 export const UNREADABLE_MESSAGE = "Unable to read this bill clearly. Please upload a sharper, well-lit image. No information has been added.";
 /** A total-only bill (no item lines) needs at least this OCR confidence to be kept. */
 const SURE_TOTAL_ONLY = 80;
+const ENGINE_SLOW_MESSAGE = "Reading the photo took too long. Please try again with a sharper, well-lit image, or enter the details yourself. No information has been added.";
 const ENGINE_FAILED_MESSAGE = "This bill could not be read just now. Please try again with a sharper, well-lit image, or enter the details yourself. No information has been added.";
 
 /** A line the OCR was not sure of is never used as a value; what it was about is said, so the person types it. */
@@ -126,7 +133,7 @@ export async function purgeAbandonedReceipts(db: Prisma.TransactionClient | Pris
 
 export function createExpenseService(
   prisma: PrismaClient,
-  deps: { ocr: OcrEngine; structurer?: AssistantModel | null; vision?: AssistantModel | null; clock?: () => Date },
+  deps: { ocr: OcrEngine; structurer?: AssistantModel | null; vision?: AssistantModel | null; clock?: () => Date; logger?: Logger },
 ) {
   const options = deps.clock ? { clock: deps.clock } : {};
 
@@ -220,7 +227,7 @@ export function createExpenseService(
       const result = { receiptId: receipt.id, duplicateExpenseId: used?.id ?? null };
       const duplicate = used ? ["This exact photo is already saved with an expense."] : [];
 
-      const refuse = (why: string): ReceiptScanResponse => ({ ...result, status: "FAILED", draft: emptyDraft(), warnings: [...duplicate, why] });
+      const refuse = (why: string): ReceiptScanResponse => ({ ...result, status: "FAILED", draft: emptyDraft(), fields: { vendor: "MISSING", spentOn: "MISSING", totalPaise: "MISSING", paymentMethod: "MISSING" }, warnings: [...duplicate, why] });
 
       // A photo nobody could read (smeared, blank, far too dark or small) is turned away before any reading, by the
       // local engine or a model, so noise is never read into values.
@@ -236,6 +243,7 @@ export function createExpenseService(
       ]);
       // A busy OCR queue only matters when nothing else read the photo.
       if (!model && local.error instanceof AppError) throw local.error;
+      if (local.error) deps.logger?.warn({ err: local.error, messId: tenant.messId, bytes: photo.data.length }, "Receipt OCR failed");
       // Only the lines the engine was sure of, word by word, are read for values.
       let reliable = reliableRead(local);
       let confidence = local.confidence;
@@ -263,7 +271,7 @@ export function createExpenseService(
           }
         }
       }
-      if (!model && !readable) return refuse(local.error ? ENGINE_FAILED_MESSAGE : UNREADABLE_MESSAGE);
+      if (!model && !readable) return refuse(local.error ? (local.error instanceof Error && /timed out/i.test(local.error.message) ? ENGINE_SLOW_MESSAGE : ENGINE_FAILED_MESSAGE) : UNREADABLE_MESSAGE);
 
       if (!model && readable && deps.structurer && (parsed.totalPaise === null || parsed.spentOn === null || parsed.vendor === null || parsed.lines.length === 0)) {
         const laidOut = await structureWithModel(deps.structurer, reliable.text);
@@ -294,6 +302,9 @@ export function createExpenseService(
       }
       draft.unread = [...unread].filter((f) => isBlank(draft, f));
 
+      // A date that cannot be right (in the future, or over a year old) is shown for checking.
+      if (draft.spentOn !== null && (draft.spentOn > todayOf(deps.clock) || draft.spentOn < yearAgo(deps.clock)) && !draft.check.includes("spentOn")) draft.check = [...draft.check, "spentOn"];
+
       const warnings = [...duplicate];
       const poor = !model && local.confidence < 60;
       if (poor) warnings.push("The photo is hard to read. Check every value.");
@@ -304,7 +315,16 @@ export function createExpenseService(
       if (draft.check.length) warnings.push(`Please check: ${draft.check.map((f) => FIELD_WORDS[f]).join(", ")}.`);
       if (draft.currency === null) warnings.push("The currency is not clear from the receipt. Choose it before saving.");
       if (draft.totalPaise !== null && draft.lines.length && !reconciles(draft)) warnings.push("The items read do not add up to the total.");
-      return { ...result, status: poor || draft.totalPaise === null || draft.unread.length ? "LOW_QUALITY" : "OK", draft, warnings };
+      // What the form marks: unread (on the bill, not readable), check (read with doubt), missing (not on the bill).
+      const fields: ReceiptFieldFlags = {};
+      const fieldValues: [ReceiptField, boolean][] = [["vendor", true], ["spentOn", true], ["totalPaise", true], ["paymentMethod", true], ["currency", true], ["taxPaise", false], ["invoiceNumber", false], ["gstin", false], ["lines", false]];
+      for (const [field, flagWhenMissing] of fieldValues) {
+        if (draft.unread.includes(field)) fields[field] = "UNREAD";
+        else if (draft.check.includes(field) && !isBlank(draft, field)) fields[field] = "CHECK";
+        else if (flagWhenMissing && isBlank(draft, field)) fields[field] = "MISSING";
+        else if (poor && !isBlank(draft, field)) fields[field] = "CHECK";
+      }
+      return { ...result, status: poor || draft.totalPaise === null || draft.unread.length ? "LOW_QUALITY" : "OK", draft, fields, warnings };
     },
 
     async image(tenant: TenantContext, receiptId: string): Promise<{ mimeType: string; data: Buffer }> {

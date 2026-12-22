@@ -47,6 +47,8 @@ model User {
   sessions    Session[]
   memberships MessMember[]
   auditLogs   AuditLog[]   @relation("AuditActor")
+  staffInvitationsCreated  StaffInvitation[] @relation("StaffInvitationCreator")
+  staffInvitationsAccepted StaffInvitation[] @relation("StaffInvitationAccepter")
 
   windowsSet      MealServiceWindow[]
   overridesEdited MenuDayOverride[]
@@ -57,6 +59,7 @@ model User {
   mealCollectionVoids    MealCollectionVoid[]
   assistantUsage         AssistantUsage[]
   attendanceMarked       StaffAttendance[]
+  studentAttendanceCreated StudentAttendance[] @relation("StudentAttendanceCreator")
 
   billingPoliciesSet       BillingPolicy[]
   billingPlanVersions      BillingPlanVersion[]
@@ -158,6 +161,7 @@ model Mess {
 
   members   MessMember[]
   auditLogs AuditLog[]
+  staffInvitations  StaffInvitation[]
 
   mealTypes        MealType[]
   serviceWindows   MealServiceWindow[]
@@ -207,6 +211,7 @@ model Mess {
   stockMovements              StockMovement[]
   assistantUsage              AssistantUsage[]
   staffAttendance             StaffAttendance[]
+  studentAttendance           StudentAttendance[]
   expenses                    Expense[]
   expenseReceipts             ExpenseReceipt[]
   inventoryBatches            InventoryBatch[]
@@ -263,9 +268,11 @@ model MessMember {
   billingOutbox     BillingOutbox[]
   billingStatements BillingStatement[]
   whatsappInvites   WhatsAppInvite[]
+  staffInvitation   StaffInvitation?
   whatsappConsents  WhatsAppConsent[]
   whatsappMessages  WhatsAppMessage[]
   staffAttendance   StaffAttendance[]
+  studentAttendance StudentAttendance[]
 
   // One membership per person per mess is a PARTIAL unique index in the migration
   // (mess_members_one_current, WHERE wrong_number_at IS NULL), which Prisma cannot declare.
@@ -1963,6 +1970,26 @@ model StaffAttendance {
   @@map("staff_attendance")
 }
 
+/// One STUDENT's attendance on one mess date (present, absent or on leave). Read-only in the app (filled by data imports); the
+/// app's real record of a student's meals is the pass-based collection, which this never touches or bills.
+model StudentAttendance {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  messId    String           @map("mess_id") @db.Uuid
+  memberId  String           @map("member_id") @db.Uuid
+  date      DateTime         @db.Date
+  status    AttendanceStatus
+  createdBy String           @map("created_by") @db.Uuid
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess    Mess       @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member  MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  creator User       @relation("StudentAttendanceCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, memberId, date])
+  @@index([messId, date])
+  @@map("student_attendance")
+}
+
 /// A sign-up waiting for its email code. No account exists until the code is verified; then the row is deleted
 /// in the same transaction that creates the user. Password and code are stored only as scrypt hashes.
 model EmailVerification {
@@ -2242,4 +2269,30 @@ model StudentBillLink {
 
   @@unique([messId, memberId])
   @@map("student_bill_links")
+}
+
+/// A kitchen-staff invitation (a one-time link). Only the hash of the link is stored. Accepting it creates the membership.
+model StaffInvitation {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  messId     String    @map("mess_id") @db.Uuid
+  name       String    @db.VarChar(100)
+  phone      String    @db.VarChar(16)
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  createdBy  String    @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
+  acceptedBy String?   @map("accepted_by") @db.Uuid
+  memberId   String?   @map("member_id") @db.Uuid
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  mess     Mess        @relation(fields: [messId], references: [id], onDelete: Restrict)
+  creator  User        @relation("StaffInvitationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  accepter User?       @relation("StaffInvitationAccepter", fields: [acceptedBy], references: [id], onDelete: Restrict)
+  member   MessMember? @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@unique([messId, memberId])
+  @@index([messId, createdAt])
+  @@map("staff_invitations")
 }
