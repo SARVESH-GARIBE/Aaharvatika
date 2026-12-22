@@ -636,7 +636,7 @@ person pressing Save does.
    it only refuses what nobody could read; doubtful photos go on to the word-by-word checks below.
 3. **Local reading** (`receipt-ocr.ts`, Tesseract, English): on a copy that is turned upright, enlarged if small,
    greyed, contrast-stretched and straightened (up to 15°). Turned copies (90/270/180°) are tried only when the first
-   reading is poor and no model will read the photo. One worker, at most four waiting (503 `OCR_BUSY`), 45 s limit.
+   reading is poor and no model is configured to read the photo. One worker, at most four waiting (503 `OCR_BUSY`), 45 s limit.
    The engine reports every word with its own confidence. **A line is used for values only if every word with a
    digit scored at least 70 and its letter-words averaged at least 60 (none under 30)** (`receipt-checks.ts`, one
    place for the limits). Other lines are never used as values; if they look like a total, tax, date, GSTIN, invoice
@@ -647,8 +647,10 @@ person pressing Save does.
    copy with the background cropped away and a tilted or angled page straightened (`rectifyReceipt`: biggest pale
    area, four corners, perspective warp). It replaces the first reading only if it adds up and the first did not (or
    it lost fewer lines). Photos that read cleanly the first time never pay for it (about 1-2 s extra otherwise).
-4. **Model reading** (`receipt-vision.ts`, only with `EXPENSE_AI_VISION=true`): one Gemini request with a copy of the
-   photo at most 1600 px. The model may answer `legible: false`, which discards its reading. Each field is validated;
+4. **Model reading** (`receipt-vision.ts`, only with `EXPENSE_AI_VISION=true`, **as a fallback**): the free local
+   reading always comes first. Gemini is asked only when that reading cannot be verified (a line was lost, or the
+   items and tax do not make the total; a clean total-only bill counts as verified), so clean receipts cost nothing.
+   One request with a copy of the photo at most 1600 px. The model may answer `legible: false`, which discards its reading. Each field is validated;
    anything malformed is dropped. A failure or timeout falls back to the local reading.
    `EXPENSE_AI_STRUCTURING=true` is the older, text-only help and is used only without vision. Valid JSON is not
    treated as correct: see the next step.
@@ -677,7 +679,7 @@ no cost in inventory.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EXPENSE_AI_VISION` | `false` | Send receipt photos to Gemini (needs `GEMINI_API_KEY`). Use a billed key: free-tier data may be used by Google. |
+| `EXPENSE_AI_VISION` | `false` | Send receipt photos to Gemini, only when the local reading cannot be verified (needs `GEMINI_API_KEY`). Use a billed key: free-tier data may be used by Google. |
 | `EXPENSE_AI_STRUCTURING` | `false` | Send only the OCR text to Gemini when the rules miss something. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model used for both. |
 

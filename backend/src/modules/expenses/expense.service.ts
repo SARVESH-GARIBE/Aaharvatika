@@ -233,16 +233,12 @@ export function createExpenseService(
       // local engine or a model, so noise is never read into values.
       if (!(await assessPhoto(photo.data)).readable) return refuse(UNREADABLE_MESSAGE);
 
-      const seen = deps.vision ? forModel(photo.data).then((jpeg) => readWithModel(deps.vision!, jpeg)) : Promise.resolve(null);
-      const [local, model] = await Promise.all([
-        readLocally(deps.ocr, photo.data, async () => (await seen) === null).then(
-          (read) => ({ ...read, error: null }),
-          (error: unknown) => ({ text: "", confidence: 0, lines: undefined, error }),
-        ),
-        seen,
-      ]);
-      // A busy OCR queue only matters when nothing else read the photo.
-      if (!model && local.error instanceof AppError) throw local.error;
+      // The free local reading comes first. The model (paid) is a fallback, asked only when the local reading cannot be
+      // verified; a sideways photo is left to it, so turned copies are only tried here when there is no model.
+      const local = await readLocally(deps.ocr, photo.data, async () => !deps.vision).then(
+        (read) => ({ ...read, error: null }),
+        (error: unknown) => ({ text: "", confidence: 0, lines: undefined, error }),
+      );
       if (local.error) deps.logger?.warn({ err: local.error, messId: tenant.messId, bytes: photo.data.length }, "Receipt OCR failed");
       // Only the lines the engine was sure of, word by word, are read for values.
       let reliable = reliableRead(local);
@@ -271,6 +267,19 @@ export function createExpenseService(
           }
         }
       }
+      // Verified locally: every line was read with confidence and the bill adds up (or is a clearly read total alone).
+      const verified =
+        !local.error && readable && reliable.dropped.length === 0 && (reconciles(parsed) || (parsed.lines.length === 0 && parsed.totalPaise !== null && confidence >= SURE_TOTAL_ONLY));
+      let model: ReceiptDraft | null = null;
+      if (!verified && deps.vision) {
+        try {
+          model = await readWithModel(deps.vision, await forModel(photo.data));
+        } catch (err) {
+          deps.logger?.warn({ err, messId: tenant.messId }, "Receipt model reading failed");
+        }
+      }
+      // A busy OCR queue only matters when nothing else read the photo.
+      if (!model && local.error instanceof AppError) throw local.error;
       if (!model && !readable) return refuse(local.error ? (local.error instanceof Error && /timed out/i.test(local.error.message) ? ENGINE_SLOW_MESSAGE : ENGINE_FAILED_MESSAGE) : UNREADABLE_MESSAGE);
 
       if (!model && readable && deps.structurer && (parsed.totalPaise === null || parsed.spentOn === null || parsed.vendor === null || parsed.lines.length === 0)) {
