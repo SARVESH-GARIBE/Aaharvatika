@@ -622,3 +622,57 @@ Rules the frontend follows:
 Vitest with jsdom and Testing Library. `fetch` is replaced by a fake that records every request
 (`src/test/fake-api.ts`), so tests check what the browser asks for and how it reacts. They run with
 no backend and no database: `npm test -w @aaharvatika/frontend`.
+
+## Receipt scanning (expenses)
+
+`POST /messes/:messId/expenses/receipts` returns a suggestion for the review form. It saves no expense; only the
+person pressing Save does.
+
+1. **Accept** (`receipt-image.ts`): JPEG, PNG, WebP or HEIC, checked by content and fully decoded; at most 4 MB and
+   8000 px. JPEG and PNG are stored as uploaded, WebP and HEIC as JPEG. The same photo scanned again reuses the
+   stored copy. The browser only shrinks photos larger than 2000 px.
+2. **Look before reading** (`assessPhoto` in `receipt-image.ts`): a photo that is smeared, blank, far too dark or
+   under 300 px is turned away at once (status `FAILED`, no reading by Tesseract or a model). The check is lenient:
+   it only refuses what nobody could read; doubtful photos go on to the word-by-word checks below.
+3. **Local reading** (`receipt-ocr.ts`, Tesseract, English): on a copy that is turned upright, enlarged if small,
+   greyed, contrast-stretched and straightened (up to 15°). Turned copies (90/270/180°) are tried only when the first
+   reading is poor and no model will read the photo. One worker, at most four waiting (503 `OCR_BUSY`), 45 s limit.
+   The engine reports every word with its own confidence. **A line is used for values only if every word with a
+   digit scored at least 70 and its letter-words averaged at least 60 (none under 30)** (`receipt-checks.ts`, one
+   place for the limits). Other lines are never used as values; if they look like a total, tax, date, GSTIN, invoice
+   number or an item, that field is left blank and listed in `draft.unread`.
+4. **Model reading** (`receipt-vision.ts`, only with `EXPENSE_AI_VISION=true`): one Gemini request with a copy of the
+   photo at most 1600 px. The model may answer `legible: false`, which discards its reading. Each field is validated;
+   anything malformed is dropped. A failure or timeout falls back to the local reading.
+   `EXPENSE_AI_STRUCTURING=true` is the older, text-only help and is used only without vision. Valid JSON is not
+   treated as correct: see the next step.
+5. **Combine and check** (`receipt-merge.ts`, `receipt-parser.ts`):
+   - A model figure (total, tax, item amount) is kept only if it is printed in the local reading's reliable text;
+     with nothing local to check against, only figures that add up are kept. The text-only structuring is checked the
+     same way (names, dates, numbers must be on the page).
+   - Vendor, date, invoice number and GSTIN stand only if the local reading has them and the model does not contradict
+     them. The model alone, or a disagreement, leaves them blank (listed in `unread`).
+   - Item and vendor names must look like words (`looksLikeName`); a GSTIN must pass its check character; an amount
+     whose decimal comma was repaired (`3,50`) is kept only if the bill adds up.
+   - A value that is trusted stays; one that is read but not corroborated is in `draft.check` ("please check").
+   - If nothing usable is left (no total, no item, no date), the scan is `FAILED` with: "Unable to read this bill
+     clearly. Please upload a sharper, well-lit image. No information has been added." and an empty draft.
+   What could not be read is null, never a default and never a guess.
+
+**Currency** comes from a printed code or symbol, or else a tax number, phone or address that makes the country
+certain. A bare `$` or `¥` stays unknown and the person chooses. It is stored per expense (`expenses.currency`,
+migration `20261231110000_expense_currency`); "paise" fields hold hundredths of that currency. Nothing is converted:
+list and monthly totals are rupees, other currencies are listed separately, and stock bought in another currency has
+no cost in inventory.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EXPENSE_AI_VISION` | `false` | Send receipt photos to Gemini (needs `GEMINI_API_KEY`). Use a billed key: free-tier data may be used by Google. |
+| `EXPENSE_AI_STRUCTURING` | `false` | Send only the OCR text to Gemini when the rules miss something. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model used for both. |
+
+Limits: the local reading knows English letters only; HEIC and very large photos cost more memory; no perspective
+correction of a photo taken at an angle. The confidence limits and the image checks were set from synthetic receipts
+and the test fixture, not from a set of real bills; tune `receipt-checks.ts` and `receipt-image.ts` against real
+ones. Name plausibility is a backstop (a random string with vowels passes it); the word confidences are the main
+defence. Handwritten bills are mostly refused or left blank by the local reading.

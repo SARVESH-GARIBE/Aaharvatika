@@ -8,7 +8,7 @@
  * In the CSV, which spreadsheet apps do evaluate, a text cell that could start a formula is neutralised.
  */
 import { crc32, deflateRawSync } from "node:zlib";
-import { EXPENSE_CATEGORY_LABELS, EXPENSE_PAYMENT_LABELS, formatQuantity, type ExpenseCategory, type ExpensePaymentMethod } from "@aaharvatika/shared";
+import { EXPENSE_CATEGORY_LABELS, EXPENSE_PAYMENT_LABELS, formatQuantity, type ExpenseCategory, type ExpenseCurrency, type ExpensePaymentMethod } from "@aaharvatika/shared";
 
 export interface ExportBill {
   id: string;
@@ -17,6 +17,7 @@ export interface ExportBill {
   spentOn: string;
   category: ExpenseCategory;
   paymentMethod: ExpensePaymentMethod;
+  currency: ExpenseCurrency;
   totalPaise: number;
   taxPaise: number;
   notes: string | null;
@@ -27,25 +28,26 @@ export interface ExportBill {
 /** A cell: text, a number (shown as given), a calendar day (YYYY-MM-DD), or empty. */
 export type Cell = string | number | { date: string } | null;
 
-const rupees = (paise: number) => paise / 100;
+/** Hundredths to the amount as written, in the bill's own currency. */
+const decimal = (paise: number) => paise / 100;
 /** Short, human-quotable reference for a bill: the random tail of its id (the head of a UUIDv7 is a timestamp). */
 export const billRef = (id: string) => `EXP-${id.replace(/-/g, "").slice(-8).toUpperCase()}`;
 
-export const ITEM_HEADERS = ["Bill ref", "Date", "Vendor", "Category", "Payment method", "Item", "Quantity", "Unit price (₹)", "Line total (₹)", "Bill tax (₹)", "Bill total (₹)"] as const;
-export const SUMMARY_HEADERS = ["Bill ref", "Expense ID", "Date", "Vendor", "Category", "Payment method", "Items", "Items total (₹)", "Tax (₹)", "Bill total (₹)", "Receipt photo", "Notes"] as const;
+export const ITEM_HEADERS = ["Bill ref", "Date", "Vendor", "Category", "Payment method", "Item", "Quantity", "Unit price", "Line total", "Bill tax", "Bill total", "Currency"] as const;
+export const SUMMARY_HEADERS = ["Bill ref", "Expense ID", "Date", "Vendor", "Category", "Payment method", "Items", "Items total", "Tax", "Bill total", "Receipt photo", "Notes", "Currency"] as const;
 
 /** One row per item; a bill with no items still gets one row, so it is never silently missing from the file. */
 export function itemRows(bills: ExportBill[]): Cell[][] {
   return bills.flatMap((b) => {
     const head = [billRef(b.id), { date: b.spentOn }, b.vendor, EXPENSE_CATEGORY_LABELS[b.category], EXPENSE_PAYMENT_LABELS[b.paymentMethod]] as Cell[];
-    const tail = [rupees(b.taxPaise), rupees(b.totalPaise)] as Cell[];
+    const tail = [decimal(b.taxPaise), decimal(b.totalPaise), b.currency] as Cell[];
     if (b.lines.length === 0) return [[...head, null, null, null, null, ...tail]];
     return b.lines.map((l) => [
       ...head,
       l.name,
       l.quantityMilli === null ? null : Number(formatQuantity(l.quantityMilli)),
-      l.unitPricePaise === null ? null : rupees(l.unitPricePaise),
-      rupees(l.amountPaise),
+      l.unitPricePaise === null ? null : decimal(l.unitPricePaise),
+      decimal(l.amountPaise),
       ...tail,
     ]);
   });
@@ -60,11 +62,12 @@ export function summaryRows(bills: ExportBill[]): Cell[][] {
     EXPENSE_CATEGORY_LABELS[b.category],
     EXPENSE_PAYMENT_LABELS[b.paymentMethod],
     b.lines.length,
-    rupees(b.lines.reduce((a, l) => a + l.amountPaise, 0)),
-    rupees(b.taxPaise),
-    rupees(b.totalPaise),
+    decimal(b.lines.reduce((a, l) => a + l.amountPaise, 0)),
+    decimal(b.taxPaise),
+    decimal(b.totalPaise),
     b.hasReceipt ? "Yes" : "No",
     b.notes,
+    b.currency,
   ]);
 }
 
@@ -191,8 +194,8 @@ function zip(files: Array<{ name: string; data: Buffer }>): Buffer {
 /** Workbook with "Bill Summary" (one row per bill) and "Item Details" (one row per item). */
 export function toXlsx(bills: ExportBill[]): Buffer {
   const utf8 = (s: string) => Buffer.from(s, "utf8");
-  const summary = sheetXml(SUMMARY_HEADERS, summaryRows(bills), [7, 8, 9], [], [6], [14, 38, 12, 28, 16, 16, 8, 16, 12, 14, 14, 40]);
-  const items = sheetXml(ITEM_HEADERS, itemRows(bills), [7, 8, 9, 10], [6], [], [14, 12, 28, 16, 16, 30, 10, 14, 14, 12, 14]);
+  const summary = sheetXml(SUMMARY_HEADERS, summaryRows(bills), [7, 8, 9], [], [6], [14, 38, 12, 28, 16, 16, 8, 16, 12, 14, 14, 40, 10]);
+  const items = sheetXml(ITEM_HEADERS, itemRows(bills), [7, 8, 9, 10], [6], [], [14, 12, 28, 16, 16, 30, 10, 14, 14, 12, 14, 10]);
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`;
   return zip([
     {

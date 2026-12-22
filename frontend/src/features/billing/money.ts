@@ -13,9 +13,10 @@ const rupees = (paise: number) => {
   return `₹${whole.toLocaleString("en-IN")}.${fraction}`;
 };
 
-/** 123456 → "₹1,234.56"; −5000 → "−₹50.00". */
-export function formatPaise(paise: number): string {
+/** 123456 → "₹1,234.56"; −5000 → "−₹50.00". Expenses may be in another currency; nothing is converted. */
+export function formatPaise(paise: number, currency = "INR"): string {
   if (!Number.isSafeInteger(paise)) return "—";
+  if (currency !== "INR") return new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(paise / 100);
   return paise < 0 ? `−${rupees(paise)}` : rupees(paise);
 }
 

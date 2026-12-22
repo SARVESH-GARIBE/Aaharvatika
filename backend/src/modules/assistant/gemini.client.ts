@@ -2,9 +2,20 @@ import type { AssistantMessage } from "@aaharvatika/shared";
 
 export interface ModelReply { text: string; inputTokens: number; outputTokens: number }
 
+export interface ModelRequest {
+  system: string;
+  messages: readonly AssistantMessage[];
+  /** A picture sent with the last message. */
+  image?: { mimeType: string; data: Buffer };
+  maxOutputTokens?: number;
+  temperature?: number;
+  /** Ask for a JSON reply. */
+  json?: boolean;
+}
+
 /** The language model behind the assistant. Injected, so tests use a fake and never call Google. */
 export interface AssistantModel {
-  generate(input: { system: string; messages: readonly AssistantMessage[] }): Promise<ModelReply>;
+  generate(input: ModelRequest): Promise<ModelReply>;
 }
 
 interface GeminiResponse {
@@ -19,16 +30,19 @@ interface GeminiResponse {
 export function createGeminiModel(options: { apiKey: string; model: string; timeoutMs?: number }): AssistantModel {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`;
   return {
-    async generate({ system, messages }) {
+    async generate({ system, messages, image, maxOutputTokens, temperature, json }) {
       const response = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": options.apiKey },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
-          contents: messages.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
-          generationConfig: { temperature: 0.2, maxOutputTokens: 600 },
+          contents: messages.map((m, i) => ({
+            role: m.role,
+            parts: [...(image && i === messages.length - 1 ? [{ inlineData: { mimeType: image.mimeType, data: image.data.toString("base64") } }] : []), { text: m.text }],
+          })),
+          generationConfig: { temperature: temperature ?? 0.2, maxOutputTokens: maxOutputTokens ?? 600, ...(json ? { responseMimeType: "application/json" } : {}) },
         }),
-        signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
+        signal: AbortSignal.timeout(options.timeoutMs ?? (image ? 30_000 : 20_000)),
       });
       if (!response.ok) throw new Error(`Gemini request failed with status ${response.status}`);
       const data = (await response.json()) as GeminiResponse;

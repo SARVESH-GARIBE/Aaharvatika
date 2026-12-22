@@ -38,6 +38,8 @@ const envSchema = z.object({
   DEMO_ACCOUNT_PASSWORD: z.string().min(10).max(128).optional(),
   /** "true" lets Gemini lay out OCR text from receipts when the built-in rules cannot (needs GEMINI_API_KEY). Off by default. */
   EXPENSE_AI_STRUCTURING: z.enum(["true", "false"]).default("false"),
+  /** "true" sends each scanned receipt PHOTO to Gemini to be read, once per scan (needs GEMINI_API_KEY). Off by default. */
+  EXPENSE_AI_VISION: z.enum(["true", "false"]).default("false"),
   /**
    * Razorpay TEST MODE payments. Deliberately not validated here: an incomplete or wrong payment configuration must
    * switch payments off (see modules/razorpay/razorpay.config.ts), never stop the app from starting.
