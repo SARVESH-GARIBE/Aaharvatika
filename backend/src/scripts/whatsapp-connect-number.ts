@@ -29,7 +29,7 @@ const prisma = createPrismaClient({ connectionString: env.DATABASE_URL, logger: 
 
 try {
   const memberships = await prisma.messMember.findMany({
-    where: { role: "MESSWALA", status: "ACTIVE", user: { email: email!.toLowerCase() }, mess: { status: "ACTIVE" } },
+    where: { role: "MESSWALA", deactivatedAt: null, user: { email: email!.toLowerCase() }, mess: { status: "ACTIVE" } },
     select: { id: true, messId: true, userId: true, mess: { select: { name: true } } },
   });
   const [own, ...others] = memberships;
