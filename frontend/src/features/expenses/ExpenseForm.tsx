@@ -2,6 +2,7 @@ import {
   createExpenseSchema,
   EXPENSE_CATEGORIES,
   EXPENSE_CATEGORY_LABELS,
+  EXPENSE_CURRENCIES,
   EXPENSE_PAYMENT_LABELS,
   EXPENSE_PAYMENT_METHODS,
   type ExpenseCategory,
@@ -23,26 +24,35 @@ export interface ExpenseValues {
   spentOn: string;
   category: ExpenseCategory;
   paymentMethod: ExpensePaymentMethod;
+  /** Empty until chosen, when a receipt did not make it clear. */
+  currency: string;
   total: string;
   tax: string;
   notes: string;
+  invoiceNumber: string;
+  gstin: string;
   lines: { key: number; id?: string; name: string; quantity: string; unitPrice: string; amount: string; stocked: boolean }[];
 }
 let nextKey = 0;
 const money = (paise: number | null) => (paise === null ? "" : paiseToInput(paise));
-export const emptyValues = (today: string): ExpenseValues => ({ vendor: "", spentOn: today, category: "GROCERY", paymentMethod: "CASH", total: "", tax: "", notes: "", lines: [] });
+export const emptyValues = (today: string): ExpenseValues => ({ vendor: "", spentOn: today, category: "GROCERY", paymentMethod: "CASH", currency: "INR", total: "", tax: "", notes: "", invoiceNumber: "", gstin: "", lines: [] });
 /** A scan only fills the form; the person reviews it and presses Save. Unread values stay empty. */
 export const valuesFromDraft = (d: ReceiptDraft, today: string): ExpenseValues => ({
   ...emptyValues(today),
   vendor: d.vendor ?? "",
   spentOn: d.spentOn ?? "",
+  currency: d.currency ?? "",
   total: money(d.totalPaise),
+  invoiceNumber: d.invoiceNumber ?? "",
+  gstin: d.gstin ?? "",
+  // Not stated on the receipt: the usual defaults stay.
+  ...(d.category ? { category: d.category } : {}),
   tax: money(d.taxPaise),
   paymentMethod: d.paymentMethod ?? "CASH", // the form needs a value; a receipt that does not say is flagged "not read"
   lines: d.lines.map((l) => ({ key: ++nextKey, name: l.name, quantity: l.quantity ?? "", unitPrice: money(l.unitPricePaise), amount: money(l.amountPaise), stocked: false })),
 });
 export const valuesFromExpense = (e: ExpenseDetailView): ExpenseValues => ({
-  vendor: e.vendor, spentOn: e.spentOn, category: e.category, paymentMethod: e.paymentMethod, total: money(e.totalPaise), tax: e.taxPaise ? money(e.taxPaise) : "", notes: e.notes ?? "",
+  vendor: e.vendor, spentOn: e.spentOn, category: e.category, paymentMethod: e.paymentMethod, currency: e.currency, total: money(e.totalPaise), tax: e.taxPaise ? money(e.taxPaise) : "", notes: e.notes ?? "", invoiceNumber: e.invoiceNumber ?? "", gstin: e.gstin ?? "",
   lines: e.lines.map((l) => ({ key: ++nextKey, id: l.id, name: l.name, quantity: l.quantity ?? "", unitPrice: money(l.unitPricePaise), amount: money(l.amountPaise), stocked: l.stock !== null })),
 });
 
@@ -52,18 +62,22 @@ export interface ScanFill {
   values: ExpenseValues;
   flags: ReceiptFieldFlags;
 }
-type Touchable = "vendor" | "spentOn" | "total" | "tax" | "category" | "paymentMethod" | "notes" | "lines";
-const FLAG_KEY: Partial<Record<Touchable, keyof ReceiptFieldFlags>> = { vendor: "vendor", spentOn: "spentOn", total: "totalPaise", tax: "taxPaise", paymentMethod: "paymentMethod" };
-const FILL_LABELS: Record<"vendor" | "spentOn" | "total" | "tax" | "paymentMethod" | "lines", string> = { vendor: "Vendor", spentOn: "Date", total: "Total", tax: "Tax", paymentMethod: "Payment method", lines: "Items" };
+type Touchable = "vendor" | "spentOn" | "total" | "tax" | "category" | "paymentMethod" | "currency" | "invoiceNumber" | "gstin" | "notes" | "lines";
+const FLAG_KEY: Partial<Record<Touchable, keyof ReceiptFieldFlags>> = { vendor: "vendor", spentOn: "spentOn", total: "totalPaise", tax: "taxPaise", paymentMethod: "paymentMethod", currency: "currency", invoiceNumber: "invoiceNumber", gstin: "gstin" };
+const FILLED = ["vendor", "spentOn", "total", "tax", "paymentMethod", "currency", "invoiceNumber", "gstin", "lines"] as const;
+const FILL_LABELS: Record<(typeof FILLED)[number], string> = { vendor: "Vendor", spentOn: "Date", total: "Total", tax: "Tax", paymentMethod: "Payment method", currency: "Currency", invoiceNumber: "Invoice number", gstin: "GSTIN", lines: "Items" };
 
 export interface ExpensePayload {
   vendor: string;
   spentOn: string;
   category: ExpenseCategory;
   paymentMethod: ExpensePaymentMethod;
+  currency: (typeof EXPENSE_CURRENCIES)[number];
   totalPaise: number;
   taxPaise: number;
   notes: string | null;
+  invoiceNumber: string | null;
+  gstin: string | null;
   lines: { id?: string; name: string; quantity: string | null; unitPricePaise: number | null; amountPaise: number }[];
   acknowledgeTotalMismatch: boolean;
   allowDuplicate: boolean;
@@ -105,7 +119,7 @@ export function ExpenseForm({ initial, scan, saving, error, submitLabel, onSubmi
     const keptNow: string[] = [];
     const next = { ...v };
     const nextFlags: ReceiptFieldFlags = { ...flags };
-    for (const k of ["vendor", "spentOn", "total", "tax", "paymentMethod", "lines"] as const) {
+    for (const k of FILLED) {
       const changed = JSON.stringify(k === "lines" ? scan.values.lines.map(({ key: _k, ...l }) => l) : scan.values[k]) !== JSON.stringify(k === "lines" ? v.lines.map(({ key: _k, ...l }) => l) : v[k]);
       if (touched.current.has(k)) {
         if (changed && (k === "lines" ? scan.values.lines.length > 0 : String(scan.values[k]).trim() !== "")) keptNow.push(FILL_LABELS[k]);
@@ -137,9 +151,12 @@ export function ExpenseForm({ initial, scan, saving, error, submitLabel, onSubmi
       spentOn: v.spentOn,
       category: v.category,
       paymentMethod: v.paymentMethod,
+      currency: v.currency as ExpensePayload["currency"],
       totalPaise: amount(v.total, "the total", true),
       taxPaise: amount(v.tax, "the tax", false),
       notes: v.notes.trim() || null,
+      invoiceNumber: v.invoiceNumber.trim() || null,
+      gstin: v.gstin.trim().toUpperCase() || null,
       lines: v.lines.map((l, i) => ({
         ...(l.id ? { id: l.id } : {}),
         name: l.name.trim(),
@@ -150,8 +167,9 @@ export function ExpenseForm({ initial, scan, saving, error, submitLabel, onSubmi
       acknowledgeTotalMismatch: ack.mismatch,
       allowDuplicate: ack.duplicate,
     };
+    if (!v.currency) found.push("Choose the currency");
     const parsed = createExpenseSchema.safeParse(payload);
-    if (!parsed.success) for (const issue of parsed.error.issues) if (issue.path[0] !== "totalPaise") found.push(issue.path[0] === "lines" ? `Item ${Number(issue.path[1]) + 1}: ${issue.message}` : issue.message);
+    if (!parsed.success) for (const issue of parsed.error.issues) if (issue.path[0] !== "totalPaise" && issue.path[0] !== "currency") found.push(issue.path[0] === "lines" ? `Item ${Number(issue.path[1]) + 1}: ${issue.message}` : issue.message);
     setProblems([...new Set(found)]);
     if (!found.length) onSubmit(payload);
   }
@@ -164,11 +182,13 @@ export function ExpenseForm({ initial, scan, saving, error, submitLabel, onSubmi
       {control}
       {flag ? (
         <p id={`${id}-flag`} className="mt-1 text-xs font-medium text-warning-800">
-          {flag === "MISSING" ? "Not found on the receipt. Please fill this in." : "Read with some doubt. Please check it."}
+          {flag === "MISSING" ? "Not found on the receipt. Please fill this in." : flag === "UNREAD" ? "Could not be read clearly. Please enter it yourself." : "Read with some doubt. Please check it."}
         </p>
       ) : null}
     </div>
   );
+  const unit = !v.currency ? "" : v.currency === "INR" ? " (₹)" : ` (${v.currency})`;
+  const sign = !v.currency || v.currency === "INR" ? "₹" : v.currency;
   const described = (id: string, flag: ReceiptFieldFlags[keyof ReceiptFieldFlags]) => (flag ? { "aria-describedby": `${id}-flag` } : {});
 
   return (
@@ -176,8 +196,21 @@ export function ExpenseForm({ initial, scan, saving, error, submitLabel, onSubmi
       <div className="grid gap-3 sm:grid-cols-2">
         {field("expense-vendor", "Vendor", <input id="expense-vendor" {...described("expense-vendor", flags.vendor)} className={inputClass} value={v.vendor} onChange={(e) => set({ vendor: e.target.value })} />, flags.vendor)}
         {field("expense-date", "Date", <input id="expense-date" type="date" {...described("expense-date", flags.spentOn)} className={inputClass} value={v.spentOn} onChange={(e) => set({ spentOn: e.target.value })} />, flags.spentOn)}
-        {field("expense-total", "Total (₹)", <input id="expense-total" inputMode="decimal" {...described("expense-total", flags.totalPaise)} className={inputClass} value={v.total} onChange={(e) => set({ total: e.target.value })} />, flags.totalPaise)}
-        {field("expense-tax", "Tax (₹)", <input id="expense-tax" inputMode="decimal" {...described("expense-tax", flags.taxPaise)} className={inputClass} value={v.tax} onChange={(e) => set({ tax: e.target.value })} />, flags.taxPaise)}
+        {field("expense-total", `Total${unit}`, <input id="expense-total" inputMode="decimal" {...described("expense-total", flags.totalPaise)} className={inputClass} value={v.total} onChange={(e) => set({ total: e.target.value })} />, flags.totalPaise)}
+        {field("expense-tax", `Tax${unit}`, <input id="expense-tax" inputMode="decimal" {...described("expense-tax", flags.taxPaise)} className={inputClass} value={v.tax} onChange={(e) => set({ tax: e.target.value })} />, flags.taxPaise)}
+        {field(
+          "expense-currency",
+          "Currency",
+          <select id="expense-currency" {...described("expense-currency", flags.currency)} className={inputClass} value={v.currency} onChange={(e) => set({ currency: e.target.value })}>
+            {v.currency ? null : <option value="">Choose…</option>}
+            {EXPENSE_CURRENCIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>,
+          flags.currency,
+        )}
         {field(
           "expense-category",
           "Category",
@@ -201,18 +234,21 @@ export function ExpenseForm({ initial, scan, saving, error, submitLabel, onSubmi
           </select>,
           flags.paymentMethod,
         )}
+        {field("expense-invoice", "Invoice number", <input id="expense-invoice" {...described("expense-invoice", flags.invoiceNumber)} className={inputClass} maxLength={40} value={v.invoiceNumber} onChange={(e) => set({ invoiceNumber: e.target.value })} />, flags.invoiceNumber)}
+        {field("expense-gstin", "GSTIN", <input id="expense-gstin" {...described("expense-gstin", flags.gstin)} className={inputClass} maxLength={15} value={v.gstin} onChange={(e) => set({ gstin: e.target.value.toUpperCase() })} />, flags.gstin)}
       </div>
       {kept.length ? <Alert tone="info">A new receipt was read, but what you entered was kept for: {kept.join(", ")}.</Alert> : null}
       {field("expense-notes", "Notes", <input id="expense-notes" className={inputClass} maxLength={500} value={v.notes} onChange={(e) => set({ notes: e.target.value })} />)}
 
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium text-charcoal">Items (optional)</legend>
+        {flags.lines === "UNREAD" ? <p className="text-xs font-medium text-warning-800">Some items could not be read clearly and were left out. Please enter them yourself.</p> : flags.lines === "CHECK" ? <p className="text-xs font-medium text-warning-800">Read with some doubt. Please check the items.</p> : null}
         {v.lines.map((l, i) => (
           <div key={l.key} className="grid grid-cols-6 gap-2 rounded-xl border border-line bg-canvas p-2">
             <input aria-label={`Item ${i + 1} name`} placeholder="Item" className={`${inputClass} col-span-6 sm:col-span-2`} disabled={l.stocked} value={l.name} onChange={(e) => setLine(l.key, { name: e.target.value })} />
             <input aria-label={`Item ${i + 1} quantity`} placeholder="Qty" inputMode="decimal" className={`${inputClass} col-span-2 sm:col-span-1`} disabled={l.stocked} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} />
-            <input aria-label={`Item ${i + 1} unit price`} placeholder="Rate ₹" inputMode="decimal" className={`${inputClass} col-span-2 sm:col-span-1`} value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
-            <input aria-label={`Item ${i + 1} amount`} placeholder="Amount ₹" inputMode="decimal" className={`${inputClass} col-span-2 sm:col-span-1`} disabled={l.stocked} value={l.amount} onChange={(e) => setLine(l.key, { amount: e.target.value })} />
+            <input aria-label={`Item ${i + 1} unit price`} placeholder={`Rate ${sign}`} inputMode="decimal" className={`${inputClass} col-span-2 sm:col-span-1`} value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
+            <input aria-label={`Item ${i + 1} amount`} placeholder={`Amount ${sign}`} inputMode="decimal" className={`${inputClass} col-span-2 sm:col-span-1`} disabled={l.stocked} value={l.amount} onChange={(e) => setLine(l.key, { amount: e.target.value })} />
             {l.stocked ? (
               <span className="col-span-6 self-center text-xs text-slate-500 sm:col-span-1">In inventory</span>
             ) : (
@@ -226,7 +262,7 @@ export function ExpenseForm({ initial, scan, saving, error, submitLabel, onSubmi
           <Button size="sm" onClick={() => set({ lines: [...v.lines, { key: ++nextKey, name: "", quantity: "", unitPrice: "", amount: "", stocked: false }] })}>
             Add item
           </Button>
-          {v.lines.length ? <p className="text-sm text-slate-600">Items: {formatPaise(itemsPaise)}</p> : null}
+          {v.lines.length ? <p className="text-sm text-slate-600">Items: {formatPaise(itemsPaise, v.currency || "INR")}</p> : null}
         </div>
       </fieldset>
 

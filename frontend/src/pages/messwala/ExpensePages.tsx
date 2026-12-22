@@ -106,7 +106,7 @@ export function ExpensesPage() {
       <input
         ref={file}
         type="file"
-        accept="image/jpeg,image/png,image/*"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
         aria-label="Receipt photo"
         className="sr-only"
         onChange={(e) => {
@@ -122,9 +122,12 @@ export function ExpensesPage() {
           <h2 className="text-base font-semibold">{adding.scan ? "Check what was read, then save" : "New expense"}</h2>
           {adding.scan ? (
             <>
-              <Alert tone={adding.scan.status === "OK" && !adding.scan.warnings.length ? "info" : "warning"} title={adding.scan.status === "FAILED" ? "The receipt could not be read" : "Nothing is saved yet"}>
+              <Alert tone={adding.scan.status === "FAILED" ? "error" : adding.scan.status === "OK" && !adding.scan.warnings.length ? "info" : "warning"} title={adding.scan.status === "FAILED" ? "This bill could not be read" : "Nothing is saved yet"}>
                 {adding.scan.warnings.join(" ") || "Compare each value with the photo."}
               </Alert>
+              <Button size="sm" loading={scan.isPending} onClick={() => file.current?.click()}>
+                Try another photo
+              </Button>
               {adding.scan.duplicateExpenseId ? (
                 <Alert tone="warning">
                   This photo was already saved.{" "}
@@ -170,6 +173,9 @@ export function ExpensesPage() {
             </li>
           ))}
         </ul>
+        {summary.data?.foreign.length ? (
+          <p className="text-sm text-slate-600">Also spent, not converted to rupees: {summary.data.foreign.map((f) => formatPaise(f.totalPaise, f.currency)).join(", ")}</p>
+        ) : null}
       </section>
 
       <section aria-label="History" className="space-y-3">
@@ -188,6 +194,7 @@ export function ExpensesPage() {
           <>
             <p className="text-sm text-slate-600">
               Total listed: {formatPaise(list.data.totalPaise)}
+              {list.data.foreign.map((f) => ` + ${formatPaise(f.totalPaise, f.currency)}`).join("")}
               {list.data.truncated ? " (newest 200 shown)" : ""}
             </p>
             <ul aria-label="Expenses" className={`${cardClass} divide-y divide-line`}>
@@ -202,7 +209,7 @@ export function ExpensesPage() {
                         {e.voided ? " · Voided" : ""}
                       </span>
                     </span>
-                    <span className="shrink-0 font-mono tabular-nums">{formatPaise(e.totalPaise)}</span>
+                    <span className="shrink-0 font-mono tabular-nums">{formatPaise(e.totalPaise, e.currency)}</span>
                   </Link>
                 </li>
               ))}
@@ -278,8 +285,10 @@ export function ExpenseDetailPage() {
         </section>
       ) : (
         <section aria-label="Details" className={`${cardClass} space-y-3 p-4 sm:p-5`}>
-          <p className="font-mono text-2xl font-semibold tabular-nums">{formatPaise(e.totalPaise)}</p>
-          {e.taxPaise ? <p className="text-sm text-slate-600">Includes tax of {formatPaise(e.taxPaise)}</p> : null}
+          <p className="font-mono text-2xl font-semibold tabular-nums">{formatPaise(e.totalPaise, e.currency)}</p>
+          {e.taxPaise ? <p className="text-sm text-slate-600">Includes tax of {formatPaise(e.taxPaise, e.currency)}</p> : null}
+          {e.invoiceNumber ? <p className="text-sm break-words text-slate-600">Invoice number: {e.invoiceNumber}</p> : null}
+          {e.gstin ? <p className="text-sm text-slate-600">GSTIN: {e.gstin}</p> : null}
           {e.notes ? <p className="text-sm break-words">{e.notes}</p> : null}
           {e.lines.length ? (
             <ul aria-label="Items" className="divide-y divide-line border-t border-line">
@@ -334,7 +343,7 @@ function Line({ line, expense, messId, onStocked }: { line: ExpenseLineView; exp
           {line.quantity ? <span className="text-slate-500"> × {line.quantity}</span> : null}
         </span>
         <span className="flex shrink-0 items-center gap-2">
-          <span className="font-mono tabular-nums">{formatPaise(line.amountPaise)}</span>
+          <span className="font-mono tabular-nums">{formatPaise(line.amountPaise, expense.currency)}</span>
           {canStock ? (
             <Button size="xs" aria-label={`Add ${line.name} to inventory`} onClick={() => setOpen(!open)}>
               Add to stock

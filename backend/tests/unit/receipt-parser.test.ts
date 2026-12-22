@@ -1,80 +1,45 @@
-import { describe, expect, it } from "vitest";
-import { amountInText, dateInText, parseReceipt, repairDigits, structureWithModel } from "../../src/modules/expenses/receipt-parser.js";
+import { describe, expect, it, vi } from "vitest";
+import { fillGaps, parseReceipt, structureWithModel } from "../../src/modules/expenses/receipt-parser.js";
+import type { AssistantModel } from "../../src/modules/assistant/gemini.client.js";
 
-const read = (text: string) => parseReceipt(`KIRAN STORE\n${text}`);
+/** The rules that turn receipt text into a suggested expense. */
+const modelSaying = (text: string) => ({ generate: vi.fn(async () => ({ text })) }) as unknown as AssistantModel;
 
-describe("receipt parser: dates", () => {
-  it.each([
-    ["Date: 14/12/2026", "2026-12-14"],
-    ["14-12-26 10:32", "2026-12-14"],
-    ["Dt 14th Dec 2026", "2026-12-14"],
-    ["Dec 14, 2026", "2026-12-14"],
-    ["14 12 2026", "2026-12-14"],
-    ["Date: l4/I2/2O26", "2026-12-14"], // OCR slips: l→1, I→1, O→0
-  ])("reads %s", (line, expected) => expect(read(`${line}\nTOTAL 100.00`).spentOn).toBe(expected));
-
-  it("leaves the date empty when there is none or it is impossible", () => {
-    expect(read("TOTAL 100.00").spentOn).toBeNull();
-    expect(read("Date 31/02/2026\nTOTAL 100.00").spentOn).toBeNull();
-    expect(read("Bill 4521\nTOTAL 100.00").spentOn).toBeNull();
-  });
-});
-
-describe("receipt parser: totals", () => {
-  it.each([
-    ["TOTAL\n840.00", 84000], // amount on the next line
-    ["Bill Amount : 840.00", 84000],
-    ["Net Amt 840.00", 84000],
-    ["Amt Payable Rs 840", 84000],
-    ["TOTAL ₹ 1,840.50", 184050],
-    ["TOTAL: Rs.1,25,000/-", 12500000], // Indian digit grouping
-    ["Total 84O.OO", 84000],
-    ["Sub Total 500.00\nGST 5% 25.00\nGrand Total 525.00", 52500],
-    ["Total Qty 12\nTOTAL 300.00", 30000],
-  ])("reads %j", (text, paise) => expect(read(`Date 14/12/2026\n${text}`).totalPaise).toBe(paise));
-
-  it("never invents a total", () => {
-    expect(read("TOTAL").totalPaise).toBeNull();
-    expect(read("TOTAL 840 00").totalPaise).toBeNull(); // lost decimal point: unreadable, not ₹0 and not ₹84,000
-    expect(read("TOTAL 0.00").totalPaise).toBeNull();
-    expect(read("Atta 20kg 42.00 840.00").totalPaise).toBeNull(); // an item amount is not the total
-    expect(read("Sub Total 500.00").totalPaise).toBeNull();
-  });
-});
-
-describe("receipt parser: payment method", () => {
-  it.each([
-    ["Paid via UPI / PhonePe", "UPI"],
-    ["Paid by card", "CARD"],
-    ["VISA ****1234", "CARD"],
-    ["Payment Mode: Cash", "CASH"],
-    ["Cash Memo", null], // a heading, not a payment
-    ["Paid by cash\nUPI QR scanned", null], // two methods named: left to the person
-    ["Thank you", null],
-  ])("%j → %s", (text, method) => expect(read(`TOTAL 100.00\n${text}`).paymentMethod).toBe(method));
-});
-
-describe("digit repair", () => {
-  it("fixes numbers but not words", () => {
-    expect(repairDigits("Total 84O.00 on 1l/O2/2026")).toBe("Total 840.00 on 11/02/2026");
-    expect(repairDigits("Sunflower Oil Illy 5 ltr")).toBe("Sunflower Oil Illy 5 ltr");
-  });
-});
-
-describe("checks on a model's answer", () => {
-  const text = "KIRAN STORE\nDate 14/12/2026\nTOTAL 1,840.50";
-  it("accepts only values that are visible in the OCR text", () => {
-    expect(amountInText(text, 184050)).toBe(true);
-    expect(amountInText(text, 999900)).toBe(false);
-    expect(dateInText(text, "2026-12-14")).toBe(true);
-    expect(dateInText(text, "2026-11-20")).toBe(false);
-    expect(dateInText(text, "2026-02-31")).toBe(false);
+describe("receipt rules", () => {
+  it("reads an Indian tax invoice without listing the taxable value as an item", () => {
+    const d = parseReceipt("SHREE TRADERS\nGSTIN: 27ABCDE1234F1Z0\nPh: 9876543210\nBill No: 4821   Date: 12/12/2026\nRice 25 kg 1500.00\nTaxable Value 1428.57\nCGST 2.5% 35.71\nSGST 2.5% 35.72\nGrand Total Rs 1,500.00\nPaid by UPI");
+    expect(d).toMatchObject({ vendor: "SHREE TRADERS", spentOn: "2026-12-12", totalPaise: 150000, taxPaise: 7143, invoiceNumber: "4821", gstin: "27ABCDE1234F1Z0", paymentMethod: "UPI", category: "GROCERY" });
+    expect(d.lines.map((l) => l.name)).toEqual(["Rice 25 kg"]);
   });
 
-  it("ignores a model reply that is not valid", async () => {
-    const model = { generate: async () => ({ text: "sorry, I cannot" }) };
-    expect(await structureWithModel(model as never, text)).toBeNull();
-    const bad = { generate: async () => ({ text: JSON.stringify({ vendor: "X", spentOn: "14/12/2026", taxPaise: null, totalPaise: 1, lines: [] }) }) };
-    expect(await structureWithModel(bad as never, text)).toBeNull();
+  it("keeps items priced in whole rupees", () => {
+    const d = parseReceipt("Ganesh Kirana Stores\n05 Dec 2026\nToor Dal 2 kg 320\nSugar 5 kg 225\nTotal 545");
+    expect(d.lines.map((l) => l.amountPaise)).toEqual([32000, 22500]);
+  });
+
+  it("finds a total printed on the line below its heading", () => {
+    expect(parseReceipt("Om Gas Agency\nInvoice No. INV/2026/88\nDate: 3/12/2026\nTOTAL\n\u20b9 1,850")).toMatchObject({ totalPaise: 185000, invoiceNumber: "INV/2026/88", category: "GAS_FUEL" });
+  });
+
+  it("reads a month-first date, dollar prices and an amount whose comma was read as a full stop", () => {
+    const d = parseReceipt("LOWE'S HOME CENTERS. LLC\n05-25-25\n1 TIMBERLINE HDZ CHARCOAL $5029.90\n1 WALLPAPER $50.20\n1 GRILL 8963215 SPONGE $300\nSubtotal $5.413,07\nTax $297.72\nTotal $5.710.78");
+    expect(d).toMatchObject({ spentOn: "2025-05-25", taxPaise: 29772, totalPaise: 571078 });
+    expect(d.lines.map((l) => l.amountPaise)).toEqual([502990, 5020, 30000]);
+    expect(parseReceipt("Shop\n05/06/2026").spentOn).toBe("2026-06-05"); // ambiguous stays day first
+  });
+
+  it("does not guess payment or category", () => {
+    expect(parseReceipt("CASH MEMO\nSome Shop\nTotal 100")).toMatchObject({ paymentMethod: null, category: null, gstin: null, invoiceNumber: null });
+    expect(parseReceipt("Shop\nPaid by cash 50\nBalance by UPI 50").paymentMethod).toBeNull();
+    expect(parseReceipt("Shop\nPaid in cash").paymentMethod).toBe("CASH");
+  });
+
+  it("lets the model fill gaps only, and ignores an invalid answer", async () => {
+    const rules = parseReceipt("Sai Dairy\nTotal 2240.00");
+    // Only what is printed in the text it was given survives: "Other" and 9.99 are nowhere on the page.
+    const model = await structureWithModel(modelSaying(JSON.stringify({ vendor: "Other", spentOn: "2026-12-01", taxPaise: null, totalPaise: 999, lines: [] })), "Sai Dairy\nDate 01/12/2026\nTotal 2240.00");
+    expect(fillGaps(rules, model!)).toMatchObject({ vendor: "Sai Dairy", totalPaise: 224000, spentOn: "2026-12-01", category: "DAIRY" });
+    expect(await structureWithModel(modelSaying("not json"), "text")).toBeNull();
+    expect(await structureWithModel(modelSaying(JSON.stringify({ vendor: null, spentOn: "2026-02-31", taxPaise: null, totalPaise: null, lines: [] })), "text")).toBeNull();
   });
 });

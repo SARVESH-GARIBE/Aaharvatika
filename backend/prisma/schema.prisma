@@ -2067,9 +2067,14 @@ model Expense {
   spentOn       DateTime             @map("spent_on") @db.Date
   category      ExpenseCategory
   paymentMethod ExpensePaymentMethod @map("payment_method")
+  /// ISO 4217; every amount of the expense is in hundredths of this currency.
+  currency      String               @default("INR") @db.Char(3)
   totalPaise    BigInt               @map("total_paise")
   taxPaise      BigInt               @default(0) @map("tax_paise")
   notes         String?              @db.VarChar(500)
+  invoiceNumber String?              @map("invoice_number") @db.VarChar(40)
+  /// The supplier's GSTIN, as printed on the bill.
+  gstin         String?              @db.VarChar(15)
   receiptId     String?              @map("receipt_id") @db.Uuid
   version       Int                  @default(1)
   voidedAt      DateTime?            @map("voided_at") @db.Timestamptz(3)

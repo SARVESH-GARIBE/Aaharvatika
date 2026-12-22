@@ -568,16 +568,16 @@ on("GET", `${M}/inventory/batches`, ({ s }) => ({
 // Expenses: a few fictional entries to look at; adding and scanning are switched off in the demo.
 const demoExpenses = (s: DemoState) =>
   ([["Demo Market Yard", "VEGETABLES", "CASH", 184_000, 1], ["Demo Wholesale Traders", "GROCERY", "UPI", 1_245_000, 4], ["Demo Gas Agency", "GAS_FUEL", "BANK_TRANSFER", 372_000, 6], ["Demo Dairy", "DAIRY", "CREDIT", 96_000, 2]] as const).map(
-    ([vendor, category, paymentMethod, totalPaise, ago], i) => ({ id: id(26, i + 1), vendor, spentOn: addDays(s.today, -ago), category, paymentMethod, totalPaise, taxPaise: 0, notes: null, hasReceipt: false, voided: false, version: 1, createdAt: at(addDays(s.today, -ago), "11:00") }),
+    ([vendor, category, paymentMethod, totalPaise, ago], i) => ({ id: id(26, i + 1), vendor, spentOn: addDays(s.today, -ago), category, paymentMethod, currency: "INR", totalPaise, taxPaise: 0, notes: null, invoiceNumber: null, gstin: null, hasReceipt: false, voided: false, version: 1, createdAt: at(addDays(s.today, -ago), "11:00") }),
   );
 on("GET", `${M}/expenses`, ({ s, query }) => {
   const items = demoExpenses(s).filter((e) => (!query["category"] || e.category === query["category"]) && (!query["vendor"] || e.vendor.toLowerCase().includes(String(query["vendor"]).toLowerCase())) && (!query["from"] || e.spentOn >= String(query["from"])) && (!query["to"] || e.spentOn <= String(query["to"])));
-  return { items, totalPaise: items.reduce((a, e) => a + e.totalPaise, 0), truncated: false };
+  return { items, totalPaise: items.reduce((a, e) => a + e.totalPaise, 0), foreign: [], truncated: false };
 });
 on("GET", `${M}/expenses/summary`, ({ s, query }) => {
   const month = str(query["month"]) ?? s.today.slice(0, 7);
   const items = demoExpenses(s).filter((e) => e.spentOn.startsWith(month));
-  return { month, totalPaise: items.reduce((a, e) => a + e.totalPaise, 0), count: items.length, byCategory: items.map((e) => ({ category: e.category, totalPaise: e.totalPaise, count: 1 })) };
+  return { month, totalPaise: items.reduce((a, e) => a + e.totalPaise, 0), count: items.length, byCategory: items.map((e) => ({ category: e.category, totalPaise: e.totalPaise, count: 1 })), foreign: [] };
 });
 on("GET", `${M}/expenses/:`, ({ s, params }) => ({ ...found(demoExpenses(s).find((e) => e.id === params[0])), receiptId: null, voidReason: null, lines: [], history: [] }));
 

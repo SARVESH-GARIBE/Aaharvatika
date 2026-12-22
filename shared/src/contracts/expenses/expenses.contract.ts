@@ -16,6 +16,10 @@ export const EXPENSE_PAYMENT_LABELS: Record<ExpensePaymentMethod, string> = {
   CASH: "Cash", UPI: "UPI", BANK_TRANSFER: "Bank transfer", CARD: "Card", CREDIT: "On credit", OTHER: "Other",
 };
 
+/** ISO 4217. Amounts in every one are stored as hundredths; nothing is ever converted from one to another. */
+export const EXPENSE_CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "CHF", "JPY", "CNY", "NPR", "LKR", "BDT", "SAR"] as const;
+export type ExpenseCurrency = (typeof EXPENSE_CURRENCIES)[number];
+
 export const EXPENSE_LIMITS = {
   maxPaise: 100_000_000_00,
   maxLines: 60,
@@ -24,7 +28,11 @@ export const EXPENSE_LIMITS = {
   /** Decoded receipt image size. */
   maxImageBytes: 4 * 1024 * 1024,
   maxDaysBack: 730,
+  maxInvoiceNumber: 40,
 } as const;
+
+/** A GST identification number: state code, the holder's PAN, entity number, "Z", check character. */
+export const GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
 /** A real calendar day: JavaScript would otherwise quietly turn 31 February into 3 March. */
 const isRealDay = (v: string) => {
@@ -52,9 +60,14 @@ const fields = {
   spentOn: date,
   category: z.enum(EXPENSE_CATEGORIES),
   paymentMethod: z.enum(EXPENSE_PAYMENT_METHODS),
+  /** Every amount of this expense is in this currency ("paise" are its hundredths). */
+  currency: z.enum(EXPENSE_CURRENCIES).default("INR"),
   taxPaise: paise.default(0),
   totalPaise: paise.refine((v) => v > 0, "Enter the total"),
   notes: text(500),
+  invoiceNumber: text(EXPENSE_LIMITS.maxInvoiceNumber),
+  /** The supplier's GSTIN, as printed on the bill. */
+  gstin: z.string().trim().toUpperCase().refine((v) => v === "" || GSTIN_PATTERN.test(v), "Enter a 15-character GSTIN").transform((v) => v || null).nullable().default(null),
   lines: z.array(expenseLineSchema).max(EXPENSE_LIMITS.maxLines).default([]),
   /** The person has seen that the items and tax do not add up to the total, and the total is right. */
   acknowledgeTotalMismatch: z.boolean().default(false),
@@ -72,8 +85,8 @@ export const stockExpenseLineSchema = z.object({
   confirmRepeat: z.boolean().optional(),
 });
 export const receiptUploadSchema = z.object({
-  mimeType: z.enum(["image/jpeg", "image/png"]),
-  /** Base64 of the image (the screen shrinks photos before sending). */
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]),
+  /** Base64 of the image (the screen shrinks large photos before sending). */
   data: z.string().min(1).max(Math.ceil(EXPENSE_LIMITS.maxImageBytes / 3) * 4),
 });
 export const expensesQuerySchema = z.object({
@@ -105,9 +118,12 @@ export interface ExpenseView {
   spentOn: string;
   category: ExpenseCategory;
   paymentMethod: ExpensePaymentMethod;
+  currency: ExpenseCurrency;
   totalPaise: number;
   taxPaise: number;
   notes: string | null;
+  invoiceNumber: string | null;
+  gstin: string | null;
   hasReceipt: boolean;
   voided: boolean;
   version: number;
@@ -129,30 +145,53 @@ export interface ExpenseDetailView extends ExpenseView {
 }
 export interface ExpenseListResponse {
   items: ExpenseView[];
-  /** Of the listed expenses, voided ones excluded. */
+  /** Of the listed expenses in rupees, voided ones excluded. */
   totalPaise: number;
+  /** Totals in other currencies, never added to the rupees. */
+  foreign: ForeignTotal[];
   /** True when older matching expenses were left out. */
   truncated: boolean;
 }
+export interface ForeignTotal {
+  currency: ExpenseCurrency;
+  totalPaise: number;
+  count: number;
+}
 export interface ExpenseSummaryResponse {
   month: string;
+  /** Rupee expenses only, as are count and byCategory. */
   totalPaise: number;
   count: number;
   byCategory: { category: ExpenseCategory; totalPaise: number; count: number }[];
+  foreign: ForeignTotal[];
 }
-/** What OCR read: a suggestion for the review form, never saved by itself. */
+/** The values of a scan that can be marked "please check". */
+export type ReceiptField = "vendor" | "spentOn" | "currency" | "totalPaise" | "taxPaise" | "lines" | "invoiceNumber" | "gstin" | "paymentMethod";
+/** What was read: a suggestion for the review form, never saved by itself. */
 export interface ReceiptDraft {
   vendor: string | null;
   spentOn: string | null;
+  /** Null when the receipt does not make it clear; the person chooses. */
+  currency: ExpenseCurrency | null;
   taxPaise: number | null;
   totalPaise: number | null;
-  /** Only when the receipt states how it was paid; otherwise null (never defaulted here). */
-  paymentMethod: ExpensePaymentMethod | null;
   lines: { name: string; quantity: string | null; unitPricePaise: number | null; amountPaise: number }[];
+  invoiceNumber: string | null;
+  gstin: string | null;
+  /** Only when the receipt says how it was paid. */
+  paymentMethod: ExpensePaymentMethod | null;
+  /** A guess from the words on the receipt, for the person to check. */
+  category: ExpenseCategory | null;
+  /** Values that were read but are not certain. A null value is missing, not uncertain. */
+  check: ReceiptField[];
+  /** Values that are on the receipt but could not be read reliably. They are left blank: the person types them. */
+  unread: ReceiptField[];
 }
-/** MISSING: not found on the receipt. CHECK: read, but uncertain. Fields not listed were read with no doubts. */
-export type ReceiptField = "vendor" | "spentOn" | "totalPaise" | "taxPaise" | "paymentMethod";
-export type ReceiptFieldFlags = Partial<Record<ReceiptField, "MISSING" | "CHECK">>;
+/**
+ * MISSING: not found on the receipt. CHECK: read, but uncertain. UNREAD: on the receipt but not readable reliably, so left
+ * blank. Fields not listed were read with no doubts.
+ */
+export type ReceiptFieldFlags = Partial<Record<ReceiptField, "MISSING" | "CHECK" | "UNREAD">>;
 export interface ReceiptScanResponse {
   receiptId: string;
   status: "OK" | "LOW_QUALITY" | "FAILED";

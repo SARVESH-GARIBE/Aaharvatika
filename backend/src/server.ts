@@ -89,6 +89,7 @@ const app = createApp({
     ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
     : {}),
   ...(env.EXPENSE_AI_STRUCTURING === "true" && env.GEMINI_API_KEY ? { receiptStructurer: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
+  ...(env.EXPENSE_AI_VISION === "true" && env.GEMINI_API_KEY ? { receiptVision: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
   config: {
     emailVerification: env.REQUIRE_EMAIL_VERIFICATION === "true",
     sessionTtlMs: env.SESSION_TTL_HOURS * 60 * 60 * 1000,

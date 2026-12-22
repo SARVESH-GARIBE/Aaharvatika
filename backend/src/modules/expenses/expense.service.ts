@@ -7,11 +7,13 @@ import {
   INVENTORY_LIMITS,
   parseQuantity,
   type CreateExpenseRequest,
+  type ExpenseCurrency,
   type ExpenseDetailView,
   type ExpenseListResponse,
   type ExpensesQuery,
   type ExpenseSummaryResponse,
   type ExpenseView,
+  type ForeignTotal,
   type ReceiptDraft,
   type ReceiptField,
   type ReceiptFieldFlags,
@@ -31,8 +33,12 @@ import { recordStockInTx } from "../inventory/inventory.service.js";
 import type { Actor } from "../mess/mess.service.js";
 import { addDays } from "../menus/domain/calendar.js";
 import type { Logger } from "pino";
-import type { OcrEngine } from "./receipt-ocr.js";
-import { amountInText, appearsInText, dateInText, parseReceipt, structureWithModel } from "./receipt-parser.js";
+import type { OcrEngine, OcrReading } from "./receipt-ocr.js";
+import { reliableRead } from "./receipt-checks.js";
+import { acceptPhoto, assessPhoto, forModel, forOcr, rectifyReceipt, turned } from "./receipt-image.js";
+import { mergeDrafts, reconciles } from "./receipt-merge.js";
+import { emptyDraft, fillGaps, parseReceipt, structureWithModel } from "./receipt-parser.js";
+import { readWithModel } from "./receipt-vision.js";
 
 const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 const todayOf = (clock?: () => Date) => istDay(clock?.() ?? new Date());
@@ -50,38 +56,72 @@ const NOT_FOUND = () => AppError.notFound("Expense not found");
 const GROCERY_CATEGORIES = new Set(["GROCERY", "VEGETABLES", "DAIRY"]);
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const toDate = (s: string) => new Date(`${s}T00:00:00.000Z`);
-const rupees = (paise: number | bigint) => `₹${(Number(paise) / 100).toFixed(2)}`;
+const money = (currency: string, paise: number | bigint) => `${currency === "INR" ? "₹" : `${currency} `}${(Number(paise) / 100).toFixed(2)}`;
 
-const SELECT = { id: true, vendor: true, spentOn: true, category: true, paymentMethod: true, totalPaise: true, taxPaise: true, notes: true, receiptId: true, voidedAt: true, voidReason: true, version: true, createdAt: true } as const;
+const SELECT = { id: true, vendor: true, spentOn: true, category: true, paymentMethod: true, currency: true, totalPaise: true, taxPaise: true, notes: true, invoiceNumber: true, gstin: true, receiptId: true, voidedAt: true, voidReason: true, version: true, createdAt: true } as const;
 type Row = Prisma.ExpenseGetPayload<{ select: typeof SELECT }>;
 const view = (e: Row): ExpenseView => ({
-  id: e.id, vendor: e.vendor, spentOn: day(e.spentOn), category: e.category, paymentMethod: e.paymentMethod, totalPaise: Number(e.totalPaise), taxPaise: Number(e.taxPaise),
-  notes: e.notes, hasReceipt: e.receiptId !== null, voided: e.voidedAt !== null, version: e.version, createdAt: e.createdAt.toISOString(),
+  id: e.id, vendor: e.vendor, spentOn: day(e.spentOn), category: e.category, paymentMethod: e.paymentMethod, currency: e.currency as ExpenseCurrency, totalPaise: Number(e.totalPaise), taxPaise: Number(e.taxPaise),
+  notes: e.notes, invoiceNumber: e.invoiceNumber, gstin: e.gstin, hasReceipt: e.receiptId !== null, voided: e.voidedAt !== null, version: e.version, createdAt: e.createdAt.toISOString(),
 });
 
-/** JPEG or PNG by content (not by what the client claims), with sane dimensions. */
-export function checkImage(data: Buffer, mimeType: string): void {
-  const bad = () => new AppError(400, "INVALID_IMAGE", "That is not a readable JPEG or PNG photo");
-  let width = 0;
-  let height = 0;
-  if (mimeType === "image/png" && data.length > 24 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
-    width = data.readUInt32BE(16);
-    height = data.readUInt32BE(20);
-  } else if (mimeType === "image/jpeg" && data.length > 4 && data[0] === 0xff && data[1] === 0xd8) {
-    for (let i = 2; i + 9 < data.length && data[i] === 0xff; ) {
-      const marker = data[i + 1]!;
-      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-        height = data.readUInt16BE(i + 5);
-        width = data.readUInt16BE(i + 7);
-        break;
-      }
-      i += 2 + data.readUInt16BE(i + 2);
-    }
+/** Below this the local reading is poor: it may be a sideways photo. */
+const POOR_OCR = 55;
+const FIELD_WORDS: Record<ReceiptField, string> = { vendor: "vendor", spentOn: "date", currency: "currency", totalPaise: "total", taxPaise: "tax", lines: "items", invoiceNumber: "invoice number", gstin: "GSTIN", paymentMethod: "payment method" };
+
+/** Shown when the photo cannot be read reliably. Nothing is filled in. */
+export const UNREADABLE_MESSAGE = "Unable to read this bill clearly. Please upload a sharper, well-lit image. No information has been added.";
+/** A total-only bill (no item lines) needs at least this OCR confidence to be kept. */
+const SURE_TOTAL_ONLY = 80;
+const ENGINE_SLOW_MESSAGE = "Reading the photo took too long. Please try again with a sharper, well-lit image, or enter the details yourself. No information has been added.";
+const ENGINE_FAILED_MESSAGE = "This bill could not be read just now. Please try again with a sharper, well-lit image, or enter the details yourself. No information has been added.";
+
+/** A line the OCR was not sure of is never used as a value; what it was about is said, so the person types it. */
+const UNREAD_HINTS: [ReceiptField, RegExp][] = [
+  ["totalPaise", /total|net payable|amount payable|net amount/i],
+  ["taxPaise", /\b[csi]?gst\b|\bvat\b|\btax\b/i],
+  ["spentOn", /\bdate\b|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}/],
+  ["gstin", /gstin/i],
+  ["invoiceNumber", /invoice|bill\s*no|receipt\s*no/i],
+  ["lines", /\d[.,]\d{2}\s*$/],
+];
+const isBlank = (d: ReceiptDraft, field: ReceiptField) => {
+  if (field === "lines") return d.lines.length === 0;
+  const value = d[field];
+  return value === null || value === undefined;
+};
+
+/** The local OCR's reading of the photo; when it is poor and nothing else will read it, turned copies are tried too. */
+async function readLocally(ocr: OcrEngine, photo: Buffer, tryTurned: () => Promise<boolean>): Promise<OcrReading> {
+  const image = await forOcr(photo);
+  let best = await ocr.recognize(image);
+  if (best.confidence >= POOR_OCR || !(await tryTurned())) return best;
+  for (const degrees of [90, 270, 180] as const) {
+    const next = await ocr.recognize(await turned(image, degrees));
+    // Only a clear improvement counts: a wrong way up also gives a low, noisy score.
+    if (next.confidence > best.confidence + 10) best = next;
+    if (best.confidence >= 70) break;
   }
-  if (width < 1 || height < 1 || width > 8000 || height > 8000) throw bad();
+  return best;
+}
+
+/** One more read of the straightened copy; a failing engine just means no second opinion. */
+async function readFlat(ocr: OcrEngine, flat: Buffer): Promise<OcrReading | null> {
+  try {
+    return await ocr.recognize(await forOcr(flat));
+  } catch {
+    return null;
+  }
 }
 
 type Input = Omit<CreateExpenseRequest, "receiptId">;
+
+/** Totals in currencies other than the rupee, each on its own. */
+const foreignTotals = (groups: { currency: string; _sum: { totalPaise: bigint | null }; _count: { _all: number } }[]): ForeignTotal[] =>
+  groups
+    .filter((g) => g.currency !== "INR")
+    .map((g) => ({ currency: g.currency as ExpenseCurrency, totalPaise: Number(g._sum.totalPaise ?? 0), count: g._count._all }))
+    .sort((a, b) => a.currency.localeCompare(b.currency));
 
 /** Photos scanned but never saved with an expense: kept a day at most, and only the newest few per mess. */
 export const MAX_UNSAVED_RECEIPTS = 10;
@@ -93,7 +133,7 @@ export async function purgeAbandonedReceipts(db: Prisma.TransactionClient | Pris
 
 export function createExpenseService(
   prisma: PrismaClient,
-  deps: { ocr: OcrEngine; structurer?: AssistantModel | null; clock?: () => Date; logger?: Logger },
+  deps: { ocr: OcrEngine; structurer?: AssistantModel | null; vision?: AssistantModel | null; clock?: () => Date; logger?: Logger },
 ) {
   const options = deps.clock ? { clock: deps.clock } : {};
 
@@ -110,10 +150,10 @@ export function createExpenseService(
     }
   }
 
-  /** The same vendor, day and total, among expenses that count. */
+  /** The same vendor, day, currency and total, among expenses that count. */
   const duplicateOf = (tx: Prisma.TransactionClient, messId: string, input: Input, exceptId?: string) =>
     tx.expense.findFirst({
-      where: { messId, voidedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}), spentOn: toDate(input.spentOn), totalPaise: BigInt(input.totalPaise), vendor: { equals: input.vendor, mode: "insensitive" } },
+      where: { messId, voidedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}), spentOn: toDate(input.spentOn), currency: input.currency, totalPaise: BigInt(input.totalPaise), vendor: { equals: input.vendor, mode: "insensitive" } },
       select: { id: true },
     });
 
@@ -168,74 +208,123 @@ export function createExpenseService(
 
     /** Stores the photo and returns what could be read from it. Saves NO expense. */
     async scan(tenant: TenantContext, input: ReceiptUploadRequest, actor: Actor): Promise<ReceiptScanResponse> {
-      const data = Buffer.from(input.data, "base64");
-      if (data.length > EXPENSE_LIMITS.maxImageBytes) throw new AppError(413, "IMAGE_TOO_LARGE", "The photo is too large");
-      checkImage(data, input.mimeType);
-      const sha256 = createHash("sha256").update(data).digest("hex");
+      const uploaded = Buffer.from(input.data, "base64");
+      if (uploaded.length > EXPENSE_LIMITS.maxImageBytes) throw new AppError(413, "IMAGE_TOO_LARGE", "The photo is too large");
+      const photo = await acceptPhoto(uploaded, input.mimeType);
+      const sha256 = createHash("sha256").update(photo.data).digest("hex");
       // Same lock as create, so a photo being attached is never removed underneath it.
       const receipt = await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`expense:${tenant.messId}`}, 0))`;
         await purgeAbandonedReceipts(tx, new Date(), tenant.messId);
+        // Reading the same photo again (a retry) reuses the stored copy.
+        const same = await tx.expenseReceipt.findFirst({ where: { messId: tenant.messId, sha256, expense: null }, select: { id: true } });
+        if (same) return same;
         const older = await tx.expenseReceipt.findMany({ where: { messId: tenant.messId, expense: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: MAX_UNSAVED_RECEIPTS - 1, select: { id: true } });
         if (older.length) await tx.expenseReceipt.deleteMany({ where: { messId: tenant.messId, id: { in: older.map((r) => r.id) }, expense: null } });
-        return tx.expenseReceipt.create({ data: { messId: tenant.messId, mimeType: input.mimeType, sha256, data: new Uint8Array(data), createdBy: actor.userId }, select: { id: true } });
+        return tx.expenseReceipt.create({ data: { messId: tenant.messId, mimeType: photo.mimeType, sha256, data: new Uint8Array(photo.data), createdBy: actor.userId }, select: { id: true } });
       });
       const used = await prisma.expense.findFirst({ where: { messId: tenant.messId, voidedAt: null, receipt: { sha256 } }, select: { id: true } });
-
-      const nothing: ReceiptDraft = { vendor: null, spentOn: null, taxPaise: null, totalPaise: null, paymentMethod: null, lines: [] };
       const result = { receiptId: receipt.id, duplicateExpenseId: used?.id ?? null };
-      const failed = (warning: string): ReceiptScanResponse => ({ ...result, status: "FAILED", draft: nothing, fields: { vendor: "MISSING", spentOn: "MISSING", totalPaise: "MISSING", paymentMethod: "MISSING" }, warnings: [warning] });
-      let ocr: { text: string; confidence: number };
-      try {
-        ocr = await deps.ocr.recognize(data);
-      } catch (err) {
-        if (err instanceof AppError) throw err;
-        deps.logger?.warn({ err, messId: tenant.messId, bytes: data.length }, "Receipt OCR failed");
-        const slow = err instanceof Error && /timed out/i.test(err.message);
-        return failed(`${slow ? "Reading the photo took too long." : "The photo could not be read."} Enter the details yourself; the photo will be kept with the expense.`);
-      }
-      if (ocr.text.replace(/\s/g, "").length < 10) {
-        return failed("No text was found. Retake the photo in good light with the whole receipt in view, or enter the details yourself.");
-      }
-      const rules = parseReceipt(ocr.text);
-      let draft: ReceiptDraft = rules;
-      const guessed = new Set<ReceiptField>();
-      // The model only fills what the rules left empty, and only with values that can be found in the OCR text.
-      if (deps.structurer && (rules.totalPaise === null || rules.spentOn === null || rules.vendor === null || rules.lines.length === 0)) {
-        const ai = await structureWithModel(deps.structurer, ocr.text);
-        if (ai) {
-          draft = { ...rules, lines: rules.lines.length ? rules.lines : ai.lines };
-          if (rules.vendor === null && ai.vendor && appearsInText(ocr.text, ai.vendor)) (draft.vendor = ai.vendor, guessed.add("vendor"));
-          if (rules.totalPaise === null && ai.totalPaise && amountInText(ocr.text, ai.totalPaise)) (draft.totalPaise = ai.totalPaise, guessed.add("totalPaise"));
-          if (rules.taxPaise === null && ai.taxPaise && amountInText(ocr.text, ai.taxPaise)) (draft.taxPaise = ai.taxPaise, guessed.add("taxPaise"));
-          if (rules.spentOn === null && ai.spentOn && dateInText(ocr.text, ai.spentOn)) (draft.spentOn = ai.spentOn, guessed.add("spentOn"));
+      const duplicate = used ? ["This exact photo is already saved with an expense."] : [];
+
+      const refuse = (why: string): ReceiptScanResponse => ({ ...result, status: "FAILED", draft: emptyDraft(), fields: { vendor: "MISSING", spentOn: "MISSING", totalPaise: "MISSING", paymentMethod: "MISSING" }, warnings: [...duplicate, why] });
+
+      // A photo nobody could read (smeared, blank, far too dark or small) is turned away before any reading, by the
+      // local engine or a model, so noise is never read into values.
+      if (!(await assessPhoto(photo.data)).readable) return refuse(UNREADABLE_MESSAGE);
+
+      const seen = deps.vision ? forModel(photo.data).then((jpeg) => readWithModel(deps.vision!, jpeg)) : Promise.resolve(null);
+      const [local, model] = await Promise.all([
+        readLocally(deps.ocr, photo.data, async () => (await seen) === null).then(
+          (read) => ({ ...read, error: null }),
+          (error: unknown) => ({ text: "", confidence: 0, lines: undefined, error }),
+        ),
+        seen,
+      ]);
+      // A busy OCR queue only matters when nothing else read the photo.
+      if (!model && local.error instanceof AppError) throw local.error;
+      if (local.error) deps.logger?.warn({ err: local.error, messId: tenant.messId, bytes: photo.data.length }, "Receipt OCR failed");
+      // Only the lines the engine was sure of, word by word, are read for values.
+      let reliable = reliableRead(local);
+      let confidence = local.confidence;
+      let readable = reliable.text.replace(/\s/g, "").length >= 10;
+      let parsed: ReceiptDraft = readable ? parseReceipt(reliable.text, reliable.gapBefore) : emptyDraft();
+
+      // Rescue pass: a reading that does not add up (or lost lines) gets one more try on a copy with the background
+      // cropped away and a tilted page straightened. The new reading is used only if it is clearly the better one:
+      // it must add up, and the first must not. Clean photos never get here, so they pay nothing.
+      if (!local.error && !(readable && reliable.dropped.length === 0 && reconciles(parsed))) {
+        const flat = await rectifyReceipt(photo.data);
+        if (flat) {
+          const second = await readFlat(deps.ocr, flat);
+          if (second) {
+            const again = reliableRead(second);
+            const secondText = again.text.replace(/\s/g, "").length >= 10;
+            const next = secondText ? parseReceipt(again.text, again.gapBefore) : emptyDraft();
+            const firstAddsUp = readable && reconciles(parsed);
+            if (reconciles(next) && (!firstAddsUp || again.dropped.length < reliable.dropped.length)) {
+              reliable = again;
+              confidence = second.confidence;
+              readable = secondText;
+              parsed = next;
+            }
+          }
         }
       }
+      if (!model && !readable) return refuse(local.error ? (local.error instanceof Error && /timed out/i.test(local.error.message) ? ENGINE_SLOW_MESSAGE : ENGINE_FAILED_MESSAGE) : UNREADABLE_MESSAGE);
 
-      const warnings: string[] = [];
-      const fields: ReceiptFieldFlags = {};
-      const hard = ocr.confidence < 60;
-      if (hard) warnings.push("The photo is hard to read. Check every value.");
-      const letters = (draft.vendor?.match(/[A-Za-z]/g)?.length ?? 0) / Math.max(1, draft.vendor?.replace(/\s/g, "").length ?? 1);
-      if (draft.vendor === null) fields.vendor = "MISSING";
-      else if (hard || guessed.has("vendor") || letters < 0.8) fields.vendor = "CHECK";
-      if (draft.spentOn === null) fields.spentOn = "MISSING";
-      else if (hard || guessed.has("spentOn") || draft.spentOn > todayOf(deps.clock) || draft.spentOn < yearAgo(deps.clock)) fields.spentOn = "CHECK";
-      if (draft.totalPaise === null) fields.totalPaise = "MISSING";
-      else if (hard || guessed.has("totalPaise")) fields.totalPaise = "CHECK";
-      if (draft.taxPaise !== null && (hard || guessed.has("taxPaise"))) fields.taxPaise = "CHECK";
-      if (draft.paymentMethod === null) fields.paymentMethod = "MISSING";
-      else if (hard) fields.paymentMethod = "CHECK";
-      const sum = draft.lines.reduce((a, l) => a + l.amountPaise, 0);
-      if (draft.totalPaise !== null && draft.lines.length && Math.abs(sum + (draft.taxPaise ?? 0) - draft.totalPaise) > EXPENSE_LIMITS.totalTolerancePaise && Math.abs(sum - draft.totalPaise) > EXPENSE_LIMITS.totalTolerancePaise) {
-        warnings.push("The items read do not add up to the total.");
-        fields.totalPaise ??= "CHECK";
+      if (!model && readable && deps.structurer && (parsed.totalPaise === null || parsed.spentOn === null || parsed.vendor === null || parsed.lines.length === 0)) {
+        const laidOut = await structureWithModel(deps.structurer, reliable.text);
+        if (laidOut) parsed = fillGaps(parsed, laidOut);
       }
-      if (draft.totalPaise === null) warnings.push("The total was not found.");
-      if (draft.spentOn === null) warnings.push("The date was not found.");
-      else if (fields.spentOn === "CHECK" && (draft.spentOn > todayOf(deps.clock) || draft.spentOn < yearAgo(deps.clock))) warnings.push("The date read looks wrong. Check it.");
-      if (guessed.size) warnings.push("Some values were laid out by the assistant from the receipt text. Check them.");
-      return { ...result, status: hard || draft.totalPaise === null ? "LOW_QUALITY" : "OK", draft, fields, warnings };
+      const draft = mergeDrafts(parsed, model, confidence, reliable.text);
+
+      // Without a model to cross-check, a reading is kept only if it adds up: the items and tax make the total, or
+      // (a bill with no item lines) a total read cleanly on a clearly legible photo. Anything else is blank.
+      if (!model) {
+        const cleanTotalOnly = draft.lines.length === 0 && draft.totalPaise !== null && reliable.dropped.length === 0 && confidence >= SURE_TOTAL_ONLY;
+        if (!reconciles(draft) && !cleanTotalOnly) return refuse(UNREADABLE_MESSAGE);
+      }
+
+      // Nothing usable (no total, no item, no date) is not a partial reading: it is an unreadable bill.
+      if (draft.totalPaise === null && draft.lines.length === 0 && draft.spentOn === null) return refuse(UNREADABLE_MESSAGE);
+
+      // What the engine saw but was not sure of stays blank, and the person is told what it was.
+      const unread = new Set(draft.unread);
+      for (const line of reliable.dropped) {
+        const hint = UNREAD_HINTS.find(([, re]) => re.test(line));
+        if (hint && isBlank(draft, hint[0])) unread.add(hint[0]);
+        // A tax line that was lost may have been half of the tax (CGST without SGST): a partial figure is not kept.
+        if (UNREAD_HINTS[1]![1].test(line) && draft.taxPaise !== null) {
+          draft.taxPaise = null;
+          unread.add("taxPaise");
+        }
+      }
+      draft.unread = [...unread].filter((f) => isBlank(draft, f));
+
+      // A date that cannot be right (in the future, or over a year old) is shown for checking.
+      if (draft.spentOn !== null && (draft.spentOn > todayOf(deps.clock) || draft.spentOn < yearAgo(deps.clock)) && !draft.check.includes("spentOn")) draft.check = [...draft.check, "spentOn"];
+
+      const warnings = [...duplicate];
+      const poor = !model && local.confidence < 60;
+      if (poor) warnings.push("The photo is hard to read. Check every value.");
+      if (draft.unread.length) warnings.push(`Could not be read clearly, so left blank: ${draft.unread.map((f) => FIELD_WORDS[f]).join(", ")}. Please enter ${draft.unread.length > 1 ? "them" : "it"} yourself, or upload a sharper photo.`);
+      const expected: ReceiptField[] = ["vendor", "spentOn", "totalPaise", "lines"];
+      const missing = expected.filter((f) => isBlank(draft, f) && !draft.unread.includes(f)).map((f) => FIELD_WORDS[f]);
+      if (missing.length) warnings.push(`Not found on the receipt: ${missing.join(", ")}.`);
+      if (draft.check.length) warnings.push(`Please check: ${draft.check.map((f) => FIELD_WORDS[f]).join(", ")}.`);
+      if (draft.currency === null) warnings.push("The currency is not clear from the receipt. Choose it before saving.");
+      if (draft.totalPaise !== null && draft.lines.length && !reconciles(draft)) warnings.push("The items read do not add up to the total.");
+      // What the form marks: unread (on the bill, not readable), check (read with doubt), missing (not on the bill).
+      const fields: ReceiptFieldFlags = {};
+      const fieldValues: [ReceiptField, boolean][] = [["vendor", true], ["spentOn", true], ["totalPaise", true], ["paymentMethod", true], ["currency", true], ["taxPaise", false], ["invoiceNumber", false], ["gstin", false], ["lines", false]];
+      for (const [field, flagWhenMissing] of fieldValues) {
+        if (draft.unread.includes(field)) fields[field] = "UNREAD";
+        else if (draft.check.includes(field) && !isBlank(draft, field)) fields[field] = "CHECK";
+        else if (flagWhenMissing && isBlank(draft, field)) fields[field] = "MISSING";
+        else if (poor && !isBlank(draft, field)) fields[field] = "CHECK";
+      }
+      return { ...result, status: poor || draft.totalPaise === null || draft.unread.length ? "LOW_QUALITY" : "OK", draft, fields, warnings };
     },
 
     async image(tenant: TenantContext, receiptId: string): Promise<{ mimeType: string; data: Buffer }> {
@@ -251,20 +340,25 @@ export function createExpenseService(
         ...(q.category ? { category: q.category } : {}),
         ...(q.vendor ? { vendor: { contains: q.vendor, mode: "insensitive" } } : {}),
       };
-      const [rows, sum] = await Promise.all([
+      const [rows, sums] = await Promise.all([
         prisma.expense.findMany({ where, orderBy: [{ spentOn: "desc" }, { id: "desc" }], take: 201, select: SELECT }),
-        prisma.expense.aggregate({ where: { ...where, voidedAt: null }, _sum: { totalPaise: true } }),
+        prisma.expense.groupBy({ by: ["currency"], where: { ...where, voidedAt: null }, _sum: { totalPaise: true }, _count: { _all: true } }),
       ]);
-      return { items: rows.slice(0, 200).map(view), totalPaise: Number(sum._sum.totalPaise ?? 0), truncated: rows.length > 200 };
+      const rupeeTotal = Number(sums.find((g) => g.currency === "INR")?._sum.totalPaise ?? 0);
+      return { items: rows.slice(0, 200).map(view), totalPaise: rupeeTotal, foreign: foreignTotals(sums), truncated: rows.length > 200 };
     },
 
     async summary(tenant: TenantContext, month: string | undefined): Promise<ExpenseSummaryResponse> {
       const of = month ?? (await readMessToday(prisma, tenant.messId, options)).businessDate.slice(0, 7);
       const from = toDate(`${of}-01`);
       const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1));
-      const groups = await prisma.expense.groupBy({ by: ["category"], where: { messId: tenant.messId, voidedAt: null, spentOn: { gte: from, lt: to } }, _sum: { totalPaise: true }, _count: { _all: true } });
+      const where = { messId: tenant.messId, voidedAt: null, spentOn: { gte: from, lt: to } };
+      const [groups, others] = await Promise.all([
+        prisma.expense.groupBy({ by: ["category"], where: { ...where, currency: "INR" }, _sum: { totalPaise: true }, _count: { _all: true } }),
+        prisma.expense.groupBy({ by: ["currency"], where: { ...where, currency: { not: "INR" } }, _sum: { totalPaise: true }, _count: { _all: true } }),
+      ]);
       const byCategory = groups.map((g) => ({ category: g.category, totalPaise: Number(g._sum.totalPaise ?? 0), count: g._count._all })).sort((a, b) => b.totalPaise - a.totalPaise);
-      return { month: of, totalPaise: byCategory.reduce((a, c) => a + c.totalPaise, 0), count: byCategory.reduce((a, c) => a + c.count, 0), byCategory };
+      return { month: of, totalPaise: byCategory.reduce((a, c) => a + c.totalPaise, 0), count: byCategory.reduce((a, c) => a + c.count, 0), byCategory, foreign: foreignTotals(others) };
     },
 
     async create(tenant: TenantContext, input: CreateExpenseRequest, actor: Actor): Promise<ExpenseDetailView> {
@@ -283,14 +377,14 @@ export function createExpenseService(
         if (twin) throw new AppError(409, "POSSIBLE_DUPLICATE", "An expense with this vendor, date and total already exists", { expenseId: twin.id });
         const created = await tx.expense.create({
           data: {
-            messId: tenant.messId, vendor: input.vendor, spentOn: toDate(input.spentOn), category: input.category, paymentMethod: input.paymentMethod,
-            totalPaise: BigInt(input.totalPaise), taxPaise: BigInt(input.taxPaise), notes: input.notes, receiptId: input.receiptId, createdBy: actor.userId,
+            messId: tenant.messId, vendor: input.vendor, spentOn: toDate(input.spentOn), category: input.category, paymentMethod: input.paymentMethod, currency: input.currency,
+            totalPaise: BigInt(input.totalPaise), taxPaise: BigInt(input.taxPaise), notes: input.notes, invoiceNumber: input.invoiceNumber, gstin: input.gstin, receiptId: input.receiptId, createdBy: actor.userId,
           },
           select: { id: true },
         });
         if (input.lines.length) await tx.expenseLine.createMany({ data: input.lines.map((l, i) => ({ ...lineData(tenant.messId, l, i), expenseId: created.id })) });
-        await revise(tx, tenant.messId, created.id, 1, "CREATED", [`Added ${rupees(input.totalPaise)} paid to ${input.vendor}`], actor);
-        await audit(tx, "expense.created", tenant, actor, created.id, { vendor: input.vendor, totalPaise: input.totalPaise, spentOn: input.spentOn });
+        await revise(tx, tenant.messId, created.id, 1, "CREATED", [`Added ${money(input.currency, input.totalPaise)} paid to ${input.vendor}`], actor);
+        await audit(tx, "expense.created", tenant, actor, created.id, { vendor: input.vendor, totalPaise: input.totalPaise, currency: input.currency, spentOn: input.spentOn });
         return created.id;
       });
       return get(tenant, id);
@@ -305,7 +399,7 @@ export function createExpenseService(
         if (before.version !== input.expectedVersion) throw AppError.conflict("EXPENSE_CHANGED", "This expense was changed meanwhile. Reload and try again");
         const lines = await tx.expenseLine.findMany({ where: { messId: tenant.messId, expenseId: id }, orderBy: { position: "asc" } });
         // Asked only when the correction CHANGES what identifies it, not on every later edit of a confirmed twin.
-        const identityChanged = before.vendor.toLowerCase() !== input.vendor.toLowerCase() || day(before.spentOn) !== input.spentOn || Number(before.totalPaise) !== input.totalPaise;
+        const identityChanged = before.vendor.toLowerCase() !== input.vendor.toLowerCase() || day(before.spentOn) !== input.spentOn || before.currency !== input.currency || Number(before.totalPaise) !== input.totalPaise;
         if (identityChanged && !input.allowDuplicate) {
           const twin = await duplicateOf(tx, tenant.messId, input, id);
           if (twin) throw new AppError(409, "POSSIBLE_DUPLICATE", "An expense with this vendor, date and total already exists", { expenseId: twin.id });
@@ -321,7 +415,7 @@ export function createExpenseService(
         }
         await tx.expense.update({
           where: { messId_id: { messId: tenant.messId, id } },
-          data: { vendor: input.vendor, spentOn: toDate(input.spentOn), category: input.category, paymentMethod: input.paymentMethod, totalPaise: BigInt(input.totalPaise), taxPaise: BigInt(input.taxPaise), notes: input.notes, version: before.version + 1 },
+          data: { vendor: input.vendor, spentOn: toDate(input.spentOn), category: input.category, paymentMethod: input.paymentMethod, currency: input.currency, totalPaise: BigInt(input.totalPaise), taxPaise: BigInt(input.taxPaise), notes: input.notes, invoiceNumber: input.invoiceNumber, gstin: input.gstin, version: before.version + 1 },
         });
         await tx.expenseLine.deleteMany({ where: { messId: tenant.messId, expenseId: id, id: { notIn: [...kept.keys()] } } });
         for (const [i, l] of input.lines.entries()) {
@@ -335,14 +429,17 @@ export function createExpenseService(
         note("Date", day(before.spentOn), input.spentOn);
         note("Category", EXPENSE_CATEGORY_LABELS[before.category], EXPENSE_CATEGORY_LABELS[input.category]);
         note("Paid by", EXPENSE_PAYMENT_LABELS[before.paymentMethod], EXPENSE_PAYMENT_LABELS[input.paymentMethod]);
-        note("Total", rupees(before.totalPaise), rupees(input.totalPaise));
-        note("Tax", rupees(before.taxPaise), rupees(input.taxPaise));
+        note("Currency", before.currency, input.currency);
+        note("Total", money(before.currency, before.totalPaise), money(input.currency, input.totalPaise));
+        note("Tax", money(before.currency, before.taxPaise), money(input.currency, input.taxPaise));
         note("Notes", before.notes ?? "", input.notes ?? "");
-        const describe = (name: string, qty: number | null, amount: number) => `${name}${qty === null ? "" : ` × ${formatQuantity(qty)}`} ${rupees(amount)}`;
+        note("Invoice number", before.invoiceNumber ?? "", input.invoiceNumber ?? "");
+        note("GSTIN", before.gstin ?? "", input.gstin ?? "");
+        const describe = (currency: string, name: string, qty: number | null, amount: number) => `${name}${qty === null ? "" : ` × ${formatQuantity(qty)}`} ${money(currency, amount)}`;
         note(
           "Items",
-          lines.map((l) => describe(l.name, l.quantityMilli === null ? null : Number(l.quantityMilli), Number(l.amountPaise))).join("; "),
-          input.lines.map((l) => describe(l.name, l.quantity === null ? null : parseQuantity(l.quantity), l.amountPaise)).join("; "),
+          lines.map((l) => describe(before.currency, l.name, l.quantityMilli === null ? null : Number(l.quantityMilli), Number(l.amountPaise))).join("; "),
+          input.lines.map((l) => describe(input.currency, l.name, l.quantity === null ? null : parseQuantity(l.quantity), l.amountPaise)).join("; "),
         );
         await revise(tx, tenant.messId, id, before.version + 1, "EDITED", changes, actor);
         await audit(tx, "expense.updated", tenant, actor, id, { vendor: input.vendor, totalPaise: input.totalPaise, previousTotalPaise: Number(before.totalPaise) });
@@ -395,7 +492,7 @@ export function createExpenseService(
           tx,
           tenant,
           input.itemId,
-          { kind: "PURCHASE", quantity: input.quantity, occurredOn, expiresOn: input.expiresOn ?? null, costPaise: Number(line.amountPaise), supplier: expense.vendor, reason: `Expense: ${line.name}`.slice(0, 300) },
+          { kind: "PURCHASE", quantity: input.quantity, occurredOn, expiresOn: input.expiresOn ?? null, costPaise: expense.currency === "INR" ? Number(line.amountPaise) : null, supplier: expense.vendor, reason: `Expense: ${line.name}`.slice(0, 300) },
           actor,
         );
         await tx.expenseLine.update({ where: { id: line.id }, data: { stockMovementId: movementId } });

@@ -45,6 +45,7 @@ export interface TestAppOptions {
   assistantModel?: AssistantModel;
   emailSender?: EmailSender;
   ocr?: OcrEngine;
+  receiptVision?: import("../../src/modules/assistant/gemini.client.js").AssistantModel;
   upiCipher?: UpiCipher;
   razorpay?: { client: RazorpayClient; messIds: readonly string[] };
 }
@@ -60,6 +61,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     ...(options.assistantModel ? { assistantModel: options.assistantModel } : {}),
     ...(options.emailSender ? { emailSender: options.emailSender } : {}),
     ...(options.ocr ? { ocr: options.ocr } : {}),
+    ...(options.receiptVision ? { receiptVision: options.receiptVision } : {}),
     ...(options.upiCipher ? { upiCipher: options.upiCipher } : {}),
     ...(options.razorpay ? { razorpay: options.razorpay } : {}),
   });

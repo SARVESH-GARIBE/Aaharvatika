@@ -8,6 +8,7 @@ const bill = (over: Partial<ExportBill> = {}): ExportBill => ({
   spentOn: "2026-12-12",
   category: "GROCERY",
   paymentMethod: "UPI",
+  currency: "INR",
   totalPaise: 320000,
   taxPaise: 0,
   notes: null,
@@ -49,7 +50,7 @@ describe("expense export: rows", () => {
   it("makes one row per item with the bill reference, and repeats bill-level tax and total on each", () => {
     const rows = itemRows([bill({ taxPaise: 9688 })]);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toEqual([billRef(bill().id), { date: "2026-12-12" }, "Shree Ganesh Traders", "Groceries", "UPI", "Basmati Rice", 25, 72, 1800, 96.88, 3200]);
+    expect(rows[0]).toEqual([billRef(bill().id), { date: "2026-12-12" }, "Shree Ganesh Traders", "Groceries", "UPI", "Basmati Rice", 25, 72, 1800, 96.88, 3200, "INR"]);
     expect(rows[1]?.[6]).toBe(10.5); // 10.500 → 10.5
   });
 
@@ -61,7 +62,7 @@ describe("expense export: rows", () => {
 
   it("summarises one row per bill: item count, items total, tax, total, receipt photo", () => {
     const [row] = summaryRows([bill({ taxPaise: 100, notes: "Monthly" })]);
-    expect(row).toEqual([billRef(bill().id), bill().id, { date: "2026-12-12" }, "Shree Ganesh Traders", "Groceries", "UPI", 2, 3200, 1, 3200, "Yes", "Monthly"]);
+    expect(row).toEqual([billRef(bill().id), bill().id, { date: "2026-12-12" }, "Shree Ganesh Traders", "Groceries", "UPI", 2, 3200, 1, 3200, "Yes", "Monthly", "INR"]);
   });
 
   it("references a bill by the random tail of its id, not the timestamp head", () => {
@@ -72,10 +73,10 @@ describe("expense export: rows", () => {
 describe("expense export: CSV", () => {
   it("has a header, BOM, CRLF line ends, and plain amounts", () => {
     const csv = toCsv([bill()]);
-    expect(csv.startsWith("\uFEFFBill ref,Date,Vendor,Category,Payment method,Item,Quantity,Unit price (₹),Line total (₹),Bill tax (₹),Bill total (₹)\r\n")).toBe(true);
+    expect(csv.startsWith("\uFEFFBill ref,Date,Vendor,Category,Payment method,Item,Quantity,Unit price,Line total,Bill tax,Bill total,Currency\r\n")).toBe(true);
     const lines = csv.trim().split("\r\n");
     expect(lines).toHaveLength(3);
-    expect(lines[1]).toBe("EXP-FFFF0001,2026-12-12,Shree Ganesh Traders,Groceries,UPI,Basmati Rice,25,72,1800,0,3200");
+    expect(lines[1]).toBe("EXP-FFFF0001,2026-12-12,Shree Ganesh Traders,Groceries,UPI,Basmati Rice,25,72,1800,0,3200,INR");
     expect(lines[2]).toContain(",Toor Dal,10.5,133.33,1400,");
   });
 
@@ -91,7 +92,7 @@ describe("expense export: CSV", () => {
     expect(csv).toContain("'+cmd");
     expect(csv).toContain("'-1+1");
     expect(csv).toContain("'@SUM(A1)");
-    expect(csv.split("\r\n")[1]).toMatch(/,1,1,1,0,3200$/); // quantity 1, unit price 1, line total 1: real numbers, not quoted
+    expect(csv.split("\r\n")[1]).toMatch(/,1,1,1,0,3200,INR$/); // quantity 1, unit price 1, line total 1: real numbers, not quoted
   });
 
   it("handles many bills (multi-bill export) in order", () => {
@@ -114,7 +115,7 @@ describe("expense export: XLSX", () => {
     const items = files["xl/worksheets/sheet2.xml"]!;
     expect(items).toContain("Basmati Rice");
     expect(items).toContain("<v>10.5</v>");
-    expect(items).toContain('<autoFilter ref="A1:K3"/>');
+    expect(items).toContain('<autoFilter ref="A1:L3"/>');
     for (const xml of Object.values(files)) expect(xml.startsWith("<?xml")).toBe(true);
   });
 
@@ -132,6 +133,6 @@ describe("expense export: XLSX", () => {
 
   it("is well-formed for an empty export too", () => {
     const files = unzip(toXlsx([]));
-    expect(files["xl/worksheets/sheet1.xml"]).toContain('<dimension ref="A1:L1"/>');
+    expect(files["xl/worksheets/sheet1.xml"]).toContain('<dimension ref="A1:M1"/>');
   });
 });

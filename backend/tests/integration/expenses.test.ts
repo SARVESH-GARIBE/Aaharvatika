@@ -1,4 +1,6 @@
+import { EXPENSE_LIMITS } from "@aaharvatika/shared";
 import { readFileSync } from "node:fs";
+import sharp from "sharp";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MAX_UNSAVED_RECEIPTS, purgeAbandonedReceipts } from "../../src/modules/expenses/expense.service.js";
@@ -14,7 +16,7 @@ afterAll(() => prisma.$disconnect());
 const photo = readFileSync(new URL("../fixtures/receipt.png", import.meta.url));
 const TEXT = `SHREE GANESH TRADERS
 Market Yard, Pune
-GSTIN: 27ABCDE1234F1Z5
+GSTIN: 27ABCDE1234F1Z0
 Date: 12/12/2026 Bill No: 4411
 Item Qty Rate Amount
 Basmati Rice 25 72.00 1800.00
@@ -32,7 +34,9 @@ let ocrText: string | Error = TEXT;
 const fake: OcrEngine = { recognize: async () => { if (ocrText instanceof Error) throw ocrText; return { text: ocrText, confidence: 90 }; } };
 let server: World["server"];
 const boss = () => as(server, w.boss);
-const upload = (data = photo) => boss().post(`${base}/receipts`, { mimeType: "image/png", data: data.toString("base64") });
+const upload = (data = photo, mimeType = "image/png") => boss().post(`${base}/receipts`, { mimeType, data: data.toString("base64") });
+/** A different photo with the same content: the same bytes would reuse the stored copy. */
+const variant = (n: number) => sharp(photo).extend({ right: n, background: "#fff" }).png().toBuffer();
 
 beforeAll(async () => {
   w = await buildWorld(prisma);
@@ -50,7 +54,8 @@ const expense = (over: Record<string, unknown> = {}) => ({
 describe("receipt reading", () => {
   it("parses an Indian receipt: vendor, date, items, taxes and total", () => {
     expect(parseReceipt(TEXT)).toEqual({
-      vendor: "SHREE GANESH TRADERS", spentOn: "2026-12-12", taxPaise: 19376, totalPaise: 406876, paymentMethod: null,
+      vendor: "SHREE GANESH TRADERS", spentOn: "2026-12-12", currency: "INR", taxPaise: 19376, totalPaise: 406876,
+      invoiceNumber: "4411", gstin: "27ABCDE1234F1Z0", paymentMethod: null, category: "GROCERY", check: [], unread: [],
       lines: [
         { name: "Basmati Rice", quantity: "25", unitPricePaise: 7200, amountPaise: 180000 },
         { name: "Toor Dal", quantity: "10", unitPricePaise: 14000, amountPaise: 140000 },
@@ -83,13 +88,13 @@ describe("receipt reading", () => {
 
   it("flags every value that is missing or uncertain, and never fills the gaps", async () => {
     const clean = await upload();
-    expect(clean.body.fields).toEqual({ paymentMethod: "MISSING" }); // the receipt does not say how it was paid
+    expect(clean.body.fields).toEqual({ vendor: "CHECK", paymentMethod: "MISSING" }); // a name read by the engine alone is shown for checking; the receipt does not say how it was paid
     ocrText = "KIRAN STORE\nAtta 840.00\nTOTAL 840.00";
     const noDate = (await upload()).body;
     expect(noDate).toMatchObject({ status: "OK", draft: { spentOn: null, totalPaise: 84000 }, fields: { spentOn: "MISSING" } });
-    expect(noDate.warnings).toContain("The date was not found.");
+    expect(noDate.warnings.join(" ")).toContain("Not found on the receipt: date");
     ocrText = "KIRAN STORE\nDate 14/12/2026\nAtta";
-    expect((await upload()).body).toMatchObject({ status: "LOW_QUALITY", draft: { totalPaise: null }, fields: { totalPaise: "MISSING" } });
+    expect((await upload()).body).toMatchObject({ status: "FAILED", draft: { totalPaise: null }, fields: { totalPaise: "MISSING" } }); // items with no total do not add up: nothing is kept
     ocrText = "KIRAN STORE\nDate 14/12/2020\nTOTAL 840.00\nPaid by UPI";
     expect((await upload()).body).toMatchObject({ draft: { paymentMethod: "UPI" }, fields: { spentOn: "CHECK" } }); // years old: read, but doubtful
     ocrText = TEXT;
@@ -238,10 +243,256 @@ describe("saving, correcting and stocking", () => {
     const unsaved = () => prisma.expenseReceipt.count({ where: { messId: w.messA, expense: null } });
     const attached = await saved();
     expect(attached).toBeGreaterThan(0);
-    for (let i = 0; i < MAX_UNSAVED_RECEIPTS + 3; i += 1) expect((await upload()).status).toBe(201);
+    for (let i = 0; i < MAX_UNSAVED_RECEIPTS + 3; i += 1) expect((await upload(await variant(i + 1))).status).toBe(201);
     expect([await unsaved(), await saved()]).toEqual([MAX_UNSAVED_RECEIPTS, attached]);
     expect(await purgeAbandonedReceipts(prisma)).toBe(0);
     expect(await purgeAbandonedReceipts(prisma, new Date(Date.now() + 25 * 3_600_000))).toBe(MAX_UNSAVED_RECEIPTS);
     expect([await unsaved(), await saved()]).toEqual([0, attached]);
+  });
+});
+
+describe("invoice number, GSTIN and failed scans", () => {
+  it("saves, corrects and checks them", async () => {
+    const made = await boss().post(base, expense({ vendor: "Om Gas", invoiceNumber: " INV/88 ", gstin: "27abcde1234f1z5", allowDuplicate: true }));
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(made.body).toMatchObject({ invoiceNumber: "INV/88", gstin: "27ABCDE1234F1Z5" });
+    expect((await boss().post(base, expense({ gstin: "12345", allowDuplicate: true }))).status).toBe(400);
+    const changed = await boss().put(`${base}/${made.body.id}`, expense({ vendor: "Om Gas", invoiceNumber: "INV/89", gstin: "", expectedVersion: 1 }));
+    expect(changed.body).toMatchObject({ invoiceNumber: "INV/89", gstin: null });
+    expect(JSON.stringify(changed.body.history)).toContain("Invoice number: INV/88");
+  });
+
+  it("an oversized photo is refused", async () => {
+    server = buildTestApp({ prisma, ocr: fake }).app as unknown as World["server"]; // fresh upload allowance
+    const big = Buffer.concat([photo, Buffer.alloc(EXPENSE_LIMITS.maxImageBytes)]);
+    expect((await upload(big)).status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+const fresh = (receiptVision?: Parameters<typeof buildTestApp>[0] extends infer O ? (O extends { receiptVision?: infer V } ? V : never) : never, ocr: OcrEngine = fake) => {
+  server = buildTestApp({ prisma, ocr, ...(receiptVision ? { receiptVision } : {}) }).app as unknown as World["server"]; // also a fresh upload allowance
+};
+const modelSaying = (reply: () => string) => ({ generate: async () => ({ text: reply(), inputTokens: 0, outputTokens: 0 }) });
+
+describe("currency", () => {
+  it("is stored, kept out of the rupee totals, shown in the history, and never converted", async () => {
+    fresh();
+    const rupeesBefore = (await boss().get(base)).body.totalPaise;
+    const monthBefore = (await boss().get(`${base}/summary`)).body.totalPaise;
+    const dollars = await boss().post(base, expense({ vendor: "Import Co", currency: "USD", totalPaise: 1234, lines: [{ name: "Spice", quantity: "1", amountPaise: 1234 }] }));
+    expect(dollars.status, JSON.stringify(dollars.body)).toBe(201);
+    expect(dollars.body).toMatchObject({ currency: "USD", totalPaise: 1234 });
+    expect(JSON.stringify(dollars.body.history)).toContain("USD 12.34");
+
+    const list = (await boss().get(base)).body;
+    expect(list.totalPaise).toBe(rupeesBefore);
+    expect(list.foreign).toEqual([{ currency: "USD", totalPaise: 1234, count: 1 }]);
+    const summary = (await boss().get(`${base}/summary`)).body;
+    expect(summary.totalPaise).toBe(monthBefore);
+    expect(summary.foreign).toEqual([{ currency: "USD", totalPaise: 1234, count: 1 }]);
+
+    // The same vendor, day and figure in rupees is a different expense; in dollars again it is a twin.
+    const same = { vendor: "Import Co", totalPaise: 1234, lines: [] };
+    expect((await boss().post(base, expense(same))).body.currency).toBe("INR");
+    expect((await boss().post(base, expense({ ...same, currency: "USD" }))).body.error.code).toBe("POSSIBLE_DUPLICATE");
+    expect((await boss().post(base, expense({ currency: "XXX" }))).status).toBe(400);
+
+    // Stock bought in another currency has no rupee cost.
+    const { body: item } = await boss().post(`/api/v1/messes/${w.messA}/inventory/items`, { name: "Imported spice", unit: "KG", lowStockLevel: null });
+    expect((await boss().post(`${base}/${dollars.body.id}/lines/${dollars.body.lines[0].id}/stock`, { itemId: item.id, quantity: "1" })).status).toBe(201);
+    expect((await prisma.stockMovement.findFirstOrThrow({ where: { itemId: item.id } })).costPaise).toBeNull();
+  });
+});
+
+describe("retries, repeats and other messes", () => {
+  it("reuses the stored photo on a retry, also when two arrive together, and saves it once", async () => {
+    fresh();
+    const picture = await variant(40);
+    const [a, b] = await Promise.all([upload(picture), upload(picture)]);
+    expect(a.body.receiptId).toBe(b.body.receiptId);
+    expect((await upload(picture)).body.receiptId).toBe(a.body.receiptId);
+    const save = () => boss().post(base, expense({ vendor: "Together", totalPaise: 777, lines: [], receiptId: a.body.receiptId }));
+    const saved = await Promise.all([save(), save()]);
+    expect(saved.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await prisma.expense.count({ where: { messId: w.messA, vendor: "Together" } })).toBe(1);
+    const again = await upload(picture);
+    expect(again.body.duplicateExpenseId).toBe(saved.find((r) => r.status === 201)!.body.id);
+    expect(again.body.warnings[0]).toContain("already saved");
+  });
+
+  it("keeps each mess's photos to itself", async () => {
+    fresh();
+    const picture = await variant(41);
+    const mine = (await upload(picture)).body.receiptId;
+    const other = `/api/v1/messes/${w.messB}/expenses`;
+    const theirs = await as(server, w.bossB).post(`${other}/receipts`, { mimeType: "image/png", data: picture.toString("base64") });
+    expect(theirs.body.receiptId).not.toBe(mine);
+    expect(theirs.body.duplicateExpenseId).toBeNull();
+    expect((await as(server, w.bossB).get(`${other}/receipts/${mine}/image`)).status).toBe(404);
+    expect((await as(server, w.bossB).post(other, expense({ receiptId: mine }))).status).toBe(404);
+    expect((await as(server, w.bossB).post(`${base}/receipts`, { mimeType: "image/png", data: picture.toString("base64") })).status).toBeGreaterThanOrEqual(403);
+  });
+});
+
+describe("photo formats and the model's reading", () => {
+  const answer = JSON.stringify({ vendor: "Lowe's", spentOn: "2025-05-25", currency: "USD", total: "125.50", tax: "5.50", items: [{ name: "Grill sponge", quantity: "2", amount: "120.00" }] });
+
+  it("accepts WebP as JPEG and refuses a cut-off file", async () => {
+    fresh();
+    const scanned = await upload(await sharp(photo).webp().toBuffer(), "image/webp");
+    expect(scanned.status, JSON.stringify(scanned.body)).toBe(201);
+    const image = await boss().get(`${base}/receipts/${scanned.body.receiptId}/image`);
+    expect(image.headers["content-type"]).toBe("image/jpeg");
+    expect((await upload(photo.subarray(0, 500))).body.error.code).toBe("INVALID_IMAGE");
+  });
+
+  it("uses the model, falls back to the local OCR, and survives either failing", async () => {
+    let reply = () => answer;
+    // The local reading prints the same bill the model sees: the model is checked against it.
+    const LOWES = "LOWE'S\n05/25/2025\nGrill sponge 120.00\nTax 5.50\nTotal $125.50";
+    let local = () => ({ text: LOWES, confidence: 90 });
+    const ocr: OcrEngine = { recognize: async () => local() };
+    fresh(modelSaying(() => reply()), ocr);
+    const before = await prisma.expense.count({ where: { messId: w.messA } });
+    expect((await upload(await variant(42))).body.draft).toMatchObject({ vendor: "Lowe's", currency: "USD", totalPaise: 12550 });
+
+    local = () => {
+      throw new Error("engine broke");
+    };
+    // The model alone is not enough for who and when: those stay blank. Figures that add up are kept.
+    const alone = (await upload(await variant(43))).body;
+    expect(alone).toMatchObject({ status: "LOW_QUALITY", draft: { vendor: null, spentOn: null, totalPaise: 12550, check: ["currency"], unread: ["vendor", "spentOn"] } });
+    expect(alone.warnings.join(" ")).toContain("left blank: vendor, date");
+
+    reply = () => {
+      throw new Error("timed out");
+    };
+    expect((await upload(await variant(44))).body).toMatchObject({ status: "FAILED", draft: { totalPaise: null, currency: null } });
+    // With the model failing, a poor first reading is still tried turned (a sideways photo).
+    let reads = 0;
+    local = () => (++reads === 1 ? { text: "~~~~~~~~~~~~", confidence: 30 } : { text: TEXT, confidence: 90 });
+    expect((await upload(await variant(46))).body.draft).toMatchObject({ totalPaise: 406876 });
+    expect(reads).toBe(2);
+    local = () => ({ text: TEXT, confidence: 90 });
+    expect((await upload(await variant(45))).body.draft).toMatchObject({ vendor: "SHREE GANESH TRADERS", totalPaise: 406876 });
+    expect(await prisma.expense.count({ where: { messId: w.messA } })).toBe(before);
+  });
+});
+
+describe("unclear photos", () => {
+  const SAID = "Unable to read this bill clearly. Please upload a sharper, well-lit image. No information has been added.";
+  type Said = [string, number];
+  const line = (...words: Said[]) => ({ words: words.map(([text, confidence]) => ({ text, confidence })) });
+  const engine = (lines: ReturnType<typeof line>[], confidence = 70): OcrEngine => ({
+    recognize: async () => ({ text: lines.map((l) => l.words.map((x) => x.text).join(" ")).join("\n"), confidence, lines }),
+  });
+  const expensesNow = () => prisma.expense.count({ where: { messId: w.messA } });
+
+  it("turns a smeared photo away before any reading, fills nothing, and says so", async () => {
+    let reads = 0;
+    fresh(undefined, { recognize: async () => (reads += 1, { text: TEXT, confidence: 90 }) });
+    const before = await expensesNow();
+    const result = await upload(await sharp(photo).blur(14).png().toBuffer());
+    expect(result.status).toBe(201);
+    expect(result.body).toMatchObject({ status: "FAILED", warnings: [SAID], draft: { vendor: null, spentOn: null, totalPaise: null, taxPaise: null, lines: [], gstin: null, invoiceNumber: null, check: [], unread: [] } });
+    expect(reads).toBe(0);
+    expect(await expensesNow()).toBe(before);
+  });
+
+  it("reads nothing from a bill whose every line the engine doubted", async () => {
+    fresh(undefined, engine([
+      line(["SHANA", 53], ["KIDANA", 0], ["STORE", 81]),
+      line(["Rice", 92], ["5", 63], ["290.00", 40]),
+      line(["TOTAL", 96], ["044.24", 33]),
+    ], 56));
+    const result = await upload(await variant(60));
+    expect(result.body).toMatchObject({ status: "FAILED", warnings: [SAID], draft: { vendor: null, totalPaise: null, lines: [] } });
+  });
+
+  it("blanks the whole bill when the items read cannot be matched to a total", async () => {
+    fresh(undefined, engine([
+      line(["SHREE", 95], ["GANESH", 95], ["TRADERS", 95]),
+      line(["Date:", 95], ["12/12/2026", 95]),
+      line(["Basmati", 95], ["Rice", 95], ["25", 95], ["72.00", 95], ["1800.00", 95]),
+      line(["Toor", 95], ["Dal", 95], ["10", 95], ["140.00", 95], ["1400.00", 95]),
+      line(["GRAND", 95], ["TOTAL", 95], ["4068.76", 40]),
+    ]));
+    const result = (await upload(await variant(61))).body;
+    expect(result).toMatchObject({ status: "FAILED", warnings: [SAID], draft: { vendor: null, totalPaise: null, lines: [] } });
+  });
+
+  it("keeps a bill whose items add up to the total, and leaves a doubtful vendor and date blank", async () => {
+    fresh(undefined, engine([
+      line(["SHANA", 53], ["KIDANA", 0], ["STORE", 81]),
+      line(["Date:", 95], ["12/12/2026", 30]),
+      line(["Basmati", 95], ["Rice", 95], ["25", 95], ["72.00", 95], ["1800.00", 95]),
+      line(["Toor", 95], ["Dal", 95], ["10", 95], ["140.00", 95], ["1400.00", 95]),
+      line(["TOTAL", 95], ["3200.00", 95]),
+    ]));
+    const result = (await upload(await variant(63))).body;
+    expect(result.status).toBe("LOW_QUALITY");
+    expect(result.draft).toMatchObject({ vendor: null, spentOn: null, totalPaise: 320000, unread: expect.arrayContaining(["vendor", "spentOn"]) });
+    expect(result.draft.lines).toHaveLength(2);
+  });
+
+  it("does not take a vendor from below a header line that was lost", async () => {
+    fresh(undefined, engine([
+      line(["SHANA", 53], ["KIDANA", 0], ["STORE", 81]),
+      line(["Market", 95], ["Yard,", 95], ["Pune", 95]),
+      line(["Basmati", 95], ["Rice", 95], ["25", 95], ["72.00", 95], ["1800.00", 95]),
+      line(["TOTAL", 95], ["1800.00", 95]),
+    ]));
+    const result = (await upload(await variant(64))).body;
+    expect(result.draft.vendor).toBeNull();
+    expect(result.draft.unread).toContain("vendor");
+  });
+
+  it("drops a tax figure when another tax line was lost, so half a tax is never shown", async () => {
+    fresh(undefined, engine([
+      line(["SHREE", 95], ["GANESH", 95], ["TRADERS", 95]),
+      line(["Basmati", 95], ["Rice", 95], ["25", 95], ["72.00", 95], ["1800.00", 95]),
+      line(["Toor", 95], ["Dal", 95], ["10", 95], ["140.00", 95], ["1400.00", 95]),
+      line(["CGST", 95], ["80.00", 95]),
+      line(["SGST", 95], ["80.0O", 30]),
+      line(["TOTAL", 95], ["3200.00", 95]),
+    ]));
+    const result = (await upload(await variant(65))).body;
+    expect(result.draft).toMatchObject({ totalPaise: 320000, taxPaise: null });
+    expect(result.draft.unread).toContain("taxPaise");
+  });
+
+  it("keeps a clean bill that has a total and no item lines", async () => {
+    fresh(undefined, engine([
+      line(["SHREE", 95], ["GAS", 95], ["AGENCY", 95]),
+      line(["Date:", 95], ["12/12/2026", 95]),
+      line(["TOTAL", 95], ["950.00", 95]),
+    ], 90));
+    expect((await upload(await variant(66))).body).toMatchObject({ draft: { totalPaise: 95000, lines: [] } });
+  });
+
+  it("straightens a tilted photo on a table and reads it with the real engine", async () => {
+    fresh(undefined, createTesseractOcr());
+    const meta = await sharp(photo).metadata();
+    const tilted = await sharp(photo).rotate(9, { background: "#4a4a4a" }).extend({ top: 120, bottom: 120, left: 120, right: 120, background: "#4a4a4a" }).png().toBuffer();
+    expect(meta.width).toBeGreaterThan(0);
+    const result = (await upload(tilted)).body;
+    expect(result.draft).toMatchObject({ totalPaise: 406876 });
+  }, 120_000);
+
+  it("with the real engine, a photo blurred past reading yields nothing, and a lightly blurred one still reads", async () => {
+    fresh(undefined, createTesseractOcr());
+    const hopeless = (await upload(await sharp(photo).blur(3).png().toBuffer())).body;
+    expect(hopeless).toMatchObject({ status: "FAILED", warnings: [SAID], draft: { vendor: null, spentOn: null, totalPaise: null, taxPaise: null, lines: [], gstin: null } });
+    const light = (await upload(await sharp(photo).blur(1.5).png().toBuffer())).body;
+    expect(light.draft).toMatchObject({ vendor: "SHREE GANESH TRADERS", spentOn: "2026-12-12", totalPaise: 406876 });
+  }, 120_000);
+
+  it("lets the person retry with a clearer photo after one was turned away", async () => {
+    fresh();
+    const first = (await upload(await sharp(photo).blur(14).png().toBuffer())).body;
+    expect(first.status).toBe("FAILED");
+    const second = (await upload(await variant(62))).body;
+    expect(second).toMatchObject({ status: "OK", draft: { totalPaise: 406876 } });
+    expect(second.receiptId).not.toBe(first.receiptId);
   });
 });

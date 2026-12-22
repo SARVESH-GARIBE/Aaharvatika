@@ -132,6 +132,8 @@ export interface AppDependencies {
   ocr?: OcrEngine;
   /** Optional language model to lay out receipt TEXT when the rules cannot (EXPENSE_AI_STRUCTURING). */
   receiptStructurer?: AssistantModel;
+  /** Reads receipt photos (EXPENSE_AI_VISION). */
+  receiptVision?: AssistantModel;
   emailSender?: EmailSender;
   /** The assistant's language model (Gemini). Absent: the assistant reports itself disabled. */
   assistantModel?: AssistantModel;
@@ -251,7 +253,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
-  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null, logger: deps.logger });
+  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null, logger: deps.logger });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
   app.use("/api/v1/messes", studentAttendanceRouter(prisma));
   app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));

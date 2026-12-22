@@ -6,9 +6,17 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { Worker } from "tesseract.js";
 import { AppError } from "../../shared/errors/app-error.js";
+import type { OcrLine } from "./receipt-checks.js";
 
+export interface OcrReading {
+  text: string;
+  /** The engine's average confidence over the whole page (0-100). */
+  confidence: number;
+  /** Line by line with each word's own confidence. Absent from an engine that does not report it. */
+  lines?: OcrLine[];
+}
 export interface OcrEngine {
-  recognize(image: Buffer): Promise<{ text: string; confidence: number }>;
+  recognize(image: Buffer): Promise<OcrReading>;
 }
 
 export function createTesseractOcr(options: { timeoutMs?: number; maxWaiting?: number } = {}): OcrEngine {
@@ -36,10 +44,13 @@ export function createTesseractOcr(options: { timeoutMs?: number; maxWaiting?: n
     try {
       worker ??= start();
       const result = await Promise.race([
-        worker.then((w) => w.recognize(image)),
+        worker.then((w) => w.recognize(image, {}, { text: true, blocks: true })),
         new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("OCR timed out")), timeoutMs))),
       ]);
-      return { text: result.data.text, confidence: result.data.confidence };
+      const lines: OcrLine[] = (result.data.blocks ?? []).flatMap((block) =>
+        block.paragraphs.flatMap((paragraph) => paragraph.lines.map((line) => ({ words: line.words.map((w) => ({ text: w.text, confidence: w.confidence })) }))),
+      );
+      return { text: result.data.text, confidence: result.data.confidence, lines };
     } catch (err) {
       await discard();
       throw err;
