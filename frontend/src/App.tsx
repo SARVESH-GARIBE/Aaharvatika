@@ -35,6 +35,7 @@ const InventoryPage = lazyPage(loadInventoryPage, "InventoryPage");
 const InventoryItemPage = lazyPage(loadInventoryPage, "InventoryItemPage");
 const PublishedMenuPage = lazyPage(() => import("./pages/messwala/PublishedMenuPage"), "PublishedMenuPage");
 const StudentMenuLinkPage = lazyPage(() => import("./pages/messwala/StudentMenuLinkPage"), "StudentMenuLinkPage");
+const JoinStaffPage = lazyPage(() => import("./pages/public/JoinStaffPage"), "JoinStaffPage");
 const PublicMenuPage = lazyPage(() => import("./pages/public/PublicMenuPage"), "PublicMenuPage");
 const BillPage = lazyPage(() => import("./pages/public/BillPage"), "BillPage");
 const KitchenCollectPage = lazyPage(() => import("./pages/kitchen/KitchenCollectPage"), "KitchenCollectPage");
@@ -93,6 +94,8 @@ export function AppRoutes() {
         <Route path="/demo/student" element={<DemoStudentPage />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}
         <Route path="/menu/:token" element={<PublicMenuPage />} />
+        {/* Kitchen staff: accepting an invitation from their messwala. Reading needs no account; joining does. */}
+        <Route path="/join-staff/:token" element={<JoinStaffPage />} />
         {/* Students: their bill and the UPI QR to pay it, by the link their mess sends; the token is after the #. */}
         <Route path="/pay" element={<BillPage />} />
         <Route element={<RequireAuth />}>
