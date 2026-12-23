@@ -103,8 +103,8 @@ describe("the Import CSV page", () => {
     const api = signedIn();
     api.on("GET", `${BASE}/status`, ok({ enabled: true, eligible: true }));
     renderApp(`/m/${MESS_A}/students/import`);
-    expect((await screen.findAllByText("Import Students (Name + Mobile Number CSV)")).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Import students" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Import students from a file" })).toBeTruthy();
+    expect(screen.getByLabelText("Student file")).toBeTruthy();
     expect(await screen.findByLabelText("Demo data file")).toBeTruthy();
   });
 
@@ -112,7 +112,7 @@ describe("the Import CSV page", () => {
     const api = signedIn();
     api.on("GET", `${BASE}/status`, ok({ enabled: true, eligible: false }));
     renderApp(`/m/${MESS_A}/students/import`);
-    expect((await screen.findAllByText("Import Students (Name + Mobile Number CSV)")).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("region", { name: "Import students from a file" })).toBeTruthy();
     await waitFor(() => expect(api.callsTo("GET", `${BASE}/status`).length).toBeGreaterThan(0));
     expect(screen.queryByLabelText("Demo data file")).toBeNull();
   });
@@ -184,7 +184,7 @@ describe("choosing several files", () => {
     const api = signedIn();
     api.on("GET", `${BASE}/status`, ok({ enabled: true, eligible: true }));
     renderApp(`/m/${MESS_A}/students/import`);
-    expect(await screen.findByRole("button", { name: "Import students" })).toBeTruthy();
+    expect(await screen.findByLabelText("Student file")).toBeTruthy();
     expect((await screen.findAllByText("Import Full Mess Dataset")).length).toBeGreaterThan(0);
   });
 });

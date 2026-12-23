@@ -1,16 +1,13 @@
 import { IMAGES } from "../../lib/images";
 import {
   MAHARASHTRA_CITIES,
-  MAX_IMPORT_ROWS,
   PERMISSIONS,
   serviceWindowRequestSchema,
-  type ImportRowResult,
-  type ImportStudentsResponse,
   type MealTypeResponse,
   type MemberResponse,
   type StaffRole,
 } from "@aaharvatika/shared";
-import { useId, useState, type ChangeEvent } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
@@ -20,18 +17,18 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { SearchableSelect } from "../../components/ui/SearchableSelect";
 import { ListSkeleton } from "../../components/ui/Skeleton";
-import { backLinkClass, cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
+import { backLinkClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { FormDialog, Section, Select, TextInput } from "../../features/billing/ui";
-import { parseStudentCsv, STUDENT_CSV_TEMPLATE } from "../../features/mess/csv";
 import { InviteKitchenStaffDialog, PendingStaffInvitations } from "../../features/staff-invitations/StaffInvitations";
-import { useMembers, useMenuSettings, useMessProfile, useSetupActions, useStaffActions, useStudentSetupActions } from "../../features/mess/mess.queries";
+import { useMembers, useMenuSettings, useMessProfile, useSetupActions, useStaffActions } from "../../features/mess/mess.queries";
 import { useAllMealTypes } from "../../features/publishing/publishing.queries";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon } from "../../components/ui/icons";
 import { useTemplates } from "../../features/templates/templates.queries";
 import { describeError } from "../../lib/errors";
 import { useMess } from "../../routes/mess-context";
+import { StudentImportWorkflow } from "../../features/student-import/StudentImportWorkflow";
 import { ImportWorkflow } from "./DemoImportPage";
 
 function ErrorNote({ error }: { error: unknown }) {
@@ -479,21 +476,10 @@ function RoleDialog({ title, initial, pending, error, submitLabel, onClose, onSa
 
 // ── CSV import ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** The file's text (FileReader works in every browser we support, including older ones without Blob.text()). */
-function readText(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsText(file);
-  });
-}
-
-const STATUS_TONE = { ENROLLED: "success", SKIPPED: "warning", FAILED: "danger" } as const;
 
 /**
- * Bulk enrollment from a CSV file (name, phone). The browser only reads the file; the server validates and enrolls
- * every row on its own with the single-enrollment rules, and reports each row. Larger files go in parts of 500.
+ * Bulk enrollment from a PDF, scanned PDF, XLSX, CSV or photo. The server reads the file into rows the messwala can
+ * edit; on confirmation it checks them again and enrolls each on its own with the single-enrollment rules.
  */
 export function StudentImportPage() {
   const { membership } = useMess();
@@ -515,48 +501,6 @@ export function StudentImportPage() {
 }
 
 function Import({ messId }: { messId: string }) {
-  const actions = useStudentSetupActions(messId);
-  const fileId = useId();
-  const [parsed, setParsed] = useState<ReturnType<typeof parseStudentCsv> | null>(null);
-  const [fileName, setFileName] = useState("");
-  const [results, setResults] = useState<ImportStudentsResponse | null>(null);
-  const [progress, setProgress] = useState<string | null>(null);
-  const [failure, setFailure] = useState<unknown>(null);
-  const [show, setShow] = useState<"all" | "SKIPPED" | "FAILED">("all");
-
-  async function readFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    setResults(null);
-    setFailure(null);
-    if (!file) return setParsed(null);
-    setFileName(file.name);
-    setParsed(parseStudentCsv(await readText(file)));
-  }
-
-  async function run() {
-    if (!parsed || parsed.rows.length === 0) return;
-    setFailure(null);
-    const all: ImportRowResult[] = [];
-    try {
-      for (let i = 0; i < parsed.rows.length; i += MAX_IMPORT_ROWS) {
-        setProgress(`Importing rows ${i + 1}–${Math.min(i + MAX_IMPORT_ROWS, parsed.rows.length)} of ${parsed.rows.length}…`);
-        const part = await actions.importRows.mutateAsync({ rows: parsed.rows.slice(i, i + MAX_IMPORT_ROWS) });
-        all.push(...part.results);
-      }
-    } catch (err) {
-      setFailure(err);
-    } finally {
-      setProgress(null);
-    }
-    const rows = [...parsed.problems, ...all].sort((a, b) => a.line - b.line);
-    setResults({
-      results: rows,
-      totals: { enrolled: rows.filter((r) => r.status === "ENROLLED").length, skipped: rows.filter((r) => r.status === "SKIPPED").length, failed: rows.filter((r) => r.status === "FAILED").length },
-    });
-  }
-
-  const template = `data:text/csv;charset=utf-8,${encodeURIComponent(STUDENT_CSV_TEMPLATE)}`;
-  const shown = results?.results.filter((r) => show === "all" || r.status === show) ?? [];
   return (
     <div className="space-y-5">
       <nav aria-label="Students" className="text-sm">
@@ -564,65 +508,8 @@ function Import({ messId }: { messId: string }) {
           <ArrowLeftIcon className="size-4" />
         </Link>
       </nav>
-      <PageHeader eyebrow="Students" title="Import Students (Name + Mobile Number CSV)" description="For a simple student list only: one CSV, one row per student, with a name and an Indian mobile number. It does not import attendance, fees, menu, expenses or inventory." />
-      <div className={`${cardClass} space-y-4 p-5`}>
-        <p className="text-sm">
-          <a href={template} download="aaharvatika-students-template.csv" className={linkClass}>
-            Download the CSV template
-          </a>{" "}
-          — columns <code>name</code> and <code>phone</code>, for example <code>Ravi Kumar,98765 43210</code>.
-        </p>
-        <div>
-          <label htmlFor={fileId} className={labelClass}>
-            CSV file
-          </label>
-          <input id={fileId} type="file" accept=".csv,text/csv" onChange={(e) => void readFile(e)} className={`${inputClass} py-2`} />
-        </div>
-        {parsed ? (
-          parsed.error ? (
-            <Alert tone="error">{parsed.error}</Alert>
-          ) : (
-            <p className="text-sm text-slate-700">
-              {fileName}: {parsed.rows.length} student row{parsed.rows.length === 1 ? "" : "s"} to import
-              {parsed.problems.length > 0 ? `, ${parsed.problems.length} unreadable` : ""}.
-            </p>
-          )
-        ) : null}
-        <Button variant="primary" disabled={!parsed || !!parsed.error || parsed.rows.length === 0 || progress !== null} loading={progress !== null} onClick={() => void run()}>
-          Import students
-        </Button>
-        {progress ? <p role="status" className="text-sm text-slate-600">{progress}</p> : null}
-        <ErrorNote error={failure} />
-      </div>
-      {results ? (
-        <section aria-label="Import results" className={`${cardClass} p-5`}>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm">
-              <span className="font-semibold text-success-700">{results.totals.enrolled} enrolled</span> · <span className="font-semibold">{results.totals.skipped} skipped</span> ·{" "}
-              <span className="font-semibold text-red-700">{results.totals.failed} failed</span>
-            </p>
-            <select aria-label="Show rows" value={show} onChange={(e) => setShow(e.target.value as typeof show)} className={`${inputClass} w-auto`}>
-              <option value="all">All rows</option>
-              <option value="SKIPPED">Skipped</option>
-              <option value="FAILED">Failed</option>
-            </select>
-          </div>
-          <ul aria-label="Rows" className="max-h-[28rem] divide-y divide-line overflow-auto text-sm">
-            {shown.map((r) => (
-              <li key={`${r.line}-${r.code}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-                <span className="w-16 text-slate-600">Line {r.line}</span>
-                <Badge tone={STATUS_TONE[r.status]}>{r.status === "ENROLLED" ? "Enrolled" : r.status === "SKIPPED" ? "Skipped" : "Failed"}</Badge>
-                <span>{r.message}</span>
-                {r.studentId ? (
-                  <Link to={`/m/${encodeURIComponent(messId)}/students/${encodeURIComponent(r.studentId)}`} className={`${linkClass} ml-auto text-xs`}>
-                    View student
-                  </Link>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <PageHeader eyebrow="Students" title="Import students" description="Upload a PDF, scanned PDF, Excel, CSV or photo of your student list, check what was found, and confirm." />
+      <StudentImportWorkflow messId={messId} />
       <ImportWorkflow messId={messId} embedded />
     </div>
   );

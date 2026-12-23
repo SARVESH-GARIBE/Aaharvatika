@@ -325,46 +325,39 @@ describe("students: name correction and CSV import", () => {
     expect(await screen.findByText("“Ravi Kumar” → “Ravi Kumar Singh”")).toBeTruthy();
   });
 
-  it("imports a CSV: offers the template, sends parsed rows, shows enrolled, skipped and failed rows with reasons", async () => {
+  it("imports a file: shows the students found, flags bad rows, imports only the ready ones and reports every row", async () => {
     const api = signedIn();
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 25, offset: 0 }));
+    const row = (n: number, name: string, phone: string, status: string, flags: object[] = []) => ({ row: n, name, phone, email: "", guardianName: "", guardianPhone: "", joiningDate: "", mealPlan: "", monthlyFee: "", room: "", status, flags, matches: null });
     api.on(
       "POST",
-      `/messes/${MESS_A}/students/import`,
+      `/messes/${MESS_A}/student-import/preview`,
       ok({
-        results: [
-          { line: 2, status: "ENROLLED", code: "ENROLLED", message: "Enrolled", studentId: S1 },
-          { line: 3, status: "SKIPPED", code: "DUPLICATE_IN_FILE", message: "Same number as line 2", studentId: null },
-          { line: 4, status: "FAILED", code: "INVALID_PHONE", message: "Enter a 10-digit Indian mobile number", studentId: null },
-        ],
-        totals: { enrolled: 1, skipped: 1, failed: 1 },
+        format: "csv",
+        method: "table",
+        fileName: "students.csv",
+        rows: [row(2, "Ravi", "+919876543210", "READY"), row(3, "Bad", "12345", "NEEDS_FIX", [{ field: "phone", level: "INVALID", message: "Not a valid 10-digit Indian mobile number" }])],
+        notes: [],
+        counts: { total: 2, ready: 1, needsFix: 1, duplicateInFile: 0, alreadyEnrolled: 0 },
+        notStored: [],
       }),
+    );
+    api.on(
+      "POST",
+      `/messes/${MESS_A}/student-import/confirm`,
+      ok({ results: [{ row: 2, name: "Ravi", outcome: "ENROLLED", code: "ENROLLED", message: "Enrolled", notStored: [] }], totals: { enrolled: 1, skipped: 0, failed: 0 }, notStored: [] }),
     );
     const { user } = renderApp(`/m/${MESS_A}/students`);
     await user.click(await screen.findByRole("link", { name: "Import Students (CSV)" }));
-    expect((await screen.findByRole("link", { name: "Download the CSV template" })).getAttribute("download")).toBe("aaharvatika-students-template.csv");
-    const file = new File(["name,phone\nRavi,98765 43210\nRavi again,9876543210\nBad,12345\nonly-one-field\n"], "students.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("CSV file"), file);
-    expect(await screen.findByText("students.csv: 3 student rows to import, 1 unreadable.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Import students" }));
+    await user.upload(await screen.findByLabelText("Student file"), new File(["name,mobile\nRavi,9876543210\nBad,12345\n"], "students.csv", { type: "text/csv" }));
+    expect(await screen.findByText("Not a valid 10-digit Indian mobile number")).toBeTruthy();
+    expect(screen.getByText("1 need fixing")).toBeTruthy();
+    expect((screen.getByLabelText("Full name, row 2") as HTMLInputElement).value).toBe("Ravi");
+    await user.click(screen.getByRole("button", { name: "Import 1 student" }));
     const results = await screen.findByRole("region", { name: "Import results" });
-    expect(results.textContent).toMatch(/1 enrolled · 1 skipped · 2 failed/);
-    const rows = within(results).getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows).toEqual([
-      expect.stringMatching(/Line 2.*Enrolled.*View student/),
-      expect.stringMatching(/Line 3.*Skipped.*Same number as line 2/),
-      expect.stringMatching(/Line 4.*Failed.*10-digit/),
-      expect.stringMatching(/Line 5.*Failed.*Needs a name and a phone number/),
-    ]);
-    expect(api.callsTo("POST", `/messes/${MESS_A}/students/import`)[0]?.body).toEqual({
-      rows: [
-        { line: 2, name: "Ravi", phone: "98765 43210" },
-        { line: 3, name: "Ravi again", phone: "9876543210" },
-        { line: 4, name: "Bad", phone: "12345" },
-      ],
-    });
-    await user.selectOptions(within(results).getByLabelText("Show rows"), "FAILED");
-    expect(within(results).getAllByRole("listitem")).toHaveLength(2);
+    expect(results.textContent).toMatch(/1 enrolled · 0 skipped · 0 failed/);
+    expect(api.callsTo("POST", `/messes/${MESS_A}/student-import/confirm`)[0]?.body).toMatchObject({ rows: [{ row: 2, name: "Ravi", phone: "+919876543210" }] });
+    expect(api.callsTo("POST", `/messes/${MESS_A}/student-import/confirm`)[0]?.body).toHaveProperty("rows.length", 1);
   });
 
   it("import waits in a not-active mess, without calling the server", async () => {

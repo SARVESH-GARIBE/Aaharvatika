@@ -7,6 +7,8 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { demoReadOnly } from "./middleware/demo-read-only.js";
+import { createStudentImportService } from "./modules/student-import/student-import.service.js";
+import { STUDENT_IMPORT_UPLOAD_PATH, studentImportRouter } from "./modules/student-import/student-import.routes.js";
 import { createDemoImportService } from "./modules/demo-import/demo-import.service.js";
 import { studentAttendanceRouter } from "./modules/student-attendance/student-attendance.routes.js";
 import { DEMO_IMPORT_UPLOAD_PATH, demoImportRouter } from "./modules/demo-import/demo-import.routes.js";
@@ -209,7 +211,7 @@ export function createApp(deps: AppDependencies): Express {
   if (razorpay) app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter(razorpay.client, razorpay.service, deps.logger));
   app.use(requireJsonForMutations);
   const json = express.json({ limit: JSON_BODY_LIMIT });
-  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) || DEMO_IMPORT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
+  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) || DEMO_IMPORT_UPLOAD_PATH.test(req.path) || STUDENT_IMPORT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
 
   // Public routes.
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
@@ -257,8 +259,10 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
-  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null, logger: deps.logger });
+  const ocrEngine = deps.ocr ?? createTesseractOcr();
+  const expenseService = createExpenseService(prisma, { ocr: ocrEngine, structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null, logger: deps.logger });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
+  app.use("/api/v1/messes", studentImportRouter(prisma, createStudentImportService(prisma, { students: studentService, ocr: ocrEngine, logger: deps.logger })));
   app.use(
     "/api/v1/messes",
     demoImportRouter(prisma, createDemoImportService(prisma, { demoMessIds: deps.demoImportMessIds ?? [], students: studentService, ledger: ledgerService, expenses: expenseService, inventory: createInventoryService(prisma), mealTypes: mealTypeService, templates: templateService })),
