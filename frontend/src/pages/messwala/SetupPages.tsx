@@ -32,6 +32,7 @@ import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon } from "../../components/ui/i
 import { useTemplates } from "../../features/templates/templates.queries";
 import { describeError } from "../../lib/errors";
 import { useMess } from "../../routes/mess-context";
+import { ImportWorkflow } from "./DemoImportPage";
 
 function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;
@@ -563,7 +564,7 @@ function Import({ messId }: { messId: string }) {
           <ArrowLeftIcon className="size-4" />
         </Link>
       </nav>
-      <PageHeader eyebrow="Students" title="Import students from a CSV file" description="One row per student: name and Indian mobile number." />
+      <PageHeader eyebrow="Students" title="Import Students (Name + Mobile Number CSV)" description="For a simple student list only: one CSV, one row per student, with a name and an Indian mobile number. It does not import attendance, fees, menu, expenses or inventory." />
       <div className={`${cardClass} space-y-4 p-5`}>
         <p className="text-sm">
           <a href={template} download="aaharvatika-students-template.csv" className={linkClass}>
@@ -622,6 +623,7 @@ function Import({ messId }: { messId: string }) {
           </ul>
         </section>
       ) : null}
+      <ImportWorkflow messId={messId} embedded />
     </div>
   );
 }

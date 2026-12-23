@@ -347,11 +347,11 @@ export function createLedgerService(prisma: PrismaClient, options: BillingOption
      * Records a payment and its PAYMENT entry. Always records: a possible duplicate is linked
      * (`possibleDuplicateOf`) and audited, never refused. The same key and request returns the original.
      */
-    async recordPayment(tenant: TenantContext, memberId: string, key: string, input: RecordPaymentRequest, actor: Actor): Promise<IdempotentResult<RecordPaymentResponse>> {
+    async recordPayment(tenant: TenantContext, memberId: string, key: string, input: RecordPaymentRequest, actor: Actor, cycleMonth?: string): Promise<IdempotentResult<RecordPaymentResponse>> {
       const { messId } = tenant;
       const hash = requestHash("payment", { memberId, ...input });
       return withBillingTx(prisma, messId, options, async ({ tx, businessDate }) => {
-        const postedCycleId = await lockPostingCycle(tx, messId, businessDate); // L1 (M4c), before L3
+        const postedCycleId = await lockPostingCycle(tx, messId, businessDate, cycleMonth); // L1 (M4c), before L3
         await lockAccount(tx, messId, memberId); // L3, then every read
         const used = await findKeyUse(tx, messId, key);
         if (used) {
@@ -491,11 +491,11 @@ export function createLedgerService(prisma: PrismaClient, options: BillingOption
     },
 
     /** A manual correction (either sign) with a mandatory reason. The reason stays on the entry, not in the audit log. */
-    async recordAdjustment(tenant: TenantContext, memberId: string, key: string, input: LedgerAdjustmentRequest, actor: Actor): Promise<IdempotentResult<LedgerEntryResponse>> {
+    async recordAdjustment(tenant: TenantContext, memberId: string, key: string, input: LedgerAdjustmentRequest, actor: Actor, cycleMonth?: string): Promise<IdempotentResult<LedgerEntryResponse>> {
       const { messId } = tenant;
       const hash = requestHash("adjustment", { memberId, ...input });
       return withBillingTx(prisma, messId, options, async ({ tx, businessDate }) => {
-        const postedCycleId = await lockPostingCycle(tx, messId, businessDate); // L1 (M4c), before L3
+        const postedCycleId = await lockPostingCycle(tx, messId, businessDate, cycleMonth); // L1 (M4c), before L3
         await lockAccount(tx, messId, memberId); // L3
         const used = await findKeyUse(tx, messId, key);
         if (used) {

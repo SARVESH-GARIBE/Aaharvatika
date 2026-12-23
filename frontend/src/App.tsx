@@ -39,6 +39,7 @@ const JoinStaffPage = lazyPage(() => import("./pages/public/JoinStaffPage"), "Jo
 const PublicMenuPage = lazyPage(() => import("./pages/public/PublicMenuPage"), "PublicMenuPage");
 const BillPage = lazyPage(() => import("./pages/public/BillPage"), "BillPage");
 const KitchenCollectPage = lazyPage(() => import("./pages/kitchen/KitchenCollectPage"), "KitchenCollectPage");
+const DemoImportPage = lazyPage(() => import("./pages/messwala/DemoImportPage"), "DemoImportPage");
 const loadExpensePages = () => import("./pages/messwala/ExpensePages");
 const ExpensesPage = lazyPage(loadExpensePages, "ExpensesPage");
 const ExpenseDetailPage = lazyPage(loadExpensePages, "ExpenseDetailPage");
@@ -119,6 +120,7 @@ export function AppRoutes() {
               <Route path="students/:studentId" element={<StudentDetailPage />} />
               <Route path="setup" element={<MessSetupPage />} />
               <Route path="profile" element={<ProfilePage />} />
+              <Route path="demo-import" element={<DemoImportPage />} />
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="expenses/:expenseId" element={<ExpenseDetailPage />} />
               <Route path="staff" element={<StaffPage />} />

@@ -341,7 +341,7 @@ describe("students: name correction and CSV import", () => {
       }),
     );
     const { user } = renderApp(`/m/${MESS_A}/students`);
-    await user.click(await screen.findByRole("link", { name: "Import CSV" }));
+    await user.click(await screen.findByRole("link", { name: "Import Students (CSV)" }));
     expect((await screen.findByRole("link", { name: "Download the CSV template" })).getAttribute("download")).toBe("aaharvatika-students-template.csv");
     const file = new File(["name,phone\nRavi,98765 43210\nRavi again,9876543210\nBad,12345\nonly-one-field\n"], "students.csv", { type: "text/csv" });
     await user.upload(screen.getByLabelText("CSV file"), file);

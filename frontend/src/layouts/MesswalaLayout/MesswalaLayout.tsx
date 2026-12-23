@@ -14,6 +14,7 @@ import { AssistantWidget } from "../../features/assistant/AssistantWidget";
 import { NotificationBell } from "../../features/notifications/NotificationBell";
 import { useMess } from "../../routes/mess-context";
 import { RouteFallback } from "../../routes/lazy-page";
+import { useDemoImportStatus } from "../../features/demo-import/demo-import.api";
 import { UnsavedChangesProvider } from "../../routes/unsaved-changes";
 import { MessSwitcher } from "./MessSwitcher";
 import { SidebarNav } from "./SidebarNav";
@@ -23,6 +24,7 @@ const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", STUDE
 /** The Messwala Panel frame: which mess, where to go, who is signed in. */
 export function MesswalaLayout() {
   const { membership } = useMess();
+  const importStatus = useDemoImportStatus(membership.messId, membership.role === "MESSWALA");
   const me = useMe();
   const navigate = useNavigate();
   const toast = useToast();
@@ -106,7 +108,7 @@ export function MesswalaLayout() {
           </div>
 
           {/* Keyed by mess, so the open sections are re-evaluated for the mess (and role) being looked at. */}
-          <SidebarNav key={membership.messId} role={membership.role} base={base} notifications={membership.messStatus !== "SUSPENDED"} />
+          <SidebarNav key={membership.messId} role={membership.role} base={base} notifications={membership.messStatus !== "SUSPENDED"} pdfImport={importStatus.data?.enabled === true && importStatus.data.eligible} />
 
           {/* The signed-in account: compact, with sign-out beside it. */}
           <div className="shrink-0 border-t border-line p-3">

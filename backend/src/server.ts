@@ -85,6 +85,7 @@ const app = createApp({
       : {}),
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
   ...(upiCipher ? { upiCipher } : {}),
+  demoImportMessIds: (env.DEMO_IMPORT_MESS_IDS ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean),
   ...(razorpayConfig.status === "on"
     ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
     : {}),

@@ -51,7 +51,7 @@ const isActive = (item: Item, page: string) => (item.end ? page === item.path : 
 
 type Section = { title: string; items: Item[] };
 
-function sections(role: MessRole, notifications: boolean): Section[] {
+function sections(role: MessRole, notifications: boolean, pdfImport: boolean): Section[] {
   const meals = can(role, PERMISSIONS.MEALS_VIEW);
   const students = can(role, PERMISSIONS.STUDENTS_VIEW);
   const menus = can(role, PERMISSIONS.MENUS_MANAGE);
@@ -71,6 +71,7 @@ function sections(role: MessRole, notifications: boolean): Section[] {
       items: [
         { path: "students", label: "Students", icon: UsersIcon, show: students },
         { path: "whatsapp", label: "WhatsApp", icon: ChatIcon, show: students },
+        { path: "demo-import", label: "Import Full Dataset", icon: ReceiptIcon, show: pdfImport },
         { path: "staff", label: "Staff", icon: UsersIcon, show: can(role, PERMISSIONS.MEMBERS_MANAGE) },
         { path: "attendance", label: "Attendance", icon: CheckCircleIcon, show: can(role, PERMISSIONS.ATTENDANCE_MANAGE) },
         { path: "activity", label: "Activity", icon: ActivityIcon, show: can(role, PERMISSIONS.AUDIT_VIEW) },
@@ -117,10 +118,11 @@ function sections(role: MessRole, notifications: boolean): Section[] {
 }
 
 /** The Messwala Panel's navigation as collapsible sections; the section of the current page opens itself. */
-export function SidebarNav({ role, base, notifications }: { role: MessRole; base: string; notifications: boolean }) {
+/** `pdfImport`: this mess is a listed demo mess, so the PDF import entry is shown. */
+export function SidebarNav({ role, base, notifications, pdfImport = false }: { role: MessRole; base: string; notifications: boolean; pdfImport?: boolean }) {
   const { pathname } = useLocation();
   const page = pathname.slice(base.length + 1);
-  const list = sections(role, notifications);
+  const list = sections(role, notifications, pdfImport);
   const current = list.find((s) => s.items.some((i) => isActive(i, page)))?.title;
   // One section open at a time, so the sidebar stays short. It survives navigation (the layout stays mounted).
   const [open, setOpen] = useState(current);

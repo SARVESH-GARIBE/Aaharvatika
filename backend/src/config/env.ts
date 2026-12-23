@@ -36,6 +36,11 @@ const envSchema = z.object({
   /** W5 (Meta WhatsApp Cloud API). All four are required when WHATSAPP_PROVIDER=meta; never logged. */
   /** Password of the public read-only demo account (shown on the demo page). Unset = demo sign-in off. */
   DEMO_ACCOUNT_PASSWORD: z.string().min(10).max(128).optional(),
+  /**
+   * Comma-separated ids of the messes that may receive the demo PDF import (QA and client demo messes). Unset: the
+   * import is off. Only the operator can add to it; nothing in the app can mark a mess as a demo.
+   */
+  DEMO_IMPORT_MESS_IDS: z.string().optional(),
   /** "true" lets Gemini lay out OCR text from receipts when the built-in rules cannot (needs GEMINI_API_KEY). Off by default. */
   EXPENSE_AI_STRUCTURING: z.enum(["true", "false"]).default("false"),
   /** "true" sends each scanned receipt PHOTO to Gemini to be read, once per scan (needs GEMINI_API_KEY). Off by default. */
@@ -96,6 +101,9 @@ const envSchema = z.object({
     for (const key of ["RESEND_API_KEY", "EMAIL_FROM"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", message: "is required when EMAIL_PROVIDER=resend", path: [key] });
     }
+  }
+  if (env.DEMO_IMPORT_MESS_IDS !== undefined && !env.DEMO_IMPORT_MESS_IDS.split(",").map((id) => id.trim()).filter(Boolean).every((id) => z.uuid().safeParse(id).success)) {
+    ctx.addIssue({ code: "custom", message: "must be a comma-separated list of mess ids", path: ["DEMO_IMPORT_MESS_IDS"] });
   }
   if (env.UPI_ENCRYPTION_KEYS !== undefined) {
     const keys = parseUpiKeys(env.UPI_ENCRYPTION_KEYS);

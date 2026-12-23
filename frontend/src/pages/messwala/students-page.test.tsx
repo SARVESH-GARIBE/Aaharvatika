@@ -12,6 +12,7 @@ const lastQuery = (api: ReturnType<typeof signedIn>) => listCalls(api).at(-1)?.q
 function setup(items = [student()], extra?: Parameters<typeof listOf>[1]) {
   const api = signedIn();
   api.on("GET", LIST, ok(listOf(items, extra)));
+  api.on("GET", `/messes/${MESS_A}/demo-import/status`, ok({ enabled: false, eligible: false }));
   return api;
 }
 

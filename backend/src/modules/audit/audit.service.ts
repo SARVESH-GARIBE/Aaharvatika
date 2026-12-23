@@ -28,6 +28,7 @@ export type AuditAction =
   | "member.marked_wrong_number"
   | "member.renamed"
   | "students.imported"
+  | "demo_import.completed"
   | "meal_type.created"
   | "meal_type.renamed"
   | "meal_type.reordered"

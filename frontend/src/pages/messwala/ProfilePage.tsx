@@ -12,6 +12,7 @@ import { cardClass, fieldErrorClass, hintClass, inputClass, labelClass, linkClas
 import { useToast } from "../../components/ui/Toast";
 import { changePassword, getProfile, updateProfile } from "../../features/auth/auth.api";
 import { useMe } from "../../features/auth/auth.hooks";
+import { useDemoImportStatus } from "../../features/demo-import/demo-import.api";
 import { UpiSettings } from "../../features/upi/UpiSettings";
 import { useMessProfile } from "../../features/mess/mess.queries";
 import { describeError } from "../../lib/errors";
@@ -27,6 +28,7 @@ export function ProfilePage() {
   const me = useMe().data;
   const demo = me?.demo === true;
   const base = `/m/${encodeURIComponent(membership.messId)}`;
+  const demoImport = useDemoImportStatus(membership.messId).data;
   const profile = useQuery({ queryKey: PROFILE_KEY, queryFn: () => getProfile() });
   const mess = useMessProfile(membership.messId);
   const suspended = membership.messStatus === "SUSPENDED";
@@ -130,6 +132,13 @@ export function ProfilePage() {
           ))}
         </ul>
       </Section>
+      {demoImport?.enabled && demoImport.eligible && !demo ? (
+        <Section title="Demo data" icon={SlidersIcon} description="Fill this demo mess from the fictional demo PDF. Nothing is sent to anyone.">
+          <Link to={`${base}/demo-import`} className="inline-flex min-h-11 items-center rounded-xl bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700">
+            Import Demo Data (PDF)
+          </Link>
+        </Section>
+      ) : null}
     </div>
   );
 }

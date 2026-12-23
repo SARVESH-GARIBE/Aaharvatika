@@ -7,7 +7,9 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { demoReadOnly } from "./middleware/demo-read-only.js";
+import { createDemoImportService } from "./modules/demo-import/demo-import.service.js";
 import { studentAttendanceRouter } from "./modules/student-attendance/student-attendance.routes.js";
+import { DEMO_IMPORT_UPLOAD_PATH, demoImportRouter } from "./modules/demo-import/demo-import.routes.js";
 import { expenseRouter, RECEIPT_UPLOAD_PATH } from "./modules/expenses/expense.routes.js";
 import { createExpenseService } from "./modules/expenses/expense.service.js";
 import { createTesseractOcr, type OcrEngine } from "./modules/expenses/receipt-ocr.js";
@@ -130,6 +132,8 @@ export interface AppDependencies {
   upiCipher?: UpiCipher;
   /** Reads receipt photos; the local Tesseract engine unless a test injects a fake. */
   ocr?: OcrEngine;
+  /** Messes that may receive the demo PDF import (DEMO_IMPORT_MESS_IDS). Absent or empty = the import is off. */
+  demoImportMessIds?: readonly string[];
   /** Optional language model to lay out receipt TEXT when the rules cannot (EXPENSE_AI_STRUCTURING). */
   receiptStructurer?: AssistantModel;
   /** Reads receipt photos (EXPENSE_AI_VISION). */
@@ -205,7 +209,7 @@ export function createApp(deps: AppDependencies): Express {
   if (razorpay) app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter(razorpay.client, razorpay.service, deps.logger));
   app.use(requireJsonForMutations);
   const json = express.json({ limit: JSON_BODY_LIMIT });
-  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
+  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) || DEMO_IMPORT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
 
   // Public routes.
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
@@ -255,6 +259,10 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
   const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null, logger: deps.logger });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
+  app.use(
+    "/api/v1/messes",
+    demoImportRouter(prisma, createDemoImportService(prisma, { demoMessIds: deps.demoImportMessIds ?? [], students: studentService, ledger: ledgerService, expenses: expenseService, inventory: createInventoryService(prisma), mealTypes: mealTypeService, templates: templateService })),
+  );
   app.use("/api/v1/messes", studentAttendanceRouter(prisma));
   app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
   const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);
