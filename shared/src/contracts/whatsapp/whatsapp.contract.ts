@@ -16,10 +16,10 @@ export const WHATSAPP_INVITE_TTL_HOURS = 48;
 export const WHATSAPP_INVITE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const WHATSAPP_INVITE_CODE_LENGTH = 8;
 
-export const WHATSAPP_MESSAGE_KINDS = ["OPT_IN_CONFIRMED", "MEAL_PASS", "PASS_UNAVAILABLE", "COLLECTION_CONFIRMED", "SHORTAGE_NOTICE", "STUDENT_INFO"] as const;
+export const WHATSAPP_MESSAGE_KINDS = ["OPT_IN_CONFIRMED", "MEAL_PASS", "PASS_UNAVAILABLE", "COLLECTION_CONFIRMED", "SHORTAGE_NOTICE", "STUDENT_INFO", "ANNOUNCEMENT", "REQUEST_DECISION"] as const;
 export type WhatsAppMessageKind = (typeof WHATSAPP_MESSAGE_KINDS)[number];
 
-export const WHATSAPP_MESSAGE_STATUSES = ["QUEUED", "SENDING", "SENT", "DELIVERED", "READ", "FAILED", "CANCELLED"] as const;
+export const WHATSAPP_MESSAGE_STATUSES = ["QUEUED", "SENDING", "SENT", "DELIVERED", "READ", "FAILED", "UNCERTAIN", "TEMPLATE_REQUIRED", "CANCELLED"] as const;
 export type WhatsAppMessageStatus = (typeof WHATSAPP_MESSAGE_STATUSES)[number];
 
 /** The student's WhatsApp state in this mess. INACTIVE: deactivated or a wrong number (nothing can be sent). */
@@ -147,3 +147,14 @@ export const completeWhatsAppSignupSchema = z.object({
   pin: z.string().regex(/^\d{6}$/, "The PIN is six digits").optional(),
 });
 export type CompleteWhatsAppSignupRequest = z.infer<typeof completeWhatsAppSignupSchema>;
+
+/** The mess's WhatsApp AI switch, the shared limits and today's use (UTC day). */
+export interface WhatsAppAgentStatusResponse {
+  /** This mess's switch (off by default). */
+  enabled: boolean;
+  /** The server-wide switch. The assistant answers only while both are on. */
+  available: boolean;
+  limits: { perSenderPerMinute: number; perSenderPerDay: number; perMessPerDay: number; perMessTokensPerDay: number };
+  /** WhatsApp messages the AI took today, and model tokens used today by this mess (dashboard assistant included). */
+  today: { messages: number; tokens: number };
+}

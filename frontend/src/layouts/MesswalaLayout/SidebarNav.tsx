@@ -51,7 +51,14 @@ function groups(role: MessRole, notifications: boolean): Group[] {
   const inventory = can(role, PERMISSIONS.INVENTORY_MANAGE);
   const all: Group[] = [
     { label: "Today", icon: HomeIcon, tabs: [{ path: "today", label: "Today", show: meals }] },
-    { label: "Students", icon: UsersIcon, tabs: [{ path: "students", label: "Students", show: students }] },
+    {
+      label: "Students",
+      icon: UsersIcon,
+      tabs: [
+        { path: "students", label: "Students", show: students },
+        { path: "join", label: "Student joining", show: can(role, PERMISSIONS.STUDENTS_MANAGE) },
+      ],
+    },
     {
       label: "Menus",
       icon: CalendarIcon,
@@ -63,7 +70,15 @@ function groups(role: MessRole, notifications: boolean): Group[] {
         { path: "closures", label: "Closures and holidays", show: menus },
       ],
     },
-    { label: "Meal collections", icon: CheckCircleIcon, tabs: [{ path: "collections", label: "Meal collections", show: meals }] },
+    {
+      label: "Meal collections",
+      icon: CheckCircleIcon,
+      tabs: [
+        { path: "collections", label: "Meal collections", show: meals },
+        { path: "announcements", label: "Notify students", show: can(role, PERMISSIONS.SHORTAGES_AUTHORIZE) },
+        { path: "meal-requests", label: "Meal requests", show: can(role, PERMISSIONS.BILLING_MANAGE) },
+      ],
+    },
     {
       label: "Billing",
       icon: WalletIcon,

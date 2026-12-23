@@ -44,9 +44,12 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sessions    Session[]
-  memberships MessMember[]
-  auditLogs   AuditLog[]   @relation("AuditActor")
+  sessions          Session[]
+  memberships       MessMember[]
+  joinDecisions     JoinRequest[]
+  agentJobs         AgentJob[]
+  conversationTurns ConversationTurn[]
+  auditLogs         AuditLog[]         @relation("AuditActor")
   staffInvitationsCreated  StaffInvitation[] @relation("StaffInvitationCreator")
   staffInvitationsAccepted StaffInvitation[] @relation("StaffInvitationAccepter")
 
@@ -101,6 +104,10 @@ model User {
   razorpayOrdersCreated   RazorpayOrder[]    @relation("RazorpayOrderCreator")
   studentBillLinksCreated StudentBillLink[]  @relation("StudentBillLinkCreator")
 
+  shortageReportsMade    ShortageReport[] @relation("ReportReporter")
+  shortageReportsHandled ShortageReport[] @relation("ReportHandler")
+  announcementsSent      Announcement[]
+
   @@map("users")
 }
 
@@ -147,20 +154,28 @@ enum MessRole {
 
 /// A mess business: the tenant boundary.
 model Mess {
-  id             String     @id @default(uuid(7)) @db.Uuid
-  name           String     @db.VarChar(120)
-  status         MessStatus @default(PENDING)
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  name               String     @db.VarChar(120)
+  status             MessStatus @default(PENDING)
   /// IANA time zone used to compute the mess's business date.
-  timeZone       String     @default("Asia/Kolkata") @map("time_zone") @db.VarChar(64)
+  timeZone           String     @default("Asia/Kolkata") @map("time_zone") @db.VarChar(64)
   /// The Maharashtra city the mess is in (one of MAHARASHTRA_CITIES); null until chosen.
-  city           String?    @db.VarChar(64)
+  city               String?    @db.VarChar(64)
   /// Public read-only published-menu link token (random, rotatable); null = link off.
-  menuShareToken String?    @unique @map("menu_share_token") @db.VarChar(32)
-  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  menuShareToken     String?    @unique @map("menu_share_token") @db.VarChar(32)
+  /// The Student Joining QR's token; null = off. It only lets someone ask to join.
+  joinToken          String?    @unique @map("join_token") @db.VarChar(32)
+  joinTokenExpiresAt DateTime?  @map("join_token_expires_at") @db.Timestamptz(3)
+  /// The WhatsApp AI agent answers this mess's free-form messages (also needs the server's global switch).
+  assistantEnabled   Boolean    @default(false) @map("assistant_enabled")
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  members   MessMember[]
-  auditLogs AuditLog[]
+  members           MessMember[]
+  auditLogs         AuditLog[]
+  joinRequests      JoinRequest[]
+  agentJobs         AgentJob[]
+  conversationTurns ConversationTurn[]
   staffInvitations  StaffInvitation[]
 
   mealTypes        MealType[]
@@ -220,6 +235,11 @@ model Mess {
   upiAccounts                 MessUpiAccount[]
   studentBillLinks            StudentBillLink[]
 
+  shortageReports  ShortageReport[]
+  announcements    Announcement[]
+  mealAlternatives MealAlternative[]
+  mealRequests     MealRequest[]
+
   @@map("messes")
 }
 
@@ -268,6 +288,7 @@ model MessMember {
   billingOutbox     BillingOutbox[]
   billingStatements BillingStatement[]
   whatsappInvites   WhatsAppInvite[]
+  joinRequests      JoinRequest[]
   staffInvitation   StaffInvitation?
   whatsappConsents  WhatsAppConsent[]
   whatsappMessages  WhatsAppMessage[]
@@ -279,6 +300,7 @@ model MessMember {
   // Likewise one ACTIVE kitchen membership per user across all messes (mess_members_one_active_kitchen).
   razorpayOrders RazorpayOrder[]
   billLinks      StudentBillLink[]
+  mealRequests   MealRequest[]
 
   @@unique([messId, id])
   @@index([userId])
@@ -388,6 +410,11 @@ model MealType {
   mealCookingStatuses     MealCookingStatus[]
 
   // Unique active name per mess (case-insensitive) is a partial index in the migration.
+  shortageReports ShortageReport[]
+  announcements   Announcement[]
+  alternatives    MealAlternative[]
+  requests        MealRequest[]
+
   @@unique([messId, id])
   @@unique([messId, defaultKey])
   @@map("meal_types")
@@ -1410,6 +1437,10 @@ enum WhatsAppMessageKind {
   /// A reply to a student's own question (MENU, TIMINGS, DUES, PLAN, HELP). The topic is in `info_topic`; the text is
   /// built from live data at send time and is never stored.
   STUDENT_INFO
+  /// A messwala-confirmed notification to students (announcement_id).
+  ANNOUNCEMENT
+  /// Where a student's own meal request stands (meal_request_id).
+  REQUEST_DECISION
 
   @@map("whatsapp_message_kind")
 }
@@ -1425,6 +1456,10 @@ enum WhatsAppMessageStatus {
   /// Reported read (provider status callback).
   READ
   FAILED
+  /// Neither accepted nor rejected (no answer, or the sender died mid-send). Never resent automatically.
+  UNCERTAIN
+  /// Not sent: WhatsApp needs an approved template here and there is none. Not a delivery failure.
+  TEMPLATE_REQUIRED
   /// Not sent: consent withdrawn, student inactive, meal no longer available…
   CANCELLED
 
@@ -1458,18 +1493,20 @@ model WhatsAppInvite {
 /// Append-only consent history per membership (trigger). The membership's whatsapp_confirmed_at /
 /// whatsapp_opted_out_at hold the current state; these rows say who changed it, how and when.
 model WhatsAppConsent {
-  id         String                @id @default(uuid(7)) @db.Uuid
-  messId     String                @map("mess_id") @db.Uuid
-  memberId   String                @map("member_id") @db.Uuid
-  kind       WhatsAppConsentKind
-  source     WhatsAppConsentSource
+  id            String                @id @default(uuid(7)) @db.Uuid
+  messId        String                @map("mess_id") @db.Uuid
+  memberId      String                @map("member_id") @db.Uuid
+  kind          WhatsAppConsentKind
+  source        WhatsAppConsentSource
   /// OPT_IN only: the code that was used (CHECK: every opt-in has one).
-  inviteId   String?               @map("invite_id") @db.Uuid
+  inviteId      String?               @map("invite_id") @db.Uuid
+  /// OPT_IN from the joining QR instead of an invite code (CHECK: exactly one of the two).
+  joinRequestId String?               @map("join_request_id") @db.Uuid
   /// STUDENT_WHATSAPP only: the inbound message (CHECK).
-  inboundId  String?               @map("inbound_id") @db.Uuid
+  inboundId     String?               @map("inbound_id") @db.Uuid
   /// MESSWALA_RECORDED only (CHECK).
-  recordedBy String?               @map("recorded_by") @db.Uuid
-  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  recordedBy    String?               @map("recorded_by") @db.Uuid
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
 
   mess     Mess             @relation(fields: [messId], references: [id], onDelete: Restrict)
   member   MessMember       @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
@@ -1504,6 +1541,7 @@ model WhatsAppInbound {
   messages      WhatsAppMessage[]
   ownerMessages WhatsAppOwnerMessage[]
   ownerActions  WhatsAppOwnerAction[]
+  agentJob      AgentJob?
 
   @@index([senderHash, receivedAt])
   @@map("whatsapp_inbound")
@@ -1531,11 +1569,14 @@ model WhatsAppMessage {
   shortageId        String?               @map("shortage_id") @db.Uuid
   /// STUDENT_INFO only (CHECK): MENU | TIMINGS | DUES | PLAN | HELP. MENU and TIMINGS also carry `date`.
   infoTopic         String?               @map("info_topic") @db.VarChar(16)
+  /// PAYMENTS only: which part of the history this message carries (1 = newest).
+  infoPage          Int?                  @map("info_page") @db.SmallInt
   /// A reason code: why a pass is unavailable, or why the message was cancelled.
   detail            String?               @db.VarChar(40)
   attempts          Int                   @default(0)
   nextAttemptAt     DateTime              @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
   lastAttemptAt     DateTime?             @map("last_attempt_at") @db.Timestamptz(3)
+  sendStartedAt     DateTime?             @map("send_started_at") @db.Timestamptz(3)
   /// The last error code (never provider text or a number).
   lastError         String?               @map("last_error") @db.VarChar(100)
   providerMessageId String?               @unique @map("provider_message_id") @db.VarChar(128)
@@ -1553,6 +1594,13 @@ model WhatsAppMessage {
   inbound    WhatsAppInbound? @relation(fields: [inboundId], references: [id], onDelete: Restrict)
   collection MealCollection?  @relation(fields: [messId, collectionId], references: [messId, id], onDelete: Restrict)
   shortage   MealShortage?    @relation(fields: [messId, shortageId], references: [messId, id], onDelete: Restrict)
+
+  /// ANNOUNCEMENT only (CHECK).
+  announcementId String?       @map("announcement_id") @db.Uuid
+  announcement   Announcement? @relation(fields: [messId, announcementId], references: [messId, id], onDelete: Restrict)
+  /// REQUEST_DECISION only (CHECK): the student request it reports on.
+  mealRequestId  String?       @map("meal_request_id") @db.Uuid
+  mealRequest    MealRequest?  @relation(fields: [mealRequestId], references: [id], onDelete: Restrict)
 
   @@unique([messId, dedupeKey])
   @@index([messId, memberId, date, mealTypeId, kind, status])
@@ -1659,6 +1707,7 @@ model WhatsAppOwnerMessage {
   attempts          Int                   @default(0)
   nextAttemptAt     DateTime              @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
   lastAttemptAt     DateTime?             @map("last_attempt_at") @db.Timestamptz(3)
+  sendStartedAt     DateTime?             @map("send_started_at") @db.Timestamptz(3)
   lastError         String?               @map("last_error") @db.VarChar(100)
   detail            String?               @db.VarChar(40)
   providerMessageId String?               @unique @map("provider_message_id") @db.VarChar(128)
@@ -1885,6 +1934,8 @@ model InventoryItem {
   movements StockMovement[]
   batches   InventoryBatch[]
 
+  shortageReports ShortageReport[]
+
   @@unique([messId, id])
   @@index([messId, archivedAt])
   @@map("inventory_items")
@@ -1955,6 +2006,9 @@ model StaffAttendance {
   memberId    String           @map("member_id") @db.Uuid
   date        DateTime         @db.Date
   status      AttendanceStatus
+  /// Set when the staff member checks themselves in and out; null for a mark made by the messwala.
+  checkInAt   DateTime?        @map("check_in_at") @db.Timestamptz(3)
+  checkOutAt  DateTime?        @map("check_out_at") @db.Timestamptz(3)
   markedById  String           @map("marked_by_id") @db.Uuid
   /// Set by the last audited correction; null = as first marked.
   correctedAt DateTime?        @map("corrected_at") @db.Timestamptz(3)
@@ -2295,4 +2349,224 @@ model StaffInvitation {
   @@unique([messId, memberId])
   @@index([messId, createdAt])
   @@map("staff_invitations")
+}
+
+enum JoinRequestStatus {
+  PENDING
+  VERIFIED
+  APPROVED
+  REJECTED
+  EXPIRED
+
+  @@map("join_request_status")
+}
+
+/// Someone asking to join from a mess's QR. NOT a membership; approval creates one through the student service.
+/// The partial unique index (one open request per mess and phone) is in the migration.
+model JoinRequest {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  messId        String            @map("mess_id") @db.Uuid
+  name          String            @db.VarChar(100)
+  phone         String            @db.VarChar(16)
+  status        JoinRequestStatus @default(PENDING)
+  codeHash      String?           @map("code_hash") @db.Char(64)
+  codeExpiresAt DateTime?         @map("code_expires_at") @db.Timestamptz(3)
+  verifiedAt    DateTime?         @map("verified_at") @db.Timestamptz(3)
+  inboundId     String?           @map("inbound_id") @db.Uuid
+  decidedAt     DateTime?         @map("decided_at") @db.Timestamptz(3)
+  decidedBy     String?           @map("decided_by") @db.Uuid
+  memberId      String?           @map("member_id") @db.Uuid
+  expiresAt     DateTime          @map("expires_at") @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess    Mess        @relation(fields: [messId], references: [id], onDelete: Restrict)
+  decider User?       @relation(fields: [decidedBy], references: [id], onDelete: Restrict)
+  member  MessMember? @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@index([messId, status, createdAt])
+  @@map("join_requests")
+}
+
+enum AgentJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  UNCERTAIN
+
+  @@map("agent_job_status")
+}
+
+/// A free-form WhatsApp message waiting for, or answered by, an agent. Holds no reply text and no tool results; the
+/// message and plan are cleared when it finishes. Triggers (migration) cancel jobs when access ends.
+model AgentJob {
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  inboundId         String                 @unique @map("inbound_id") @db.Uuid
+  messId            String                 @map("mess_id") @db.Uuid
+  userId            String                 @map("user_id") @db.Uuid
+  /// MESSWALA | STUDENT (CHECK).
+  role              String                 @db.VarChar(16)
+  membershipId      String                 @map("membership_id") @db.Uuid
+  message           String?                @db.VarChar(500)
+  plan              Json?
+  status            AgentJobStatus         @default(PENDING)
+  attempts          Int                    @default(0)
+  nextAttemptAt     DateTime               @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil       DateTime?              @map("locked_until") @db.Timestamptz(3)
+  sendStartedAt     DateTime?              @map("send_started_at") @db.Timestamptz(3)
+  providerMessageId String?                @unique @map("provider_message_id") @db.VarChar(128)
+  delivery          WhatsAppMessageStatus?
+  lastError         String?                @map("last_error") @db.VarChar(40)
+  createdAt         DateTime               @map("created_at") @db.Timestamptz(3)
+  finishedAt        DateTime?              @map("finished_at") @db.Timestamptz(3)
+
+  mess    Mess            @relation(fields: [messId], references: [id], onDelete: Cascade)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inbound WhatsAppInbound @relation(fields: [inboundId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([messId, userId, createdAt])
+  @@map("agent_jobs")
+}
+
+/// Short-term memory: what a person asked and which functions answered, per mess and role. Deleted after 30 days, and
+/// at once when their access ends.
+model ConversationTurn {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  messId    String   @map("mess_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String   @db.VarChar(16)
+  jobId     String   @unique @map("job_id") @db.Uuid
+  message   String   @db.VarChar(500)
+  tools     String[]
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([messId, userId, role, createdAt])
+  @@index([createdAt])
+  @@map("conversation_turns")
+}
+
+/// A kitchen staff report that an ingredient or a prepared dish is running short. Never changes stock.
+model ShortageReport {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  messId          String    @map("mess_id") @db.Uuid
+  /// INGREDIENT | FOOD (CHECK).
+  kind            String    @db.VarChar(12)
+  /// OPEN | ACKNOWLEDGED | RESOLVED | REJECTED (CHECK).
+  status          String    @default("OPEN") @db.VarChar(12)
+  item            String    @db.VarChar(80)
+  inventoryItemId String?   @map("inventory_item_id") @db.Uuid
+  quantity        Decimal?  @db.Decimal(12, 3)
+  unit            String?   @db.VarChar(20)
+  quantityKind    String?   @map("quantity_kind") @db.VarChar(9)
+  mealTypeId      String?   @map("meal_type_id") @db.Uuid
+  date            DateTime  @db.Date
+  urgency         String    @default("NORMAL") @db.VarChar(6)
+  note            String?   @db.VarChar(300)
+  reportedBy      String    @map("reported_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  handledBy       String?   @map("handled_by") @db.Uuid
+  handledAt       DateTime? @map("handled_at") @db.Timestamptz(3)
+
+  mess          Mess           @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType      MealType?      @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  inventoryItem InventoryItem? @relation(fields: [messId, inventoryItemId], references: [messId, id], onDelete: Restrict)
+  reporter      User           @relation("ReportReporter", fields: [reportedBy], references: [id], onDelete: Restrict)
+  handler       User?          @relation("ReportHandler", fields: [handledBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@index([messId, createdAt])
+  @@map("shortage_reports")
+}
+
+/// A notification a messwala confirmed, with the recipient snapshot taken at that moment. Outcomes are the
+/// whatsapp_messages rows that point here.
+model Announcement {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  messId           String    @map("mess_id") @db.Uuid
+  kind             String    @db.VarChar(20)
+  date             DateTime? @db.Date
+  mealTypeId       String?   @map("meal_type_id") @db.Uuid
+  message          String    @db.VarChar(500)
+  shortageReportId String?   @map("shortage_report_id") @db.Uuid
+  /// One per confirmation: a repeated request returns the same announcement.
+  requestId        String    @map("request_id") @db.Uuid
+  contentHash      String    @map("content_hash") @db.Char(64)
+  /// { activeStudents, students: [{ memberId, group }] } at confirmation.
+  snapshot         Json
+  targetCount      Int       @map("target_count")
+  createdBy        String    @map("created_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess     Mess              @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType MealType?         @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  creator  User              @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  messages WhatsAppMessage[]
+
+  @@unique([messId, id])
+  @@unique([messId, requestId])
+  @@index([messId, createdAt])
+  @@map("announcements")
+}
+
+/// An option the messwala has approved in advance for one meal (for example "Jain food"). A request for it is
+/// accepted automatically, up to daily_limit. Retired rather than deleted.
+model MealAlternative {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  messId     String    @map("mess_id") @db.Uuid
+  mealTypeId String    @map("meal_type_id") @db.Uuid
+  name       String    @db.VarChar(80)
+  dailyLimit Int?      @map("daily_limit")
+  createdBy  String    @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  retiredAt  DateTime? @map("retired_at") @db.Timestamptz(3)
+
+  mess     Mess          @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType MealType      @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  requests MealRequest[]
+
+  @@index([messId, mealTypeId])
+  @@map("meal_alternatives")
+}
+
+/// A student's own request over WhatsApp. Nothing happens until it is confirmed with its code.
+model MealRequest {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  messId        String    @map("mess_id") @db.Uuid
+  memberId      String    @map("member_id") @db.Uuid
+  /// SKIP | EXTRA_MEAL | ALTERNATIVE | SPECIAL | CANCEL_SKIP | CANCEL_EXTRA (CHECK).
+  kind          String    @db.VarChar(12)
+  /// AWAITING_CONFIRMATION | EXECUTING | DONE | PENDING_APPROVAL | APPROVED | REJECTED | REFUSED | CANCELLED | EXPIRED (CHECK).
+  status        String    @db.VarChar(24)
+  date          DateTime  @db.Date
+  mealTypeId    String    @map("meal_type_id") @db.Uuid
+  itemId        String?   @map("item_id") @db.Uuid
+  alternativeId String?   @map("alternative_id") @db.Uuid
+  /// What the student asked for (ALTERNATIVE and SPECIAL).
+  request       String?   @db.VarChar(200)
+  summary       String    @db.VarChar(400)
+  code          String?   @db.VarChar(8)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Why a confirmed request was refused.
+  result        String?   @db.VarChar(40)
+  adjustmentId  String?   @map("adjustment_id") @db.Uuid
+  decidedBy     String?   @map("decided_by") @db.Uuid
+  decidedAt     DateTime? @map("decided_at") @db.Timestamptz(3)
+  note          String?   @db.VarChar(200)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess        Mess              @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member      MessMember        @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  mealType    MealType          @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  alternative MealAlternative?  @relation(fields: [alternativeId], references: [id], onDelete: Restrict)
+  messages    WhatsAppMessage[]
+
+  @@index([messId, status, createdAt])
+  @@index([messId, memberId, createdAt])
+  @@map("meal_requests")
 }

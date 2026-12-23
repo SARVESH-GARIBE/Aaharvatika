@@ -86,6 +86,34 @@ export function planText(messName: string, plans: readonly PlanFact[]): string {
   return cap(`${messName}: your meal plan\n${lines.join("\n")}`);
 }
 
+export interface PaymentFact {
+  amountPaise: number;
+  method: string;
+  receivedOn: string;
+  reversed: boolean;
+  refundedPaise: number;
+}
+
+/** Payments in one WhatsApp message; a longer history continues in further messages. */
+export const PAYMENTS_PER_MESSAGE = 40;
+export const paymentPages = (count: number) => Math.max(1, Math.ceil(count / PAYMENTS_PER_MESSAGE));
+
+const fullDate = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+
+/** The student's whole payment history, newest first: page `page` of it. `payments` must already be sorted. */
+export function paymentsText(messName: string, payments: readonly PaymentFact[], page = 1): string {
+  if (payments.length === 0) return `${messName}: no payment has been recorded for you yet.`;
+  const pages = paymentPages(payments.length);
+  const lines = payments.slice((page - 1) * PAYMENTS_PER_MESSAGE, page * PAYMENTS_PER_MESSAGE).map((p) => {
+    const note = p.reversed ? ", reversed (not counted)" : p.refundedPaise > 0 ? `, ${rupees(p.refundedPaise)} refunded` : "";
+    return `${fullDate(p.receivedOn)}: ${rupees(p.amountPaise)}, ${p.method.replace(/_/g, " ").toLowerCase()}${note}`;
+  });
+  const total = payments.reduce((sum, p) => sum + (p.reversed ? 0 : p.amountPaise - p.refundedPaise), 0);
+  const head = pages > 1 ? `your payments (${page} of ${pages}), newest first` : "your payments, newest first";
+  const foot = page === pages ? `\n\nTotal received, after refunds: ${rupees(total)} (${payments.length} ${payments.length === 1 ? "entry" : "entries"})` : "";
+  return `${messName}: ${head}\n${lines.join("\n")}${foot}`;
+}
+
 export function helpText(messName: string): string {
   return [
     `${messName}: you can send`,
@@ -93,6 +121,7 @@ export function helpText(messName: string): string {
     "TIMINGS: meal times",
     "PASS: your meal pass, during meal time",
     "DUES: what you owe",
+    "PAYMENTS: your payment history",
     "PLAN: your meal plan",
     "STOP: no more messages",
     "हिंदी/मराठी: मेनू, वेळ, बाकी, प्लान, मदत",

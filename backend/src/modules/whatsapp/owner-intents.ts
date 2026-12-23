@@ -144,3 +144,48 @@ export function parseOwnerCommand(text: string): OwnerCommand {
 
 /** JOIN, STOP and PASS in every form a student may send them, decided by the students' own parser so none can drift. */
 export const isStudentOnlyCommand = (text: string): boolean => ["JOIN", "STOP", "PASS"].includes(parseCommand(text).command);
+
+/** What kitchen staff can ask by keyword. Marking attendance is only ever a keyword, never a model's choice. */
+export type StaffCommand = "S_PRESENT" | "S_CHECKOUT" | "S_ATTEND" | "S_HELP" | "S_LOW" | "S_FOOD" | "S_REPORTS" | "S_OTHER";
+
+export interface KeywordReport {
+  item: string;
+  quantity: number | null;
+  unit: string | null;
+  urgent: boolean;
+}
+
+const UNITS = "kg|g|gm|grams?|l|ltr|litres?|liters?|ml|pcs|pieces?|packets?|servings?|plates?|boxes|bags?";
+const MAX_ITEM_WORDS = 5;
+
+/**
+ * "Dal 5 kg urgent" → item, amount, unit. null when it is not clearly that: a number without a unit, or a sentence
+ * (those are left to the assistant when it is on). Pure and fixed: no model, no guessing.
+ */
+/** Words that make it a sentence rather than an item name: left to the assistant. */
+const SENTENCE = /^(?:on|in|of|at|for)\b|\b(?:we|is|are|was|need|needed|only|left|running|please)\b/i;
+
+export function parseReportBody(body: string): KeywordReport | null {
+  let rest = body.trim().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  const urgent = /(?:^| )urgent$/i.test(rest);
+  if (urgent) rest = rest.replace(/ ?urgent$/i, "");
+  const amount = new RegExp(`^(.*?) (\\d{1,5}(?:\\.\\d{1,3})?) ?(${UNITS})$`, "i").exec(rest);
+  const item = (amount ? amount[1]! : rest).trim();
+  if (item.length < 2 || item.length > 80 || item.split(" ").length > MAX_ITEM_WORDS || /[\d?,;:]/.test(item) || SENTENCE.test(item)) return null;
+  const quantity = amount ? Number(amount[2]) : null;
+  if (quantity !== null && quantity <= 0) return null;
+  return { item, quantity, unit: amount ? amount[3]!.toLowerCase() : null, urgent };
+}
+
+export function parseStaffCommand(text: string): StaffCommand {
+  const t = text.trim().replace(/\s+/g, " ").toLowerCase();
+  if (/^(?:present|i am present|mark present|check ?in|hajar|हजर|हाजिर)$/u.test(t)) return "S_PRESENT";
+  if (/^(?:check ?out)$/u.test(t)) return "S_CHECKOUT";
+  if (/^(?:reports|my reports)$/u.test(t)) return "S_REPORTS";
+  // "LOW" or "FOOD" alone asks how to use it; with something after it, only a clear form is a command.
+  const report = /^(low|food)(?: (.+))?$/u.exec(t);
+  if (report) return !report[2] || parseReportBody(report[2]) ? (report[1] === "low" ? "S_LOW" : "S_FOOD") : "S_OTHER";
+  if (/^(?:attendance|my attendance|hajri|hazri|हजेरी|हाजिरी|उपस्थिति)$/u.test(t)) return "S_ATTEND";
+  if (/^(?:help|hi|hello|namaste|commands|मदत|मदद|नमस्ते)$/u.test(t)) return "S_HELP";
+  return "S_OTHER";
+}

@@ -123,6 +123,13 @@ describe("collection confirmations and shortage notices", () => {
     });
   });
 
+  it("flatten line breaks, tabs and long spacing, which Meta refuses inside a parameter", async () => {
+    const f = fakeFetch(accepted());
+    await provider(f.fetch, { templates: { ANNOUNCEMENT: "announcement_v1" } }).send({ kind: "ANNOUNCEMENT", to: TO, messName: "Annapurna Mess", text: "Dal has run out.\n\nRajma\tinstead.     Sorry." } as OutboundMessage, "k");
+    const sent = bodyOf(f.calls[0]!)["template"] as { components: { parameters: { text: string }[] }[] };
+    expect(sent.components[0]!.parameters.map((x) => x.text)).toEqual(["Annapurna Mess", "Dal has run out. Rajma instead. Sorry."]);
+  });
+
   it("name 'some dishes' when no item is given, and cap every parameter at 1,000 characters", async () => {
     const f = fakeFetch(accepted());
     const p = provider(f.fetch, { templates });
@@ -245,8 +252,9 @@ describe("mapMetaError: which failures the queue retries", () => {
     [400, 131999, "PROVIDER_REJECTED", false],
     [401, undefined, "PROVIDER_AUTH_FAILED", true], // fixable configuration: keep trying
     [400, 190, "PROVIDER_AUTH_FAILED", true],
-    [500, undefined, "PROVIDER_UNAVAILABLE", true],
-    [502, undefined, "PROVIDER_UNAVAILABLE", true],
+    [500, undefined, "PROVIDER_UNAVAILABLE", false],
+    [502, undefined, "PROVIDER_UNAVAILABLE", false],
+    [500, 1, "PROVIDER_UNAVAILABLE", false], // a server error is uncertain whatever Meta code it carries
     [503, 80007, "PROVIDER_RATE_LIMITED", true],
     [400, 1, "PROVIDER_UNAVAILABLE", true],
     [400, 2, "PROVIDER_UNAVAILABLE", true],
@@ -256,12 +264,14 @@ describe("mapMetaError: which failures the queue retries", () => {
     [403, 10, "PROVIDER_REJECTED", false],
     [404, 100, "PROVIDER_REJECTED", false],
     [500, 131026, "INVALID_RECIPIENT", false], // the Meta code wins over a 5xx
-    [302, undefined, "PROVIDER_UNAVAILABLE", true], // anything unexpected is retried, within the attempt budget
+    [302, undefined, "PROVIDER_UNAVAILABLE", false], // anything unexpected is uncertain, never resent
   ])("HTTP %s with Meta code %s is %s (retry: %s)", (status, code, expected, retry) => {
     const err = mapMetaError(status, code);
     expect(err).toBeInstanceOf(WhatsAppSendError);
     expect(err.code).toBe(expected);
     expect(err.retryable).toBe(retry);
+    // Uncertain exactly when we cannot know: a server error or an answer we do not understand.
+    expect(err.uncertain).toBe(expected === "PROVIDER_UNAVAILABLE" && !retry);
   });
 });
 
@@ -270,9 +280,9 @@ describe("failures from the API, end to end", () => {
     ["a bad recipient", metaError(131026), "INVALID_RECIPIENT", false],
     ["a rate limit", json({ error: { code: 80007 } }, 429), "PROVIDER_RATE_LIMITED", true],
     ["an expired token", metaError(190, 401), "PROVIDER_AUTH_FAILED", true],
-    ["a template problem", metaError(132001), "TEMPLATE_ERROR", false],
-    ["an outage with an HTML body", text("<html>Bad gateway</html>", 502), "PROVIDER_UNAVAILABLE", true],
-    ["an empty 500", text("", 500), "PROVIDER_UNAVAILABLE", true],
+    ["a template that is not approved", metaError(132001), "TEMPLATE_UNAVAILABLE", false],
+    ["an outage with an HTML body", text("<html>Bad gateway</html>", 502), "PROVIDER_UNAVAILABLE", false],
+    ["an empty 500", text("", 500), "PROVIDER_UNAVAILABLE", false],
     ["an error body without a code", json({ error: { message: "nope" } }, 400), "PROVIDER_REJECTED", false],
     ["an error body that is not an object", json("error", 400), "PROVIDER_REJECTED", false],
     ["an error code that is a string", json({ error: { code: "131026" } }, 400), "PROVIDER_REJECTED", false],
@@ -288,14 +298,14 @@ describe("failures from the API, end to end", () => {
     ["an empty id", { messages: [{ id: "" }] }],
     ["a numeric id", { messages: [{ id: 5 }] }],
     ["an id over 128 characters", { messages: [{ id: "w".repeat(129) }] }],
-  ])("a 200 answer with %s is a retryable bad response, never a success", async (_label, body) => {
+  ])("a 200 answer with %s is an uncertain bad response, never a success and never resent", async (_label, body) => {
     const f = fakeFetch(json(body));
-    expect(await failureOf(provider(f.fetch).send(OPT_IN, "k"))).toMatchObject({ code: "PROVIDER_BAD_RESPONSE", retryable: true });
+    expect(await failureOf(provider(f.fetch).send(OPT_IN, "k"))).toMatchObject({ code: "PROVIDER_BAD_RESPONSE", retryable: false, uncertain: true });
   });
 
   it("treats a 200 with an unreadable body as a bad response", async () => {
     const f = fakeFetch(text("OK", 200));
-    expect(await failureOf(provider(f.fetch).send(OPT_IN, "k"))).toMatchObject({ code: "PROVIDER_BAD_RESPONSE", retryable: true });
+    expect(await failureOf(provider(f.fetch).send(OPT_IN, "k"))).toMatchObject({ code: "PROVIDER_BAD_RESPONSE", retryable: false, uncertain: true });
   });
 
   it("accepts an id of exactly 128 characters", async () => {
@@ -305,18 +315,26 @@ describe("failures from the API, end to end", () => {
 });
 
 describe("network failures and timeouts", () => {
-  it("a network error is retryable and carries no detail", async () => {
+  it("a failed picture upload sent nothing, so it stays retryable", async () => {
+    for (const responder of [text("down", 502), () => Promise.reject(new TypeError("fetch failed"))]) {
+      const f = fakeFetch(responder as never);
+      expect(await failureOf(provider(f.fetch).send(PASS, "k"))).toMatchObject({ retryable: true, uncertain: false });
+      expect(f.calls).toHaveLength(1);
+    }
+  });
+
+  it("a network error on a message is uncertain and carries no detail", async () => {
     const f = fakeFetch(() => {
       throw new TypeError(`fetch failed: ECONNRESET talking to graph.facebook.com with Bearer ${TOKEN} for ${TO}`);
     });
     const err = await failureOf(provider(f.fetch).send(OPT_IN, "k"));
-    expect(err).toMatchObject({ code: "PROVIDER_UNAVAILABLE", retryable: true });
+    expect(err).toMatchObject({ code: "PROVIDER_UNAVAILABLE", retryable: false, uncertain: true });
     expect(err.message).toBe("WhatsApp send failed: PROVIDER_UNAVAILABLE");
     expect((err as { cause?: unknown }).cause).toBeUndefined();
     expect(`${err.message}${err.stack ?? ""}${JSON.stringify(err)}`).not.toMatch(new RegExp(`${TOKEN}|${TO_DIGITS}|ECONNRESET`));
   });
 
-  it("gives up on a call that never answers, when the timeout fires, and says it is retryable", async () => {
+  it("gives up on a call that never answers, when the timeout fires, and says delivery is uncertain", async () => {
     let signal: AbortSignal | undefined;
     const f = fakeFetch((call) => {
       signal = call.init.signal as AbortSignal;
@@ -326,7 +344,7 @@ describe("network failures and timeouts", () => {
     });
     const started = Date.now();
     const err = await failureOf(provider(f.fetch, { timeoutMs: 30 }).send(OPT_IN, "k"));
-    expect(err).toMatchObject({ code: "PROVIDER_UNAVAILABLE", retryable: true });
+    expect(err).toMatchObject({ code: "PROVIDER_UNAVAILABLE", retryable: false, uncertain: true });
     expect(signal?.aborted).toBe(true);
     expect(Date.now() - started).toBeLessThan(2_000);
   });

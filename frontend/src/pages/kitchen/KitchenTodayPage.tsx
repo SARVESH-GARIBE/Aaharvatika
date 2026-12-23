@@ -1,6 +1,9 @@
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { ListSkeleton } from "../../components/ui/Skeleton";
+import { KitchenMealChanges } from "../../features/meal-requests/KitchenMealChanges";
+import { MyAttendance } from "../../features/attendance/MyAttendance";
+import { OwnerLinkCard } from "../../features/whatsapp/OwnerLinkCard";
 import { formatMenuDate } from "../../features/menu-days/day-state";
 import { TodayMealsGrid } from "../../features/today/TodayMeals";
 import { KitchenShortages } from "../../features/shortages/KitchenShortages";
@@ -9,7 +12,8 @@ import { describeError } from "../../lib/errors";
 
 /**
  * The kitchen's Today: what to prepare and how collection is going, from the SAME server read as the messwala's
- * dashboard — counts, portion changes, menus and closures only (no names, phone numbers or billing).
+ * dashboard — counts, portion changes, menus and closures (no phone numbers or billing). Approved meal changes name the student
+ * they are for.
  */
 export function KitchenTodayPage() {
   const today = useKitchenToday();
@@ -29,9 +33,12 @@ export function KitchenTodayPage() {
       ) : (
         <>
           <TodayMealsGrid data={today.data} kitchen />
+          <KitchenMealChanges />
           <KitchenShortages meals={today.data.meals} />
         </>
       )}
+      <MyAttendance />
+      <OwnerLinkCard staff />
     </div>
   );
 }

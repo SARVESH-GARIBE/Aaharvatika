@@ -20,6 +20,8 @@ import { buildUrl } from "../../lib/api-client";
 import { describeError } from "../../lib/errors";
 import { useMess } from "../../routes/mess-context";
 
+const clock = (instant: string) => new Date(instant).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+
 export const STATUS: Record<AttendanceStatus, { text: string; tone: BadgeTone }> = {
   PRESENT: { text: "Present", tone: "success" },
   ABSENT: { text: "Absent", tone: "danger" },
@@ -67,6 +69,9 @@ function Attendance({ messId }: { messId: string }) {
                 {s.record ? (
                   <>
                     <Badge tone={STATUS[s.record.status].tone}>{STATUS[s.record.status].text}</Badge>
+                    {s.record.checkInAt ? (
+                      <span className="text-xs text-slate-600">{`in ${clock(s.record.checkInAt)}${s.record.checkOutAt ? ` · out ${clock(s.record.checkOutAt)}` : ""}`}</span>
+                    ) : null}
                     {s.record.corrected ? <span className="text-xs text-slate-600">corrected</span> : null}
                     <Button size="xs" onClick={() => setCorrecting(s.record)}>
                       Correct

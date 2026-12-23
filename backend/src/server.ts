@@ -1,5 +1,6 @@
 import type { Server } from "node:http";
 import { createApp } from "./app.js";
+import { createAgentQueue, purgeOldAgentData } from "./modules/agents/agent-queue.js";
 import { createGeminiModel } from "./modules/assistant/gemini.client.js";
 import { createConsoleSender, createResendSender } from "./modules/email/email.js";
 import { createPrismaClient } from "./config/database.js";
@@ -13,6 +14,7 @@ import { createMealsService } from "./modules/meals/meals.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
 import { alertExpiringBatches } from "./modules/inventory/expiry.js";
+import { purgeOldJoinRequests } from "./modules/join/join.service.js";
 import { createRazorpayClient } from "./modules/razorpay/razorpay.client.js";
 import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
 import { createUpiCipher } from "./modules/upi/upi-cipher.js";
@@ -69,11 +71,15 @@ const signupConfig: ConnectionConfig | null =
         templates: {
           ...(env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED ? { COLLECTION_CONFIRMED: env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED } : {}),
           ...(env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE ? { SHORTAGE_NOTICE: env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE } : {}),
+          ...(env.WHATSAPP_TEMPLATE_ANNOUNCEMENT ? { ANNOUNCEMENT: env.WHATSAPP_TEMPLATE_ANNOUNCEMENT } : {}),
         },
       }
     : null;
 
+const agentModel = env.AI_AGENT_ENABLED === "true" && env.GEMINI_API_KEY ? createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) : null;
+
 const app = createApp({
+  ...(agentModel ? { agentModel } : {}),
   logger,
   prisma,
   checkDatabase,
@@ -154,6 +160,8 @@ const HOUSEKEEPING_MS = 60 * 60_000;
 function housekeeping(): void {
   alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
+  purgeOldAgentData(prisma).catch((err: unknown) => logger.error({ err }, "Conversation cleanup failed"));
+  purgeOldJoinRequests(prisma).catch((err: unknown) => logger.error({ err }, "Join request cleanup failed"));
 }
 const housekeepingSweep = setInterval(housekeeping, HOUSEKEEPING_MS);
 housekeepingSweep.unref();
@@ -165,11 +173,28 @@ function createSenders(): WhatsAppSenders {
   if (env.WHATSAPP_PROVIDER === "mock") return singleSender(createMockProvider());
   if (!signupConfig) return singleSender(createDisabledProvider());
   if (!signupConfig.templates?.SHORTAGE_NOTICE) logger.warn("WhatsApp: no approved shortage template; notices reach only students who wrote in the last 24 hours");
+  if (!signupConfig.templates?.ANNOUNCEMENT) logger.warn("WhatsApp: no announcement template; notifications reach only students who wrote in the last 24 hours");
   return createConnectionService(prisma, signupConfig).senders();
 }
 const whatsappSenders = createSenders();
 const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma));
 const ownerDispatcher = createOwnerDispatcher(prisma, whatsappSenders);
+// The AI agents' queue, on a short interval so a reply does not keep someone waiting. It runs with the AI switched off
+// too, to cancel anything queued before.
+const agentQueue = createAgentQueue(prisma, { model: agentModel, logger });
+let answering = false;
+if (whatsappSenders.enabled) {
+  setInterval(() => {
+    if (answering) return;
+    answering = true;
+    agentQueue
+      .run(whatsappSenders)
+      .catch((err: unknown) => logger.error({ err }, "Agent queue sweep failed"))
+      .finally(() => {
+        answering = false;
+      });
+  }, 1_000).unref();
+}
 let dispatching = false;
 const whatsappSweep = whatsappSenders.enabled
   ? setInterval(() => {

@@ -64,6 +64,7 @@ const envSchema = z.object({
   /** Approved templates for business-initiated messages (optional; see meta-provider.ts for the parameters). */
   WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   WHATSAPP_TEMPLATE_SHORTAGE_NOTICE: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
+  WHATSAPP_TEMPLATE_ANNOUNCEMENT: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   /**
    * Verification emails for sign-up. "disabled" (default): sign-up answers 503 until configured. "console":
    * development only, writes the message to the log (nothing is delivered; refused in production). "resend":
@@ -81,8 +82,13 @@ const envSchema = z.object({
   /** Assistant (optional). Without a key the chat button is hidden. The key never leaves the server. */
   GEMINI_API_KEY: z.string().min(20).optional(),
   GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]{3,64}$/, "must be a Gemini model id").default("gemini-3.5-flash-lite"),
+  /** "true" lets the WhatsApp AI agents answer free-form messages, in messes that also switch them on. Needs GEMINI_API_KEY. */
+  AI_AGENT_ENABLED: z.enum(["true", "false"]).default("false"),
   WHATSAPP_TEMPLATE_LANGUAGE: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "must be a language code such as en or en_US").default("en"),
 }).superRefine((env, ctx) => {
+  if (env.AI_AGENT_ENABLED === "true" && !env.GEMINI_API_KEY) {
+    ctx.addIssue({ code: "custom", message: "is required when AI_AGENT_ENABLED=true", path: ["GEMINI_API_KEY"] });
+  }
   if (env.NODE_ENV === "production" && env.WHATSAPP_PROVIDER === "mock") {
     ctx.addIssue({ code: "custom", message: "the mock provider cannot be used in production", path: ["WHATSAPP_PROVIDER"] });
   }

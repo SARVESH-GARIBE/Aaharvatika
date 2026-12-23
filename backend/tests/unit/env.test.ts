@@ -31,7 +31,13 @@ describe("parseEnv", () => {
       GEMINI_MODEL: "gemini-3.5-flash-lite",
       EMAIL_PROVIDER: "disabled",
       REQUIRE_EMAIL_VERIFICATION: "false",
+      AI_AGENT_ENABLED: "false",
     });
+  });
+
+  it("keeps the AI agents off by default, and refuses to switch them on without a Gemini key", () => {
+    expect(() => parseEnv({ DATABASE_URL: SECRET_URL, AI_AGENT_ENABLED: "true" })).toThrow(/GEMINI_API_KEY/);
+    expect(parseEnv({ DATABASE_URL: SECRET_URL, AI_AGENT_ENABLED: "true", GEMINI_API_KEY: "test-key-0123456789abcdef" }).AI_AGENT_ENABLED).toBe("true");
   });
 
   it("refuses the mock WhatsApp provider in production", () => {

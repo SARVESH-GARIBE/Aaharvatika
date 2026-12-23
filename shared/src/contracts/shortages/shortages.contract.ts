@@ -51,7 +51,7 @@ export interface ShortageListResponse {
 }
 
 /** Why a student must be told in person. */
-export type UnreachedReason = "NO_WHATSAPP" | "OPTED_OUT" | "DELIVERY_OFF" | "FAILED" | "NOT_SENT";
+export type UnreachedReason = "NO_WHATSAPP" | "OPTED_OUT" | "DELIVERY_OFF" | "FAILED" | "UNCERTAIN" | "TEMPLATE_REQUIRED" | "NOT_SENT";
 /** Messwala only: names, never phone numbers. */
 export interface ShortageRecipientsResponse {
   deliveryEnabled: boolean;

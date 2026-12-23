@@ -14,7 +14,7 @@ import { createTodayService } from "../operations/today.service.js";
 import { createShortageService } from "../shortages/shortage.service.js";
 import { createStudentService } from "../students/student.service.js";
 import { menuText } from "./info-text.js";
-import {
+import { operationResultText,
   actionResultText,
   askShortageText,
   askUsageText,
@@ -79,13 +79,48 @@ export async function loadOwnerAccesses(prisma: Pick<PrismaClient, "messMember">
   }));
 }
 
+export interface StaffAccess {
+  messId: string;
+  messName: string;
+  membershipId: string;
+}
+
+/** The user's live KITCHEN_STAFF membership of one mess. Grants their own attendance and nothing an owner may do. */
+export async function loadStaffAccess(prisma: Pick<PrismaClient, "messMember">, userId: string, messId: string): Promise<StaffAccess | null> {
+  if (!userId || !messId) return null;
+  const row = await prisma.messMember.findFirst({
+    where: { userId, messId, role: "KITCHEN_STAFF", deactivatedAt: null, wrongNumberAt: null, user: { status: "ACTIVE" }, mess: { status: "ACTIVE" } },
+    select: { id: true, mess: { select: { name: true } } },
+  });
+  return row ? { messId, messName: row.mess.name, membershipId: row.id } : null;
+}
+
 /** What each confirmed action needs, checked against the live role both when it is asked for and when it is confirmed. */
 export const OWNER_ACTION_PERMISSION = {
   SHORTAGE_AUTHORIZE: PERMISSIONS.SHORTAGES_AUTHORIZE,
   SHORTAGE_DISMISS: PERMISSIONS.SHORTAGES_AUTHORIZE,
   STOCK_USAGE: PERMISSIONS.INVENTORY_MANAGE,
+  // Asked for in free text (agents/owner-operations.ts).
+  STOCK_ADD: PERMISSIONS.INVENTORY_MANAGE,
+  EXPENSE_ADD: PERMISSIONS.EXPENSES_MANAGE,
+  EXPENSE_EDIT: PERMISSIONS.EXPENSES_MANAGE,
+  EXPENSE_DELETE: PERMISSIONS.EXPENSES_MANAGE,
+  PAYMENT_ADD: PERMISSIONS.PAYMENTS_RECORD,
+  MENU_SET: PERMISSIONS.MENUS_MANAGE,
+  MENU_REMOVE: PERMISSIONS.MENUS_MANAGE,
+  ATTENDANCE_MARK: PERMISSIONS.ATTENDANCE_MANAGE,
+  COLLECTION_VOID: PERMISSIONS.MEALS_VOID,
+  MEAL_TIMING: PERMISSIONS.MENUS_MANAGE,
+  MESS_CITY: PERMISSIONS.MENUS_MANAGE,
+  REPORT_STATUS: PERMISSIONS.SHORTAGES_AUTHORIZE,
+  MEAL_CLOSE: PERMISSIONS.MENUS_MANAGE,
+  MEAL_REQUEST: PERMISSIONS.BILLING_MANAGE,
 } as const satisfies Record<string, Permission>;
 export type OwnerActionKind = keyof typeof OWNER_ACTION_PERMISSION;
+/** The kinds agents/owner-operations.ts can carry out: everything but the shortage decisions. */
+export type OwnerOperationKind = Exclude<OwnerActionKind, "SHORTAGE_AUTHORIZE" | "SHORTAGE_DISMISS">;
+/** A confirmation request lives this long. */
+export const WHATSAPP_OWNER_ACTION_TTL_MINUTES = 10;
 
 /** The shortages waiting for a decision today, in the order the SHORTAGES list numbers them (oldest first). */
 export async function reportedShortages(prisma: PrismaClient, messId: string, options: BillingOptions = {}) {
@@ -150,8 +185,11 @@ export function createOwnerInfoReader(prisma: PrismaClient, options: BillingOpti
     async renderAction(topic: "ASK_CONFIRM" | "ACTION_RESULT", action: OwnerActionRow, access: OwnerAccess): Promise<string | null> {
       const kind = action.kind as OwnerActionKind;
       if (!(kind in OWNER_ACTION_PERMISSION) || !access.tenant.permissions.includes(OWNER_ACTION_PERMISSION[kind])) return null;
+      const summary = param(action.params, "summary");
+      if (summary && topic === "ACTION_RESULT") return operationResultText(access.messName, action.result ?? "FAILED", summary);
       if (topic === "ASK_CONFIRM") {
         if (action.result !== null || !action.code) return null; // already decided, expired or replaced
+        if (summary) return null; // asked in the assistant's own reply, never from this queue
         if (kind === "STOCK_USAGE") {
           const f = await usageFacts(access, action);
           return f ? askUsageText(access.messName, f.name, f.quantity, f.unitLabel, f.balance, action.code) : null;
@@ -160,7 +198,7 @@ export function createOwnerInfoReader(prisma: PrismaClient, options: BillingOpti
         if (!shortage || shortage.status !== "REPORTED") return null;
         return askShortageText(access.messName, kind === "SHORTAGE_AUTHORIZE", shortage.mealType.name, shortage.itemNames, action.code);
       }
-      const facts: ActionFacts = { kind, result: action.result ?? "FAILED", messName: access.messName };
+      const facts: ActionFacts = { kind: kind as ActionFacts["kind"], result: action.result ?? "FAILED", messName: access.messName };
       if (kind === "STOCK_USAGE") {
         const f = await usageFacts(access, action);
         if (f) facts.item = f;

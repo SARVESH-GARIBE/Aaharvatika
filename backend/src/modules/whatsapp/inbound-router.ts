@@ -7,10 +7,17 @@ import type { InboundMessage } from "./whatsapp.service.js";
  * for a LINK message or a number that is linked to a messwala (and never for JOIN, STOP or PASS); it writes nothing
  * when the message is not its own. Everything else goes, unchanged, to the student path.
  */
-export function createInboundRouter(owner: Pick<OwnerService, "handleInbound">, student: { handleInbound(m: InboundMessage): Promise<unknown> }) {
+export function createInboundRouter(
+  owner: Pick<OwnerService, "handleInbound">,
+  student: { handleInbound(m: InboundMessage): Promise<unknown> },
+  /** VERIFY from the joining page: looked at first, and only that one command. */
+  join?: { handleInbound(m: InboundMessage): Promise<unknown> },
+  /** The AI agents: they take only what no keyword understands, and nothing while switched off (returns null). */
+  agent?: { handleInbound(m: InboundMessage): Promise<unknown> },
+) {
   return {
     async handleInbound(m: InboundMessage): Promise<unknown> {
-      return (await owner.handleInbound(m)) ?? student.handleInbound(m);
+      return (await join?.handleInbound(m)) ?? (await agent?.handleInbound(m)) ?? (await owner.handleInbound(m)) ?? student.handleInbound(m);
     },
   };
 }
