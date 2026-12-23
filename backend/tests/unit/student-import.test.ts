@@ -157,3 +157,36 @@ describe("files that are not student lists", () => {
     expect(out.rows).toEqual([]);
   });
 });
+
+// The ten-student register the messwala tried first: a heading that wraps ("Monthly" / "Fee"), nine columns, mobile numbers present.
+const register = readFileSync(new URL("../fixtures/AaharVatika_10_Student_Demo_Data.pdf", import.meta.url));
+const NAMES = ["Aarav Sharma", "Ananya Patel", "Vihaan Deshmukh", "Isha Kulkarni", "Aditya Joshi", "Sara Khan", "Reyansh More", "Diya Nair", "Kabir Shah", "Myra Chavan"];
+
+describe("the 10-student register PDF", () => {
+  it("maps every column for exactly ten students, including the heading that wraps over two lines", async () => {
+    const out = await extract("AaharVatika_10_Student_Demo_Data.pdf", register, ocr);
+    expect(out).toMatchObject({ format: "pdf", method: "table" });
+    expect(out.rows).toHaveLength(10);
+    expect(out.rows.map((r) => r.values.name)).toEqual(NAMES);
+    expect(out.rows[0]!.values).toMatchObject({ phone: "9000000001", guardianName: "Meera Sharma", guardianPhone: "9000000101", email: "aarav.sharma@example.test", joiningDate: "2026-12-01", mealPlan: "Full Tiffin", room: "B-101" });
+    expect(out.rows[2]!.values).toMatchObject({ mealPlan: "Lunch Only", monthlyFee: "n 1,800" });
+    expect(out.rows[4]!.values.mealPlan).toBe("Breakfast + Dinner");
+  });
+  it("checks to ten ready students with the right numbers and fees", async () => {
+    const out = await extract("r.pdf", register, ocr);
+    const seen = new Map<string, number>();
+    const checked = out.rows.map((r) => checkRow(toInput(r.row, r.values), seen, none));
+    expect(checked.map((r) => r.status)).toEqual(Array(10).fill("READY"));
+    expect(checked.map((r) => r.phone)).toEqual(Array.from({ length: 10 }, (_, i) => `+9190000000${String(i + 1).padStart(2, "0")}`));
+    expect(checked.map((r) => r.monthlyFee)).toEqual(["3000", "3000", "1800", "3000", "2400", "3000", "1800", "3000", "2400", "3000"]);
+    expect(checked[0]).toMatchObject({ email: "aarav.sharma@example.test", guardianPhone: "+919000000101", joiningDate: "2026-12-01" });
+    expect(checked.every((r) => r.flags.length === 0)).toBe(true);
+  });
+  it("reads a scan of the same register through OCR: ten students with their numbers", async () => {
+    const lines = ["AaharVatika - Student Demo Dataset", "Student ID  Student Name  Mobile  Guardian  Email  Joining Date  Meal Plan  Monthly Fee  Room", ...NAMES.map((n, i) => `AVQA${String(i + 1).padStart(3, "0")}  ${n}  90000000${String(i + 1).padStart(2, "0")}  2026-12-${String(i + 1).padStart(2, "0")}  Rs 3,000  B-1${String(i + 1).padStart(2, "0")}`)];
+    const out = await extract("scan.pdf", buildScannedPdf(lines), ocr);
+    expect(out.format).toBe("pdf_scanned");
+    expect(out.rows.map((r) => r.values.name)).toEqual(NAMES);
+    expect(out.rows.map((r) => r.values.phone?.replace(/\D/g, "").slice(-10))).toEqual(Array.from({ length: 10 }, (_, i) => `90000000${String(i + 1).padStart(2, "0")}`));
+  }, 120_000);
+});

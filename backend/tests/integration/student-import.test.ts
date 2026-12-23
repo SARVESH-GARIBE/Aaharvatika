@@ -68,6 +68,17 @@ describe("preview", () => {
   });
 });
 
+describe("the ten-student register", () => {
+  it("previews exactly ten ready students with their numbers, writing nothing", async () => {
+    const before = await students(w.messA);
+    const res = await preview(readFileSync(new URL("../fixtures/AaharVatika_10_Student_Demo_Data.pdf", import.meta.url)), "AaharVatika_10_Student_Demo_Data.pdf");
+    expect(res.status).toBe(200);
+    expect(res.body.counts).toEqual({ total: 10, ready: 10, needsFix: 0, duplicateInFile: 0, alreadyEnrolled: 0 });
+    expect(res.body.rows[0]).toMatchObject({ name: "Aarav Sharma", phone: "+919000000001", guardianPhone: "+919000000101", email: "aarav.sharma@example.test", mealPlan: "Full Tiffin", monthlyFee: "3000", room: "B-101" });
+    expect(await students(w.messA)).toBe(before);
+  });
+});
+
 describe("check", () => {
   it("re-checks edited rows without writing, and a fixed row becomes ready", async () => {
     const before = await students(w.messA);

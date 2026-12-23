@@ -73,7 +73,7 @@ export function readLine(line: string): Values | null {
   if (phones[0]) values.phone = phones[0];
   if (phones[1]) values.guardianPhone = phones[1];
   // The name: the first chunk left at the start of the line, after a serial number or an ID like AVJ001, up to the first digit.
-  const lead = (rest.replace(/^\s*\(?\d{1,4}[.)]?\s+/, "").replace(/^\s*[A-Za-z]{1,5}\d{2,6}\b[\s:-]*/, "").trim().split(/\s{2,}|\t/)[0] ?? "").trim();
+  const lead = (rest.replace(/^\s*\(?\d{1,4}[.)]?\s+/, "").replace(/^\s*[A-Z]{2,6}[0-9OIl]{3,6}\b[\s:-]*/, "").trim().split(/\s{2,}|\t/)[0] ?? "").trim();
   const name = /^[\p{L}][\p{L}\s.'-]*/u.exec(lead)?.[0]?.trim();
   const words = name?.split(/\s+/).length ?? 0;
   const NOT_A_NAME = /^(total|totals|purpose|page|note|notes|expected|simulated|summary|student|name|sr|no)\b/i;
@@ -153,22 +153,52 @@ function fromPdfRows(pdf: Row[], notes: string[]): RawRow[] {
   let ignored = 0;
   let seq = 0;
   let used = 0;
-  for (const r of pdf) {
+  let tableRows = 0;
+  const taken = new Set<number>();
+  /** A heading that wraps over several lines ("Monthly" above, "Fee" below) is put back together, column by column. */
+  const wrapped = (at: number, row: Row): Row => {
+    const near = [pdf[at - 1], pdf[at + 1]].filter((x): x is Row => !!x && x.page === row.page && Math.abs(x.y - row.y) <= 14 && x.cells.length <= 3 && !headerFields(x.cells.map((c) => c.text)));
+    const cells = row.cells.map((c) => ({ ...c }));
+    for (const part of [pdf[at - 1], pdf[at + 1]]) {
+      if (!part || !near.includes(part)) continue;
+      taken.add(pdf.indexOf(part));
+    }
+    // Pieces are joined in reading order (the line above first), by column position.
+    const pieces = [pdf[at - 1], pdf[at + 1]].filter((x): x is Row => !!x && near.includes(x)).flatMap((x) => x.cells);
+    const groups: { x: number; mid: number; text: string[] }[] = [];
+    for (const c of pieces) {
+      const g = groups.find((q) => Math.abs(q.x - c.x) < 25);
+      if (g) g.text.push(c.text);
+      else groups.push({ x: c.x, mid: c.mid, text: [c.text] });
+    }
+    for (const g of groups) {
+      const host = cells.find((c) => Math.abs(c.x - g.x) < 25);
+      if (host) host.text = `${g.text.join(" ")} ${host.text}`.trim();
+      else cells.push({ text: g.text.join(" "), x: g.x, mid: g.mid });
+    }
+    return { ...row, cells: cells.sort((a, b) => a.x - b.x) };
+  };
+  for (let at = 0; at < pdf.length; at += 1) {
+    let r = pdf[at]!;
+    if (taken.has(at)) continue;
     const texts = r.cells.map((c) => c.text);
     const f = headerFields(texts);
     if (f) {
+      r = wrapped(at, r);
       head = r;
-      fields = f;
-      useful = f.includes("name") || f.includes("phone");
+      fields = r.cells.map((c) => fieldOfHeader(c.text));
+      useful = fields.includes("name") || fields.includes("phone");
       if (useful) (tables += 1), (used += 1);
       else skipped += 1;
+      tableRows = 0;
       continue;
     }
     if (!head) continue;
-    if (r.cells.length <= 1 || /^totals?\b/i.test(texts[0] ?? "")) {
+    if ((r.cells.length <= 1 && tableRows > 0) || /^totals?\b/i.test(texts[0] ?? "")) {
       head = null;
       continue;
     }
+    if (r.cells.length <= 1) continue;
     if (!useful) continue;
     seq += 1;
     // A cell belongs to the heading column it is nearest to (by its left edge, or its centre for centred columns).
@@ -183,7 +213,7 @@ function fromPdfRows(pdf: Row[], notes: string[]): RawRow[] {
       const field = fields[best];
       if (field) values[field] = values[field] ? `${values[field]} ${c.text}` : c.text;
     }
-    if (values.phone || values.email || values.name) (rows.push({ row: seq, values }), (used += 1));
+    if (values.phone || values.email || values.name) (rows.push({ row: seq, values }), (used += 1), (tableRows += 1));
     else ignored += 1;
   }
   if (tables === 0 && rows.length === 0) return rowsFromLines(pdf.map((r) => r.cells.map((c) => c.text).join("  ")), notes);
