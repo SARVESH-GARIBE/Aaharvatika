@@ -3,9 +3,10 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
+import { ArrowRightIcon, LockIcon, MailIcon } from "../components/ui/icons";
 import { PasswordInput } from "../components/ui/PasswordInput";
 import { buttonClass, inputClass, labelClass, linkClass } from "../components/ui/styles";
-import { AuthShell } from "../features/auth/AuthShell";
+import { AUTH_BUTTON, AuthHeading, AuthShell, WithIcon } from "../features/auth/AuthShell";
 import { useLogin, useMe } from "../features/auth/auth.hooks";
 import { describeError } from "../lib/errors";
 
@@ -51,10 +52,7 @@ export function LoginPage() {
 
   return (
     <AuthShell onSubmit={submit}>
-      <div>
-        <h1 className="text-xl font-semibold sm:text-2xl">Welcome back</h1>
-        <p className="mt-1 text-sm text-slate-700">Sign in to continue to your workspace.</p>
-      </div>
+      <AuthHeading title="Welcome Back!">Good food, better days. Sign in to continue.</AuthHeading>
 
       {formError || failure ? (
         <Alert tone="error">
@@ -67,26 +65,36 @@ export function LoginPage() {
         <label htmlFor="email" className={labelClass}>
           Email
         </label>
-        <input id="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} />
+        <WithIcon icon={MailIcon}>
+          <input id="email" type="email" autoComplete="username" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} />
+        </WithIcon>
       </div>
       <div>
         <label htmlFor="password" className={labelClass}>
           Password
         </label>
-        <PasswordInput id="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+        <WithIcon icon={LockIcon}>
+          <PasswordInput id="password" textToggle autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+        </WithIcon>
       </div>
-      <Button type="submit" variant="primary" loading={login.isPending} className="w-full">
-        Sign in
+      <Button type="submit" variant="primary" loading={login.isPending} className={`${AUTH_BUTTON} shadow-[0_10px_24px_-14px_var(--color-brand-600)]`}>
+        Sign In
+        <ArrowRightIcon />
       </Button>
-      <p className="text-sm text-slate-700">
+      <div className="flex items-center gap-3 text-sm text-stone-600" aria-hidden="true">
+        <span className="h-px flex-1 bg-[#e7ddd0]" />
+        or
+        <span className="h-px flex-1 bg-[#e7ddd0]" />
+      </div>
+      <Link to="/demo" className={`${buttonClass("secondary")} ${AUTH_BUTTON} border-[#e0d6c8] bg-transparent`}>
+        Try Demo
+      </Link>
+      <p className="text-center text-[0.9375rem] text-stone-600">
         New to Aaharvatika?{" "}
-        <Link to="/signup" className={linkClass}>
+        <Link to="/signup" className={`${linkClass} font-semibold`}>
           Create an account
         </Link>
       </p>
-      <Link to="/demo" className={`${buttonClass("secondary")} w-full`}>
-        Try Demo
-      </Link>
     </AuthShell>
   );
 }

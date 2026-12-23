@@ -18,7 +18,8 @@ describe("menu templates list", () => {
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 20, offset: 0 }));
     const { user } = renderApp(`/m/${MESS_A}/students`);
     await openSection(user, "Meals");
-    await user.click(await screen.findByRole("link", { name: "Menu templates" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Menus" }));
+    await user.click(within(await screen.findByRole("navigation", { name: "Menus" })).getByRole("link", { name: "Menu templates" }));
     expect(await screen.findByRole("heading", { name: "Menu templates" })).toBeTruthy();
     expect(currentUrl()).toBe(templatesPage);
   });

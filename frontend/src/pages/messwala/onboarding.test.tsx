@@ -29,7 +29,7 @@ describe("signup and a new mess", () => {
     api.on("GET", `/messes/${NEW_MESS}/menu-templates`, ok({ defaultTemplateId: null, items: [] }));
     const { user: u } = renderApp("/login");
     const panel = () => document.querySelector("form")!.className;
-    const loginPanel = (await screen.findByRole("button", { name: "Sign in" }), panel());
+    const loginPanel = (await screen.findByRole("button", { name: "Sign In" }), panel());
     expect(screen.queryByText(/Run your mess kitchen/)).toBeNull(); // the info box is gone
     const photo = document.querySelector("main img");
     await u.click(await screen.findByRole("link", { name: "Create an account" }));

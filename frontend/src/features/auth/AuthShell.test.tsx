@@ -1,30 +1,25 @@
 import { screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { mockApi } from "../../test/fake-api";
 import { renderApp } from "../../test/render";
 
-const stubMedia = (matches: boolean) =>
-  vi.stubGlobal("matchMedia", () => ({ matches, addEventListener: () => {}, removeEventListener: () => {} }));
-
-describe("sign-in background video", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("plays silently on wide screens and stays mounted across sign-in and sign-up", async () => {
-    stubMedia(true);
+describe("sign-in frame", () => {
+  it("shows the thali and keeps it mounted across sign-in and sign-up", async () => {
     mockApi([]);
     const { user } = renderApp("/login");
     const link = await screen.findByRole("link", { name: "Create an account" });
-    const video = document.querySelector("video")!;
-    expect(video.muted && video.loop && video.autoplay && !video.controls).toBe(true);
+    const plates = [...document.querySelectorAll("main img")];
+    expect(plates.length).toBeGreaterThan(0);
+    expect(plates.every((img) => img.getAttribute("src")?.endsWith("/images/website/login-thali.webp"))).toBe(true);
     await user.click(link);
-    expect(document.querySelector("video")).toBe(video);
+    expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
+    expect(document.querySelector("main img")).toBe(plates[0]);
   });
 
-  it("is not loaded on small screens or with reduced motion", async () => {
-    stubMedia(false);
+  it("no longer loads the background video", async () => {
     mockApi([]);
     renderApp("/login");
-    await screen.findByRole("button", { name: "Sign in" });
+    await screen.findByRole("button", { name: "Sign In" });
     expect(document.querySelector("video")).toBeNull();
   });
 });

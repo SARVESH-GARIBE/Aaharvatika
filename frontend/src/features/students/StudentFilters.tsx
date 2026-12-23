@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { inputClass } from "../../components/ui/styles";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronDownIcon } from "../../components/ui/icons";
 import type { ListState } from "./list-state";
 
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -18,14 +18,14 @@ const SORT_OPTIONS = [
   { value: "enrolled:asc", label: "Oldest first" },
 ] as const;
 
-const control = inputClass;
-
 interface Props {
   state: ListState;
   onChange: (patch: Partial<ListState>) => void;
+  /** Extra controls at the end of the bar (the page's layout switch). */
+  trailing?: ReactNode;
 }
 
-export function StudentFilters({ state, onChange }: Props) {
+export function StudentFilters({ state, onChange, trailing }: Props) {
   // Typing is kept locally and sent on a short pause, so each keystroke is not a request.
   const [text, setText] = useState(state.q);
 
@@ -41,8 +41,8 @@ export function StudentFilters({ state, onChange }: Props) {
   }, [state.q]);
 
   return (
-    <div className="space-y-4 rounded-xl border border-line bg-white p-4 shadow-card">
-      <div className="relative">
+    <div className="flex flex-wrap items-center gap-2.5">
+      <div className="relative min-w-0 flex-[1_1_20rem]">
         <SearchGlyph />
         <label htmlFor="student-search" className="sr-only">
           Search students by name or phone number
@@ -55,78 +55,85 @@ export function StudentFilters({ state, onChange }: Props) {
           autoComplete="off"
           placeholder="Search by name or phone number"
           onChange={(event) => setText(event.target.value)}
-          className={`${control} pl-10`}
+          className="block min-h-12 w-full rounded-full border border-[#e7ddd0] bg-white pr-4 pl-11 text-[0.9375rem] text-charcoal transition-[border-color,box-shadow] duration-150 placeholder:text-stone-400 hover:border-[#d6c8b5] focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-100"
         />
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-        <div role="group" aria-label="Show students" className="grid grid-cols-2 gap-1 rounded-3xl bg-canvas p-1 ring-1 ring-inset ring-line sm:flex sm:rounded-full">
-          {STATUS_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={state.status === option.value}
-              // Only active students can be "without a subscription": another status drops that filter.
-              onClick={() => onChange(option.value === "active" ? { status: option.value } : { status: option.value, subscription: null })}
-              className={`min-h-9 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors duration-150 sm:flex-none ${
-                state.status === option.value ? "bg-white text-brand-700 shadow-card ring-1 ring-brand-100" : "text-slate-600 hover:text-charcoal"
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-
-        <label className="flex flex-col text-xs font-medium text-slate-600 sm:w-48">
-          WhatsApp
-          <select
-            value={state.whatsapp ?? ""}
-            onChange={(event) => onChange({ whatsapp: event.target.value === "" ? null : (event.target.value as "confirmed" | "unconfirmed") })}
-            className={`${control} mt-1.5`}
+      <div role="group" aria-label="Show students" className="flex flex-wrap gap-0.5 rounded-full bg-[#f3ece2] p-1">
+        {STATUS_OPTIONS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={state.status === option.value}
+            // Only active students can be "without a subscription": another status drops that filter.
+            onClick={() => onChange(option.value === "active" ? { status: option.value } : { status: option.value, subscription: null })}
+            className={`min-h-10 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors duration-150 ${
+              state.status === option.value ? "bg-white font-semibold text-brand-700 shadow-[0_1px_3px_rgba(37,37,37,0.12)]" : "text-[#6b6158] hover:text-charcoal"
+            }`}
           >
-            <option value="">Any</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="unconfirmed">Not confirmed</option>
-          </select>
-        </label>
-
-        <label className="flex flex-col text-xs font-medium text-slate-600 sm:w-56">
-          Subscription
-          <select
-            value={state.subscription ?? ""}
-            onChange={(event) => onChange(event.target.value === "none" ? { subscription: "none", status: "active" } : { subscription: null })}
-            className={`${control} mt-1.5`}
-          >
-            <option value="">Any</option>
-            <option value="none">Without a subscription today</option>
-          </select>
-        </label>
-
-        <label className="flex flex-col text-xs font-medium text-slate-600 sm:w-48">
-          Sort by
-          <select
-            value={`${state.sort}:${state.order}`}
-            onChange={(event) => {
-              const [sort, order] = event.target.value.split(":") as [ListState["sort"], ListState["order"]];
-              onChange({ sort, order });
-            }}
-            className={`${control} mt-1.5`}
-          >
-            {SORT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            {option.label}
+          </button>
+        ))}
       </div>
+
+      <PillSelect
+        label="WhatsApp"
+        value={state.whatsapp ?? ""}
+        onChange={(value) => onChange({ whatsapp: value === "" ? null : (value as "confirmed" | "unconfirmed") })}
+        options={[
+          { value: "", label: "Any" },
+          { value: "confirmed", label: "Confirmed" },
+          { value: "unconfirmed", label: "Not confirmed" },
+        ]}
+      />
+      <PillSelect
+        label="Subscription"
+        value={state.subscription ?? ""}
+        onChange={(value) => onChange(value === "none" ? { subscription: "none", status: "active" } : { subscription: null })}
+        options={[
+          { value: "", label: "Any" },
+          { value: "none", label: "Without a subscription today" },
+        ]}
+      />
+      <PillSelect
+        label="Sort by"
+        value={`${state.sort}:${state.order}`}
+        onChange={(value) => {
+          const [sort, order] = value.split(":") as [ListState["sort"], ListState["order"]];
+          onChange({ sort, order });
+        }}
+        options={SORT_OPTIONS}
+      />
+
+      {trailing}
     </div>
+  );
+}
+
+/** A select inside a rounded pill: the label stays visible to the left of the chosen value. */
+function PillSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: readonly { value: string; label: string }[] }) {
+  return (
+    <label className="relative inline-flex min-h-12 items-center gap-2 rounded-full border border-[#e7ddd0] bg-white pl-4 text-sm focus-within:ring-2 focus-within:ring-brand-200">
+      <span className="whitespace-nowrap text-[#6b6158]">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="min-h-12 max-w-56 cursor-pointer appearance-none truncate rounded-full bg-transparent pr-9 font-semibold text-charcoal focus:outline-none"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDownIcon className="pointer-events-none absolute right-3.5 size-4 text-[#6b6158]" />
+    </label>
   );
 }
 
 function SearchGlyph() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4.5 -translate-y-1/2 text-slate-400">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 size-[1.125rem] -translate-y-1/2 text-slate-400">
       <circle cx="11" cy="11" r="6.5" />
       <path d="m16 16 4 4" />
     </svg>

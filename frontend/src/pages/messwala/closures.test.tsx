@@ -140,10 +140,10 @@ describe("closures and holidays", () => {
     expect(api.callsTo("GET", API)).toHaveLength(0);
   });
 
-  it("a messwala finds it under Mess in the navigation", async () => {
+  it("a messwala finds it among the Menus tabs", async () => {
     setup();
     const { user } = renderApp(`/m/${MESS_A}/closures`);
-    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const nav = await screen.findByRole("navigation", { name: "Menus" });
     await user.click(within(nav).getByRole("link", { name: "Closures and holidays" }));
     expect(currentUrl()).toBe(PAGE);
   });

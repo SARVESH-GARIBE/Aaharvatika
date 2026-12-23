@@ -4,11 +4,11 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { safeReturnPath } from "./LoginPage";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
-import { LogoMark, UndoIcon } from "../components/ui/icons";
+import { LockIcon, LogoMark, MailIcon, UndoIcon, UserIcon } from "../components/ui/icons";
 import { Photo } from "../components/ui/Photo";
 import { SearchableSelect } from "../components/ui/SearchableSelect";
 import { backLinkClass, cardClass, glassDark, glassLight, hintClass, inputClass, labelClass, linkClass } from "../components/ui/styles";
-import { AuthShell } from "../features/auth/AuthShell";
+import { AUTH_BUTTON, AuthHeading, AuthShell, WithIcon } from "../features/auth/AuthShell";
 import { useMe, useRegister, useResendCode, useStartRegistration, useVerifyEmail } from "../features/auth/auth.hooks";
 import { getAuthConfig } from "../features/auth/auth.api";
 import { PasswordInput } from "../components/ui/PasswordInput";
@@ -94,12 +94,9 @@ export function SignupPage() {
     <AuthShell onSubmit={submit}>
       {sent ? (
         <>
-          <div>
-            <h1 className="text-xl font-semibold sm:text-2xl">Check your email</h1>
-            <p className="mt-1 text-sm text-slate-700">
-              We sent a 6-digit code to <strong>{sent.email}</strong>. It expires in 10 minutes.
-            </p>
-          </div>
+          <AuthHeading title="Check your email">
+            We sent a 6-digit code to <strong>{sent.email}</strong>. It expires in 10 minutes.
+          </AuthHeading>
           {shown ? <ErrorBox message={shown.message} requestId={shown.requestId} /> : null}
           <Field id="signup-code" label="Verification code" error={errors["code"]}>
             <input
@@ -113,7 +110,7 @@ export function SignupPage() {
               aria-invalid={errors["code"] ? true : undefined}
             />
           </Field>
-          <Button type="submit" variant="primary" loading={verify.isPending} className="w-full">
+          <Button type="submit" variant="primary" loading={verify.isPending} className={AUTH_BUTTON}>
             Verify and create account
           </Button>
           <div className="flex items-center justify-between gap-2 text-sm">
@@ -132,26 +129,29 @@ export function SignupPage() {
         </>
       ) : (
         <>
-          <div>
-            <h1 className="text-xl font-semibold sm:text-2xl">Create your account</h1>
-            <p className="mt-1 text-sm text-slate-700">Get started with Aaharvatika.</p>
-          </div>
+          <AuthHeading title="Create your account">Set up your mess in a few minutes.</AuthHeading>
           {shown ? <ErrorBox message={shown.message} requestId={shown.requestId} /> : null}
           <Field id="signup-name" label="Your name" error={errors["name"]}>
-            <input id="signup-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} aria-invalid={errors["name"] ? true : undefined} />
+            <WithIcon icon={UserIcon}>
+              <input id="signup-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} aria-invalid={errors["name"] ? true : undefined} />
+            </WithIcon>
           </Field>
           <Field id="signup-email" label="Email" error={errors["email"]}>
-            <input id="signup-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} aria-invalid={errors["email"] ? true : undefined} />
+            <WithIcon icon={MailIcon}>
+              <input id="signup-email" type="email" autoComplete="username" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} aria-invalid={errors["email"] ? true : undefined} />
+            </WithIcon>
           </Field>
           <Field id="signup-password" label="Password" error={errors["password"]} hint="At least 10 characters.">
-            <PasswordInput id="signup-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={errors["password"] ? true : undefined} />
+            <WithIcon icon={LockIcon}>
+              <PasswordInput id="signup-password" textToggle autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={errors["password"] ? true : undefined} />
+            </WithIcon>
           </Field>
-          <Button type="submit" variant="primary" loading={checking || start.isPending || direct.isPending} className="w-full">
+          <Button type="submit" variant="primary" loading={checking || start.isPending || direct.isPending} className={AUTH_BUTTON}>
             Create account
           </Button>
-          <p className="text-sm text-slate-700">
+          <p className="text-center text-[0.9375rem] text-stone-600">
             Already have an account?{" "}
-            <Link to="/login" className={linkClass}>
+            <Link to="/login" className={`${linkClass} font-semibold`}>
               Sign in
             </Link>
           </p>

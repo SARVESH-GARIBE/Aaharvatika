@@ -439,7 +439,7 @@ describe("unsaved changes in the meal editor", () => {
 
   it("the main navigation and the calendar link ask too", async () => {
     const { api, user, dialog } = await editLunch();
-    await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Menu templates" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Menus" })).getByRole("link", { name: "Menu templates" }));
     await user.click(within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Cancel" }));
     expect(item1(dialog)).toBe("Khichdi");
 
@@ -475,13 +475,14 @@ describe("unsaved changes in the meal editor", () => {
 });
 
 describe("leaving the page", () => {
-  it("the main navigation highlights Menus on a day page", async () => {
+  it("the main navigation marks Menus and the calendar tab on a day page", async () => {
     setup();
     renderApp(dayPage());
     await card("Lunch");
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Menus" }).className).toContain("bg-brand-50");
-    expect(within(nav).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-50");
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Menus" }).getAttribute("aria-current")).toBe("page");
+    const tabs = screen.getByRole("navigation", { name: "Menus" });
+    expect(within(tabs).getByRole("link", { name: "Menu calendar" }).className).toContain("bg-brand-50");
+    expect(within(tabs).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-50");
   });
 });
 

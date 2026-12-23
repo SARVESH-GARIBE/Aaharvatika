@@ -355,8 +355,9 @@ describe("publishing: mess status, roles and navigation", () => {
     setup();
     renderApp(publishPage);
     await screen.findByRole("heading", { name: "Publish menus" });
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Menus" }).className).toContain("bg-brand-50");
-    expect(within(nav).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-50");
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Menus" }).getAttribute("aria-current")).toBe("page");
+    const tabs = screen.getByRole("navigation", { name: "Menus" });
+    expect(within(tabs).getByRole("link", { name: "Menu calendar" }).className).toContain("bg-brand-50");
+    expect(within(tabs).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-50");
   });
 });

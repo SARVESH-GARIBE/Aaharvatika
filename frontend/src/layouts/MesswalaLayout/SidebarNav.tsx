@@ -1,165 +1,188 @@
 import { PERMISSIONS, type MessRole } from "@aaharvatika/shared";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useLocation } from "react-router";
 import {
   ActivityIcon,
-  BellIcon,
-  BookIcon,
   BoxIcon,
   CalendarIcon,
   ChartIcon,
   ChatIcon,
   CheckCircleIcon,
-  ChevronDownIcon,
   HomeIcon,
-  LayersIcon,
   ReceiptIcon,
-  RefreshIcon,
   SettingsIcon,
-  ShieldIcon,
-  SlidersIcon,
-  TagIcon,
   UsersIcon,
   WalletIcon,
-  WarningIcon,
 } from "../../components/ui/icons";
 import { can } from "../../features/auth/permissions";
-import { GuardedNavLink } from "../../routes/unsaved-changes";
+import { GuardedLink, GuardedNavLink } from "../../routes/unsaved-changes";
 
-/** The navigation item style: quiet text, a soft terracotta tint when active. */
-export const NAV_ACTIVE = "bg-brand-50 font-semibold text-brand-700 [&>svg]:text-brand-600";
-const ICON = "size-[1.15rem] shrink-0";
-const navItem = (active: boolean) =>
-  `flex min-h-9 items-center gap-3 rounded-xl px-3 text-sm transition-colors duration-150 ${
-    active ? NAV_ACTIVE : "font-medium text-slate-600 hover:bg-charcoal/[0.04] hover:text-charcoal [&>svg]:text-slate-400 hover:[&>svg]:text-slate-600"
-  }`;
-
-interface Item {
+/**
+ * The Messwala Panel's navigation: a short list of GROUPS in the sidebar (main ones, then "More"). A group with more
+ * than one page shows its pages as TABS above the page (SectionTabs), so the sidebar stays short and nothing is
+ * hidden in a folded section.
+ */
+interface Tab {
   /** Path under the mess, e.g. "billing/accounts". */
   path: string;
   label: string;
-  icon: (p: { className?: string }) => ReactNode;
   show: boolean;
   /** Active only on exactly this path (not on the pages below it). */
   end?: boolean;
-  /** Other pages (relative to the mess) that belong to this item. */
+  /** Other pages (relative to the mess) that belong to this tab. */
   also?: (page: string) => boolean;
 }
 
+interface Group {
+  label: string;
+  icon: (p: { className?: string }) => ReactNode;
+  more?: boolean;
+  tabs: Tab[];
+}
+
 const under = (page: string, path: string) => page === path || page.startsWith(`${path}/`);
-const isActive = (item: Item, page: string) => (item.end ? page === item.path : under(page, item.path)) || (item.also?.(page) ?? false);
+const tabActive = (tab: Tab, page: string) => (tab.end ? page === tab.path : under(page, tab.path)) || (tab.also?.(page) ?? false);
 
-type Section = { title: string; items: Item[] };
-
-function sections(role: MessRole, notifications: boolean): Section[] {
+function groups(role: MessRole, notifications: boolean): Group[] {
   const meals = can(role, PERMISSIONS.MEALS_VIEW);
   const students = can(role, PERMISSIONS.STUDENTS_VIEW);
   const menus = can(role, PERMISSIONS.MENUS_MANAGE);
   const billing = can(role, PERMISSIONS.BILLING_VIEW);
   const inventory = can(role, PERMISSIONS.INVENTORY_MANAGE);
-  const all: Section[] = [
+  const all: Group[] = [
+    { label: "Today", icon: HomeIcon, tabs: [{ path: "today", label: "Today", show: meals }] },
+    { label: "Students", icon: UsersIcon, tabs: [{ path: "students", label: "Students", show: students }] },
     {
-      title: "Overview",
-      items: [
-        { path: "today", label: "Today", icon: HomeIcon, show: meals },
-        { path: "analytics", label: "Analytics", icon: ChartIcon, show: billing },
-        { path: "reports", label: "Monthly report", icon: ReceiptIcon, show: billing },
+      label: "Menus",
+      icon: CalendarIcon,
+      tabs: [
+        // The calendar covers the day, publishing, sharing and history pages, but not the templates (their own tab).
+        { path: "menus", label: "Menu calendar", show: menus, end: true, also: (p) => p.startsWith("menus/") && !under(p, "menus/templates") },
+        { path: "menu", label: "Published menu", show: menus },
+        { path: "menus/templates", label: "Menu templates", show: menus },
+        { path: "closures", label: "Closures and holidays", show: menus },
+      ],
+    },
+    { label: "Meal collections", icon: CheckCircleIcon, tabs: [{ path: "collections", label: "Meal collections", show: meals }] },
+    {
+      label: "Billing",
+      icon: WalletIcon,
+      tabs: [
+        { path: "billing", label: "Billing overview", show: billing, end: true },
+        { path: "billing/accounts", label: "Student accounts", show: billing },
+        { path: "billing/subscriptions", label: "Subscriptions", show: billing },
+        { path: "billing/adjustments", label: "Meal adjustments", show: billing },
+        { path: "billing/cycles", label: "Billing cycles", show: billing, also: (p) => under(p, "billing/statements") },
+        { path: "billing/plans", label: "Plans & items", show: billing, also: (p) => under(p, "billing/items") },
+        { path: "billing/policy", label: "Billing policy", show: billing },
+      ],
+    },
+    { label: "Expenses", icon: ReceiptIcon, tabs: [{ path: "expenses", label: "Expenses", show: can(role, PERMISSIONS.EXPENSES_MANAGE) }] },
+    {
+      label: "Inventory",
+      icon: BoxIcon,
+      tabs: [
+        { path: "inventory", label: "Inventory", show: inventory },
+        { path: "shortages", label: "Shortages", show: can(role, PERMISSIONS.SHORTAGES_AUTHORIZE) },
+      ],
+    },
+    { label: "WhatsApp", icon: ChatIcon, more: true, tabs: [{ path: "whatsapp", label: "WhatsApp", show: students }] },
+    {
+      label: "Staff & attendance",
+      icon: UsersIcon,
+      more: true,
+      tabs: [
+        { path: "staff", label: "Staff", show: can(role, PERMISSIONS.MEMBERS_MANAGE) },
+        { path: "attendance", label: "Attendance", show: can(role, PERMISSIONS.ATTENDANCE_MANAGE) },
       ],
     },
     {
-      title: "Mess management",
-      items: [
-        { path: "students", label: "Students", icon: UsersIcon, show: students },
-        { path: "whatsapp", label: "WhatsApp", icon: ChatIcon, show: students },
-        { path: "staff", label: "Staff", icon: UsersIcon, show: can(role, PERMISSIONS.MEMBERS_MANAGE) },
-        { path: "attendance", label: "Attendance", icon: CheckCircleIcon, show: can(role, PERMISSIONS.ATTENDANCE_MANAGE) },
-        { path: "activity", label: "Activity", icon: ActivityIcon, show: can(role, PERMISSIONS.AUDIT_VIEW) },
+      label: "Reports & analytics",
+      icon: ChartIcon,
+      more: true,
+      tabs: [
+        { path: "analytics", label: "Analytics", show: billing },
+        { path: "reports", label: "Monthly report", show: billing },
       ],
     },
+    { label: "Activity log", icon: ActivityIcon, more: true, tabs: [{ path: "activity", label: "Activity log", show: can(role, PERMISSIONS.AUDIT_VIEW) }] },
     {
-      title: "Meals",
-      items: [
-        // "Menus" covers the calendar, day, publishing and history pages, but not the templates (they have their own link).
-        { path: "menus", label: "Menus", icon: CalendarIcon, show: menus, end: true, also: (p) => p.startsWith("menus/") && !under(p, "menus/templates") },
-        { path: "menu", label: "Published menu", icon: BookIcon, show: menus },
-        { path: "menus/templates", label: "Menu templates", icon: LayersIcon, show: menus },
-        { path: "closures", label: "Closures and holidays", icon: CalendarIcon, show: menus },
-        { path: "collections", label: "Meal collections", icon: CheckCircleIcon, show: meals },
-        { path: "shortages", label: "Shortages", icon: WarningIcon, show: can(role, PERMISSIONS.SHORTAGES_AUTHORIZE) },
-      ],
-    },
-    {
-      title: "Finance",
-      items: [
-        { path: "billing", label: "Billing overview", icon: WalletIcon, show: billing, end: true },
-        { path: "billing/accounts", label: "Student accounts", icon: UsersIcon, show: billing },
-        { path: "billing/subscriptions", label: "Subscriptions", icon: CalendarIcon, show: billing },
-        { path: "billing/adjustments", label: "Meal adjustments", icon: SlidersIcon, show: billing },
-        { path: "billing/cycles", label: "Billing cycles", icon: RefreshIcon, show: billing, also: (p) => under(p, "billing/statements") },
-        { path: "billing/plans", label: "Plans & items", icon: TagIcon, show: billing, also: (p) => under(p, "billing/items") },
-        { path: "billing/policy", label: "Billing policy", icon: ShieldIcon, show: billing },
-        { path: "expenses", label: "Expenses", icon: ReceiptIcon, show: can(role, PERMISSIONS.EXPENSES_MANAGE) },
-      ],
-    },
-    {
-      title: "Resources",
-      items: [
-        { path: "inventory", label: "Inventory", icon: BoxIcon, show: inventory },
-        { path: "notifications", label: "Notifications", icon: BellIcon, show: notifications },
-        { path: "setup", label: "Mess setup", icon: SettingsIcon, show: menus },
-        { path: "profile", label: "Profile & Settings", icon: SlidersIcon, show: true },
+      label: "Settings",
+      icon: SettingsIcon,
+      more: true,
+      tabs: [
+        { path: "setup", label: "Mess setup", show: menus },
+        { path: "profile", label: "Profile & Settings", show: true },
+        { path: "notifications", label: "Notifications", show: notifications },
       ],
     },
   ];
-  return all
-    .map((s) => ({ ...s, items: s.items.filter((i) => i.show) }))
-    .filter((s) => s.items.length > 0);
+  return all.map((g) => ({ ...g, tabs: g.tabs.filter((t) => t.show) })).filter((g) => g.tabs.length > 0);
 }
 
-/** The Messwala Panel's navigation as collapsible sections; the section of the current page opens itself. */
-export function SidebarNav({ role, base, notifications }: { role: MessRole; base: string; notifications: boolean }) {
+/** The page under the mess, e.g. "billing/accounts" for /m/<id>/billing/accounts. */
+function usePage(base: string): string {
   const { pathname } = useLocation();
-  const page = pathname.slice(base.length + 1);
-  const list = sections(role, notifications);
-  const current = list.find((s) => s.items.some((i) => isActive(i, page)))?.title;
-  // One section open at a time, so the sidebar stays short. It survives navigation (the layout stays mounted).
-  const [open, setOpen] = useState(current);
-  const id = useId();
+  return pathname.slice(base.length + 1);
+}
 
-  // Arriving on a page opens its section (also after it was closed by hand).
-  useEffect(() => {
-    if (current) setOpen(current);
-  }, [current, pathname]);
+/** The main sidebar item style: quiet text; the current group is a filled terracotta pill. */
+const groupClass = (active: boolean) =>
+  `flex min-h-10.5 items-center gap-3 rounded-[0.875rem] px-3.5 text-sm transition-colors duration-150 ${
+    active
+      ? "bg-brand-600 font-semibold text-white shadow-[0_10px_20px_-14px_var(--color-brand-600)] [&>svg]:text-white"
+      : "font-medium text-stone-700 hover:bg-cream hover:text-charcoal [&>svg]:text-stone-500 hover:[&>svg]:text-stone-700"
+  }`;
 
+export function SidebarNav({ role, base, notifications }: { role: MessRole; base: string; notifications: boolean }) {
+  const page = usePage(base);
+  const list = groups(role, notifications);
+  const item = (g: Group) => {
+    const active = g.tabs.some((t) => tabActive(t, page));
+    return (
+      <GuardedLink key={g.label} to={`${base}/${g.tabs[0]!.path}`} current={active} className={groupClass(active)}>
+        <g.icon className="size-[1.2rem] shrink-0" />
+        {g.label}
+      </GuardedLink>
+    );
+  };
+  const main = list.filter((g) => !g.more);
+  const more = list.filter((g) => g.more);
   return (
-    <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto px-3 pb-4 pt-2">
-      {list.map((section, n) => {
-        const expanded = open === section.title;
-        return (
-          <div key={section.title}>
-            <button
-              type="button"
-              aria-expanded={expanded}
-              aria-controls={`${id}-${n}`}
-              onClick={() => setOpen(expanded ? undefined : section.title)}
-              className={`flex min-h-9 w-full items-center justify-between rounded-xl px-3 text-[0.6875rem] font-medium uppercase tracking-wider transition-colors hover:bg-charcoal/[0.04] hover:text-charcoal ${
-                section.title === current ? "text-brand-700" : "text-slate-500"
-              }`}
-            >
-              {section.title}
-              <ChevronDownIcon className={`size-4 shrink-0 transition-transform duration-150 ${expanded ? "" : "-rotate-90"}`} />
-            </button>
-            <div id={`${id}-${n}`} hidden={!expanded} className="space-y-0.5 pb-2">
-              {section.items.map((item) => (
-                <GuardedNavLink key={item.path} to={`${base}/${item.path}`} end={item.end ?? false} className={({ isActive: exact }) => navItem(exact || isActive(item, page))}>
-                  <item.icon className={ICON} />
-                  {item.label}
-                </GuardedNavLink>
-              ))}
-            </div>
-          </div>
-        );
-      })}
+    <nav aria-label="Main" className="flex-1 space-y-0.5 overflow-y-auto px-3.5 pt-1 pb-4">
+      {main.map(item)}
+      {more.length > 0 ? <p className="px-3.5 pt-4 pb-1 text-[0.6875rem] font-semibold tracking-wider text-stone-500 uppercase">More</p> : null}
+      {more.map(item)}
     </nav>
   );
 }
+
+/** The pages of the current group, as pill tabs above the page; nothing for a group with one page. */
+export function SectionTabs({ role, base, notifications }: { role: MessRole; base: string; notifications: boolean }) {
+  const page = usePage(base);
+  const group = groups(role, notifications).find((g) => g.tabs.some((t) => tabActive(t, page)));
+  if (!group || group.tabs.length < 2) return null;
+  return (
+    <nav aria-label={group.label} className="-mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 pb-1">
+      {group.tabs.map((t) => (
+        <GuardedNavLink
+          key={t.path}
+          to={`${base}/${t.path}`}
+          end={t.end ?? false}
+          className={({ isActive }) =>
+            `inline-flex min-h-9 shrink-0 items-center rounded-full px-4 text-sm whitespace-nowrap transition-colors duration-150 ${
+              isActive || tabActive(t, page)
+                ? "bg-brand-50 font-semibold text-brand-700 ring-1 ring-brand-200 ring-inset"
+                : "font-medium text-stone-600 hover:bg-white hover:text-charcoal"
+            }`
+          }
+        >
+          {t.label}
+        </GuardedNavLink>
+      ))}
+    </nav>
+  );
+}
+
+/** Kept for other screens that style their own navigation like the sidebar's current item. */
+export const NAV_ACTIVE = "bg-brand-50 font-semibold text-brand-700 [&>svg]:text-brand-600";
