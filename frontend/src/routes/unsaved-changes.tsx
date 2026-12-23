@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { NavLink, useNavigate, type NavLinkProps } from "react-router";
+import { Link, NavLink, useNavigate, type LinkProps, type NavLinkProps } from "react-router";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 
 /**
@@ -81,4 +81,21 @@ export function GuardedNavLink({ to, onClick, ...rest }: NavLinkProps & { to: st
     api.confirmLeave(() => void navigate(to));
   };
   return <NavLink to={to} onClick={guard} {...rest} />;
+}
+
+/**
+ * A plain link with the same guard, for navigation items whose "current" state the caller decides (a sidebar group
+ * is current on any of its pages, not only on the one it links to).
+ */
+export function GuardedLink({ to, onClick, current, ...rest }: LinkProps & { to: string; current: boolean }) {
+  const api = useContext(UnsavedChangesContext);
+  const navigate = useNavigate();
+  const guard = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    if (event.defaultPrevented || !api?.hasUnsaved()) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    api.confirmLeave(() => void navigate(to));
+  };
+  return <Link to={to} onClick={guard} aria-current={current ? "page" : undefined} {...rest} />;
 }

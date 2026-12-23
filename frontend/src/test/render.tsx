@@ -33,7 +33,10 @@ export function renderApp(entry: string | { pathname: string; state?: unknown },
 export const currentUrl = () => document.querySelector("[data-testid=location]")?.textContent ?? "";
 
 /** Opens a section of the messwala sidebar (no-op if it is already open), as a user would before using its links. */
-export async function openSection(user: ReturnType<typeof userEvent.setup>, name: "Overview" | "Mess management" | "Meals" | "Finance" | "Resources") {
-  const header = await screen.findByRole("button", { name });
-  if (header.getAttribute("aria-expanded") !== "true") await user.click(header);
+/**
+ * The sidebar used to fold its links into sections that had to be opened first. It now lists every group at once
+ * (pages of a group are tabs above the page), so this only waits for the sidebar. Kept so older tests read the same.
+ */
+export async function openSection(_user: ReturnType<typeof userEvent.setup>, _name: string) {
+  await screen.findByRole("navigation", { name: "Main" });
 }

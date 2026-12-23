@@ -31,7 +31,7 @@ describe("mess switcher: what it shows", () => {
     const options = within(switcher()).getAllByRole("option").map((o) => o.textContent);
     expect(options).toEqual(["Annapurna Mess", "+ Add mess"]);
     expect(switcher().value).toBe(MESS_A);
-    expect(within(screen.getByRole("banner")).getByText("Mess").className).toContain("sr-only"); // no visible "Mess" label
+    expect(within(screen.getByRole("group", { name: "Current mess" })).getByText("Mess").className).toContain("sr-only"); // no visible "Mess" label
 
     await user.selectOptions(switcher(), "+ Add mess");
     await waitFor(() => expect(currentUrl()).toBe("/new-mess"));
@@ -73,7 +73,7 @@ describe("mess switcher: what it shows", () => {
     signedIn([A, C]);
     renderApp(`/m/${MESS_C}/students`);
     await screen.findByText("This mess is not active");
-    expect(within(screen.getByRole("banner")).getByText("not active", { selector: "span.rounded-full" })).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Current mess" })).getByText("not active", { selector: "span.rounded-full" })).toBeTruthy();
   });
 });
 
@@ -106,7 +106,7 @@ describe("mess switcher: switching", () => {
     await user.selectOptions(switcher(), "Bhojan Mess");
     expect(await screen.findByText("Loading students…")).toBeTruthy();
     expect(screen.queryByText("Ravi of Annapurna")).toBeNull();
-    expect(within(screen.getByRole("banner")).getByText("Bhojan Mess")).toBeTruthy(); // the header already says where you are
+    expect(within(screen.getByRole("group", { name: "Current mess" })).getByText("Bhojan Mess")).toBeTruthy(); // the header already says where you are
     release?.();
     expect(await screen.findByText("Sita of Bhojan")).toBeTruthy();
   });

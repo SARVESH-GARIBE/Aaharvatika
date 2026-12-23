@@ -31,6 +31,14 @@
   --color-brand-900: #6d281e;
   --color-brand-950: #3d130d;
 
+  /* Display serif for the sign-in / sign-up headings only (loaded in index.html). */
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+
+  /* Sign-in / sign-up: warm cream ground and the herb green of the decorations. */
+  --color-cream: #fbf6ee;
+  --color-leaf: #3f6b3a;
+  --color-leaf-dark: #2c4f29;
+
   --color-charcoal: #252525;
   --color-charcoal-soft: #2f2f2f;
   --color-canvas: #f7f5f2;
@@ -75,6 +83,14 @@
     }
     to {
       opacity: 1;
+    }
+  }
+  /* The sign-in plate turns once every two minutes (stopped by the reduced-motion rule below). */
+  --animate-plate-spin: plate-spin 120s linear infinite;
+
+  @keyframes plate-spin {
+    to {
+      transform: rotate(360deg);
     }
   }
   @keyframes dialog-in {

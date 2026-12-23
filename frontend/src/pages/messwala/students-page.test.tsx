@@ -6,7 +6,8 @@ import { detail, fail, listOf, MESS_A, ok, signedIn, student, S1, S2, S9 } from 
 
 const LIST = `/messes/${MESS_A}/students`;
 const PATH = `/m/${MESS_A}/students`;
-const listCalls = (api: ReturnType<typeof signedIn>) => api.callsTo("GET", LIST);
+// The quick-filter tiles read one-row counts from the same address; these helpers look at the list itself.
+const listCalls = (api: ReturnType<typeof signedIn>) => api.callsTo("GET", LIST).filter((call) => call.query["limit"] !== "1");
 const lastQuery = (api: ReturnType<typeof signedIn>) => listCalls(api).at(-1)?.query;
 
 function setup(items = [student()], extra?: Parameters<typeof listOf>[1]) {
@@ -34,13 +35,20 @@ describe("student list: showing students", () => {
     expect(ravi.getByRole("link", { name: "Ravi Kumar" }).getAttribute("href")).toBe(`/m/${MESS_A}/students/${S1}`);
     expect(ravi.getByRole("link", { name: "View Ravi Kumar" }).getAttribute("href")).toBe(`/m/${MESS_A}/students/${S1}`);
     expect(ravi.getByText("+91 98765 00001")).toBeTruthy();
-    expect(ravi.getByText("Active")).toBeTruthy();
     expect(ravi.getByText("WhatsApp confirmed")).toBeTruthy();
+    // A student who is not eating here shows why, in place of their WhatsApp state.
     const asha = within(rows[1] as HTMLElement);
     expect(asha.getByText("Deactivated")).toBeTruthy();
-    expect(asha.getByText("Not confirmed")).toBeTruthy();
+    expect(asha.queryByText(/WhatsApp/)).toBeNull();
     expect(screen.getByText("2 students")).toBeTruthy();
     expect(screen.queryByText("Loading students…")).toBeNull();
+  });
+
+  it("marks an active student who has not confirmed on WhatsApp", async () => {
+    setup([student({ whatsappConfirmed: false })]);
+    renderApp(PATH);
+    const [row] = await screen.findAllByRole("listitem");
+    expect(within(row as HTMLElement).getByText("Waiting for WhatsApp")).toBeTruthy();
   });
 
   it("the View button opens the student's details page", async () => {
@@ -65,6 +73,57 @@ describe("student list: showing students", () => {
     setup([student()]);
     renderApp(PATH);
     expect(await screen.findByText("1 student")).toBeTruthy();
+  });
+});
+
+describe("student list: quick filters and layout", () => {
+  it("counts each quick filter from the server, and a tile sets the filters while keeping search and sort", async () => {
+    const api = signedIn();
+    const totals: Record<string, number> = { active: 38, unconfirmed: 12, none: 6, inactive: 4 };
+    api.on("GET", LIST, (req) => {
+      const key = req.query["subscription"] ?? req.query["whatsapp"] ?? req.query["status"] ?? "";
+      return ok(listOf([student()], req.query["limit"] === "1" ? { total: totals[key] ?? 0, limit: 1 } : {}));
+    });
+    const { user } = renderApp(`${PATH}?q=ravi&sort=enrolled&order=desc`);
+    const tiles = within(await screen.findByRole("group", { name: "Quick filters" }));
+    const tile = (name: RegExp) => tiles.getByRole("button", { name });
+    await waitFor(() => expect(tile(/Active students/).textContent).toContain("38"));
+    expect(tile(/Waiting for WhatsApp/).textContent).toContain("12");
+    expect(tile(/No subscription/).textContent).toContain("6");
+    expect(tile(/Deactivated/).textContent).toContain("4");
+    expect(tile(/Active students/).getAttribute("aria-pressed")).toBe("true");
+
+    await user.click(tile(/Waiting for WhatsApp/));
+    await waitFor(() => expect(lastQuery(api)).toMatchObject({ q: "ravi", status: "active", whatsapp: "unconfirmed", sort: "enrolled", order: "desc" }));
+    expect(tile(/Waiting for WhatsApp/).getAttribute("aria-pressed")).toBe("true");
+    expect(tile(/Active students/).getAttribute("aria-pressed")).toBe("false");
+
+    await user.click(tile(/No subscription/));
+    await waitFor(() => expect(lastQuery(api)).toMatchObject({ status: "active", subscription: "none" }));
+    expect(Object.keys(lastQuery(api) ?? {})).not.toContain("whatsapp");
+
+    await user.click(tile(/Deactivated/));
+    await waitFor(() => expect(lastQuery(api)).toMatchObject({ status: "inactive" }));
+    expect(Object.keys(lastQuery(api) ?? {})).not.toContain("subscription");
+  });
+
+  it("switches between cards and a list grouped by first letter, and remembers the choice", async () => {
+    localStorage.removeItem("aaharvatika.students.layout");
+    setup([student({ id: S1, name: "Asha Patil" }), student({ id: S2, name: "Bhakti Pawar" })]);
+    const { user } = renderApp(PATH);
+    await screen.findByText("Asha Patil");
+    const layout = within(screen.getByRole("group", { name: "Layout" }));
+    expect(layout.getByRole("button", { name: "Cards" }).getAttribute("aria-pressed")).toBe("true");
+    const list = within(screen.getByRole("region", { name: "Student list" }));
+    expect(list.queryByText("A")).toBeNull();
+
+    await user.click(layout.getByRole("button", { name: "List" }));
+    expect(layout.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+    expect(list.getAllByText("A")).toHaveLength(1);
+    expect(list.getAllByText("B")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "View Bhakti Pawar" })).toBeTruthy();
+    expect(localStorage.getItem("aaharvatika.students.layout")).toBe("list");
+    localStorage.removeItem("aaharvatika.students.layout");
   });
 });
 

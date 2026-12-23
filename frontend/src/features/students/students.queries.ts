@@ -1,7 +1,7 @@
 import type { EnrollStudentRequest, StudentDetailResponse } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toApiQuery, type ListState } from "./list-state";
-import { deactivateStudent, enrollStudent, getStudent, listStudents, markWrongNumber, reactivateStudent } from "./students.api";
+import { deactivateStudent, enrollStudent, getStudent, listStudents, markWrongNumber, reactivateStudent, type ListQuery } from "./students.api";
 
 /**
  * Every key starts with the mess id, so one mess's students can never be served for another,
@@ -22,6 +22,23 @@ export function useStudents(messId: string, state: ListState, enabled = true) {
     // While the next page or filter loads, keep showing the old rows — but ONLY from the same
     // mess. (The built-in "keep previous data" would flash another mess's students.)
     placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === messId ? previous : undefined),
+  });
+}
+
+/** A quick filter to count: the list's status, WhatsApp and subscription filters, nothing else. */
+export type CountFilter = Pick<ListQuery, "status" | "whatsapp" | "subscription">;
+
+/**
+ * How many students match a quick filter: a one-row read of the list, using only its total.
+ * Kept under the list keys, so anything that refreshes the lists refreshes the counts too.
+ */
+export function useStudentCount(messId: string, filter: CountFilter, enabled = true) {
+  const query: ListQuery = { ...filter, sort: "name", order: "asc", limit: 1, offset: 0 };
+  return useQuery({
+    queryKey: [...studentKeys.lists(messId), "count", filter] as const,
+    queryFn: ({ signal }) => listStudents(messId, query, signal),
+    enabled,
+    select: (data) => data.total,
   });
 }
 

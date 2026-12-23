@@ -16,7 +16,7 @@ import { useMess } from "../../routes/mess-context";
 import { RouteFallback } from "../../routes/lazy-page";
 import { UnsavedChangesProvider } from "../../routes/unsaved-changes";
 import { MessSwitcher } from "./MessSwitcher";
-import { SidebarNav } from "./SidebarNav";
+import { SectionTabs, SidebarNav } from "./SidebarNav";
 
 const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", STUDENT: "Student" } as const;
 
@@ -88,29 +88,34 @@ export function MesswalaLayout() {
       <a href="#main-content" className="sr-only rounded-full bg-white text-sm font-medium text-charcoal shadow-raised focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[60] focus:px-5 focus:py-2.5">
         Skip to content
       </a>
-      <div className="min-h-[calc(100vh-var(--demo-space,0px))] lg:pl-64">
+      <div className="min-h-[calc(100vh-var(--demo-space,0px))] bg-cream lg:pl-[16.5rem]">
         {navOpen ? <div aria-hidden="true" className="fixed inset-0 z-30 animate-fade-in bg-charcoal/40 lg:hidden" onClick={() => setNavOpen(false)} /> : null}
 
         <aside
           id="app-sidebar"
-          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-white transition-transform duration-200 ease-out lg:visible lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 flex w-[16.5rem] flex-col border-r border-[#efe6da] bg-white transition-transform duration-200 ease-out lg:visible lg:translate-x-0 ${
             navOpen ? "visible translate-x-0 shadow-dialog" : "invisible -translate-x-full"
           }`}
         >
-          <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
-            <LogoMark className="size-8" />
-            <span className="text-[0.95rem] font-semibold tracking-tight text-charcoal">Aaharvatika</span>
+          <div className="flex h-18 shrink-0 items-center gap-2.5 px-5">
+            <LogoMark className="size-9.5" />
+            <span className="font-display text-[1.3rem] font-semibold tracking-tight text-charcoal">Aaharvatika</span>
             <button type="button" aria-label="Close menu" onClick={() => setNavOpen(false)} className="ml-auto grid size-9 place-items-center rounded-full text-slate-500 transition-colors hover:bg-charcoal/5 hover:text-charcoal lg:hidden">
               <CloseIcon />
             </button>
           </div>
 
-          {/* Keyed by mess, so the open sections are re-evaluated for the mess (and role) being looked at. */}
+          {/* Which mess is being managed: a card at the top of the sidebar. */}
+          <div role="group" aria-label="Current mess" className="mx-3.5 mb-3 shrink-0 rounded-[1.125rem] border border-[#efe6da] bg-cream p-2">
+            <MessSwitcher />
+          </div>
+
+          {/* Keyed by mess, so the items are re-evaluated for the mess (and role) being looked at. */}
           <SidebarNav key={membership.messId} role={membership.role} base={base} notifications={membership.messStatus !== "SUSPENDED"} />
 
           {/* The signed-in account: compact, with sign-out beside it. */}
-          <div className="shrink-0 border-t border-line p-3">
-            <div className="flex items-center gap-2.5 rounded-xl bg-canvas px-2.5 py-2">
+          <div className="shrink-0 border-t border-[#efe6da] p-3">
+            <div className="flex items-center gap-2.5 rounded-xl px-2.5 py-2">
               <Link to={`${base}/profile`} title="Profile & Settings" aria-label={`Profile & Settings for ${name}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg hover:opacity-80">
                 <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white">
                   {initials(name)}
@@ -135,8 +140,8 @@ export function MesswalaLayout() {
           </div>
         </aside>
 
-        <header className="sticky top-0 z-20 border-b border-line bg-white/85 backdrop-blur supports-[backdrop-filter]:bg-white/75">
-          <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-x-2 px-3 py-2 sm:gap-x-3 sm:px-6">
+        <header className="sticky top-0 z-20 border-b border-[#efe6da] bg-cream/85 backdrop-blur supports-[backdrop-filter]:bg-cream/75">
+          <div className="mx-auto flex min-h-16 max-w-[77.5rem] items-center gap-x-2 px-3 py-2.5 sm:gap-x-3 sm:px-8">
             <button
               type="button"
               aria-label="Open menu"
@@ -148,7 +153,7 @@ export function MesswalaLayout() {
               <MenuIcon />
             </button>
 
-            <MessSwitcher />
+            <LogoMark className="size-8 lg:hidden" />
             {can(membership.role, PERMISSIONS.STUDENTS_VIEW) && membership.messStatus === "ACTIVE" ? <HeaderSearch base={base} /> : null}
 
             <div className="ml-auto flex items-center gap-1.5">
@@ -172,7 +177,8 @@ export function MesswalaLayout() {
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-5 outline-none sm:px-6 sm:py-6">
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-[77.5rem] px-4 py-6 outline-none sm:px-8 sm:py-7">
+          <SectionTabs key={membership.messId} role={membership.role} base={base} notifications={membership.messStatus !== "SUSPENDED"} />
           <div ref={content}>
             {/* Keyed by mess: switching starts every screen afresh, so no search text, dialog or other
                 local state from one mess can carry over to the next. */}

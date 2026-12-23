@@ -1,10 +1,9 @@
-import { COOKING_STATUSES, cookingTransitionAllowed, type AttentionItem, type CookingStatus, type TodayMealView, type TodayResponse } from "@aaharvatika/shared";
-import { Link } from "react-router";
+import { COOKING_STATUSES, cookingTransitionAllowed, type CookingStatus, type TodayMealView, type TodayResponse } from "@aaharvatika/shared";
 import { Badge, type BadgeTone } from "../../components/ui/Badge";
 import { useToast } from "../../components/ui/Toast";
 import { describeError } from "../../lib/errors";
 import { useSetCooking } from "./today.queries";
-import { cardClass, linkClass } from "../../components/ui/styles";
+import { cardClass } from "../../components/ui/styles";
 import { formatTimeIn } from "../menu-days/day-state";
 
 const PHASE: Record<NonNullable<TodayMealView["service"]>["phase"], { text: string; tone: BadgeTone }> = {
@@ -154,54 +153,5 @@ export function TodayMealsGrid({ data, kitchen = false }: { data: TodayResponse;
         <TodayMealCard key={m.mealTypeId} meal={m} timeZone={data.timeZone} date={data.date} kitchen={kitchen && data.date === data.businessDate} />
       ))}
     </ul>
-  );
-}
-
-const SEVERITY: Record<AttentionItem["severity"], string> = {
-  danger: "bg-red-500",
-  warning: "bg-warning-500",
-  info: "bg-slate-400",
-};
-
-/** Messwala only: live conditions from the database, one compact row each, linking to where it is resolved. */
-export function AttentionList({ items, base }: { items: AttentionItem[]; base: string }) {
-  if (items.length === 0) return null;
-  return (
-    <ul aria-label="Needs attention" className="divide-y divide-line">
-      {items.map((a, n) => (
-        <li key={`${a.code}-${n}`} className="flex items-center gap-2 py-1.5 text-sm">
-          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${SEVERITY[a.severity]}`} />
-          <span className="font-semibold">{a.title}</span>
-          <span className="min-w-0 flex-1 truncate text-slate-600" title={a.detail}>
-            {a.detail}
-          </span>
-          {a.path ? (
-            <Link className={linkClass} to={`${base}/${a.path}`}>
-              Open
-            </Link>
-          ) : null}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The messwala's compact meal card: name, collected count and menu status only. */
-export function TodayMealSummary({ meal }: { meal: TodayMealView }) {
-  const c = meal.counts;
-  const status = meal.closed ? { text: "Closed", tone: "danger" as const } : meal.menu ? { text: "Published", tone: "success" as const } : { text: "Not published", tone: "neutral" as const };
-  return (
-    <li aria-label={meal.name} className={`${cardClass} flex items-center gap-3 px-4 py-3`}>
-      <div className="min-w-0">
-        <h3 className="truncate text-sm font-semibold">{meal.name}</h3>
-        <p className="text-xs text-slate-600">
-          <span className="text-lg font-semibold tabular-nums text-charcoal">{c.collected}</span>
-          {c.expectedTotal > 0 ? ` / ${c.expectedTotal}` : ""} collected
-        </p>
-      </div>
-      <Badge tone={status.tone} className="ml-auto">
-        {status.text}
-      </Badge>
-    </li>
   );
 }
