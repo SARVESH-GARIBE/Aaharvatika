@@ -100,7 +100,18 @@ export type AuditAction =
   | "inventory.item_updated"
   | "inventory.stock_recorded"
   | "attendance.marked"
-  | "attendance.corrected";
+  | "attendance.corrected"
+  | "delivery_address.updated"
+  | "delivery_trip.created"
+  | "delivery_trip.started"
+  | "delivery_trip.completed"
+  | "delivery_trip.cancelled"
+  | "delivery_trip.reopened"
+  | "delivery_stop.delivered"
+  | "delivery_stop.confirmed"
+  | "delivery_delay.reported"
+  | "delivery_link.issued"
+  | "delivery_link.revoked";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -125,7 +136,10 @@ export interface AuditEntry {
     | "meal_shortage"
     | "inventory_item"
     | "expense"
-  | "staff_attendance";
+  | "staff_attendance"
+  | "delivery_trip"
+  | "delivery_stop"
+  | "delivery_address";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <defs><linearGradient id="s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#bdb5a8"/><stop offset=".45" stop-color="#f4f0e8"/><stop offset="1" stop-color="#b0a89b"/></linearGradient></defs>
+  <circle cx="48" cy="48" r="46" fill="#f6ead2"/>
+  <path d="M38 14q10-8 20 0" stroke="#a73a28" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <rect x="44" y="14" width="8" height="8" rx="2" fill="#c74732"/>
+  <rect x="26" y="22" width="44" height="14" rx="5" fill="url(#s)"/>
+  <rect x="26" y="38" width="44" height="14" rx="5" fill="url(#s)"/>
+  <rect x="26" y="54" width="44" height="14" rx="5" fill="url(#s)"/>
+  <rect x="26" y="70" width="44" height="8" rx="4" fill="url(#s)"/>
+  <path d="M22 18v62" stroke="#c74732" stroke-width="4" stroke-linecap="round"/>
+  <path d="M74 18v62" stroke="#c74732" stroke-width="4" stroke-linecap="round"/>
+  <path d="M22 30h52M22 46h52M22 62h52" stroke="#a73a28" stroke-width="2" opacity=".35"/>
+  <ellipse cx="48" cy="86" rx="22" ry="3.5" fill="#d9c9a8" opacity=".6"/>
+</svg>

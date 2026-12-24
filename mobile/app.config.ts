@@ -1,0 +1,92 @@
+import type { ConfigContext, ExpoConfig } from "expo/config";
+import pkg from "./package.json";
+
+type Env = Record<string, string | undefined>;
+
+/** Names that look like secrets must never be EXPO_PUBLIC_*: those values are written into the app bundle. */
+const SECRET_LIKE = /(SECRET|PASSWORD|PRIVATE|TOKEN|API_?KEY|ENCRYPTION)/i;
+
+/** The Android application id. Permanent once the app is published: never derive it from the environment. */
+export const ANDROID_PACKAGE = "com.aaharvatika.app";
+
+/** The Expo organization that owns the project (a fresh project and a fresh Android signing identity live under it). */
+export const EXPO_OWNER = "aaharvatika-app";
+
+/** The EAS project `@aaharvatika-app/aaharvatika`. Written by `eas init`; EAS_PROJECT_ID may override it for a different project. */
+export const EAS_PROJECT_ID = "c12268af-9717-4a94-b73c-01faa9c2f62b";
+
+/** `expo export` and production builds set NODE_ENV=production; EAS Build always sets EAS_BUILD=true. */
+export const isReleaseBuild = (env: Env): boolean => env.NODE_ENV === "production" || env.EAS_BUILD === "true";
+
+/**
+ * A release build is refused unless it has what a production app needs. Nothing is guessed: a missing value stops the
+ * build instead of shipping a default (or a development address).
+ */
+export function releaseProblems(env: Env): string[] {
+  const problems: string[] = [];
+  const api = env.EXPO_PUBLIC_API_BASE_URL?.trim();
+  if (!api) problems.push("EXPO_PUBLIC_API_BASE_URL is not set (the production API, e.g. https://<host>/api/v1).");
+  else if (!/^https:\/\/[^\s/]+/i.test(api)) problems.push("EXPO_PUBLIC_API_BASE_URL must start with https://. The session cookie is Secure in production.");
+  else if (/localhost|127\.0\.0\.1|^https:\/\/(10|192\.168)\./i.test(api)) problems.push("EXPO_PUBLIC_API_BASE_URL points at a local address.");
+  for (const name of Object.keys(env)) {
+    if (name.startsWith("EXPO_PUBLIC_") && SECRET_LIKE.test(name)) problems.push(`${name} looks like a secret. EXPO_PUBLIC_ values are bundled into the app and readable by anyone.`);
+  }
+  return problems;
+}
+
+export function buildConfig(env: Env): ExpoConfig {
+  if (isReleaseBuild(env)) {
+    const problems = releaseProblems(env);
+    if (problems.length > 0) throw new Error(`Release build refused:\n - ${problems.join("\n - ")}`);
+  }
+  const projectId = env.EAS_PROJECT_ID?.trim() || EAS_PROJECT_ID;
+  return {
+    name: "Aaharvatika",
+    slug: "aaharvatika",
+    owner: EXPO_OWNER,
+    scheme: "aaharvatika",
+    // The user-visible version. The numeric versionCode is NOT set here: EAS owns it (cli.appVersionSource "remote" in
+    // eas.json) and raises it on every build, so it can never be forgotten or reused.
+    version: pkg.version,
+    orientation: "portrait",
+    userInterfaceStyle: "light",
+     backgroundColor: "#FAF4E6",
+    android: {
+      package: ANDROID_PACKAGE,
+      icon: "./assets/icon.png",
+      adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", backgroundColor: "#FAF4E6" },
+      allowBackup: false,
+      // Delivery partners share their position while a trip runs. Background location and the foreground-service
+      // notification are what let Android keep sending it with the screen off. Declared here, asked of the partner at
+      // run time, and only for a running trip.
+      permissions: [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS",
+      ],
+    },
+    plugins: [
+      "expo-status-bar",
+      "expo-router",
+      [
+        "expo-location",
+        {
+          locationAlwaysAndWhenInUsePermission: "Aaharvatika shares your position with the mess and the students waiting for a delivery, only while a trip is running.",
+          locationWhenInUsePermission: "Aaharvatika shows your position on the delivery map and shares it while a trip is running.",
+          isAndroidBackgroundLocationEnabled: true,
+          isAndroidForegroundServiceEnabled: true,
+        },
+      ],
+      // Street maps (MapLibre Native, open source). The default Android location engine needs no Google services.
+      "@maplibre/maplibre-react-native",
+      ["expo-splash-screen", { image: "./assets/splash.png", imageWidth: 250, resizeMode: "contain", backgroundColor: "#FAF4E6" }],
+    ],
+    // Written by `eas init` (see README); supplied from the environment so the id is never invented or guessed here.
+    ...(projectId ? { extra: { eas: { projectId } } } : {}),
+  };
+}
+
+export default (_ctx: ConfigContext): ExpoConfig => buildConfig(process.env);

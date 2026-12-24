@@ -321,7 +321,7 @@ function DefaultTemplate({ messId }: { messId: string }) {
 
 // ── Staff ──────────────────────────────────────────────────────────────────────────────────────────────
 
-const ROLE_LABEL: Record<StaffRole, string> = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff" };
+const ROLE_LABEL: Record<StaffRole, string> = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", DELIVERY_PARTNER: "Delivery partner" };
 
 /** The mess's messwalas and kitchen staff. Memberships are never deleted: they are deactivated and can come back. */
 export function StaffPage() {

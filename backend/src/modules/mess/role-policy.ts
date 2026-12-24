@@ -5,8 +5,9 @@ import type { MessRole } from "@aaharvatika/shared";
  * to read and test exhaustively.
  *
  *   MESSWALA       may add, change, deactivate and reactivate anyone (other messwalas, kitchen staff,
- *                  students) and assign any role.
+ *                  delivery partners, students) and assign any role.
  *   KITCHEN_STAFF  may not manage members.
+ *   DELIVERY_PARTNER  may not manage members.
  *   STUDENT        may not manage members (and has no dashboard access at all).
  *
  * Additionally (enforced in the service):
@@ -16,8 +17,9 @@ import type { MessRole } from "@aaharvatika/shared";
  *     (students are phone-only WhatsApp identities; staff are email + password accounts).
  */
 const MANAGEABLE_BY: Readonly<Record<MessRole, readonly MessRole[]>> = {
-  MESSWALA: ["MESSWALA", "KITCHEN_STAFF", "STUDENT"],
+  MESSWALA: ["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER", "STUDENT"],
   KITCHEN_STAFF: [],
+  DELIVERY_PARTNER: [],
   STUDENT: [],
 };
 

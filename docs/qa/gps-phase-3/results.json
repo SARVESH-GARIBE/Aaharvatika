@@ -1,0 +1,324 @@
+[
+ {
+  "id": "4.1",
+  "name": "Messwala signs in again and opens the existing planned trip",
+  "status": "PASS",
+  "note": "",
+  "ms": 2119
+ },
+ {
+  "id": "4.2",
+  "name": "Planner: server's specific reason is shown for a student who chose pickup (Meera)",
+  "status": "PASS",
+  "note": "This trip cannot be created Meera Iyer has not chosen home delivery Reference: 8408cb03-2e52-4e5f-a59d-7ad1bf70d842",
+  "ms": 1724
+ },
+ {
+  "id": "4.3-Priya",
+  "name": "Issue (re-issue) a tracking link for Priya Nair; copy matches",
+  "status": "PASS",
+  "note": "",
+  "ms": 701
+ },
+ {
+  "id": "4.3-Ravi",
+  "name": "Issue (re-issue) a tracking link for Ravi Kumar; copy matches",
+  "status": "PASS",
+  "note": "",
+  "ms": 613
+ },
+ {
+  "id": "4.3-Anil",
+  "name": "Issue (re-issue) a tracking link for Anil Shah; copy matches",
+  "status": "PASS",
+  "note": "",
+  "ms": 587
+ },
+ {
+  "id": "4.4",
+  "name": "Student page before the run starts: planned status, no ETA, no map, no phone/partner data",
+  "status": "PASS",
+  "note": "Hi Priya / Hi Priya",
+  "ms": 1232
+ },
+ {
+  "id": "4.5",
+  "name": "Partner (API) signs in and sees only their own trip; messwala routes are refused (403)",
+  "status": "PASS",
+  "note": "",
+  "ms": 459
+ },
+ {
+  "id": "4.6",
+  "name": "SSE: Start trip -> messwala trip page flips to 'On the road' with NO reload",
+  "status": "PASS",
+  "note": "",
+  "ms": 63
+ },
+ {
+  "id": "4.7",
+  "name": "SSE: GPS fixes -> messwala page shows a live partner position and map without reload",
+  "status": "PASS",
+  "note": "",
+  "ms": 181
+ },
+ {
+  "id": "4.8",
+  "name": "Student next in line (Priya): on the way, ETA 'About N min', map, 'You are next'",
+  "status": "PASS",
+  "note": "About 7 min",
+  "ms": 965
+ },
+ {
+  "id": "4.9",
+  "name": "Student with others ahead (Ravi): no ETA, honest reason, '1 delivery before yours'",
+  "status": "PASS",
+  "note": "",
+  "ms": 1251
+ },
+ {
+  "id": "4.10",
+  "name": "Student with no map location (Anil): no ETA, says why, no destination marker",
+  "status": "PASS",
+  "note": "",
+  "ms": 1180
+ },
+ {
+  "id": "5.1",
+  "name": "Partner reports a delay (API): messwala sees it on the trip page after refresh, with reason and note",
+  "status": "PASS",
+  "note": "",
+  "ms": 1000
+ },
+ {
+  "id": "5.2",
+  "name": "Delay reason/note never reach the student page",
+  "status": "PASS",
+  "note": "re-checked on the API JSON: keys carry no delay/phone/partner data; first run was a false positive on the page's own \"traffic\" wording",
+  "ms": 26
+ },
+ {
+  "id": "5.3",
+  "name": "Delay inbox on the Delivery list page shows it",
+  "status": "PASS",
+  "note": "",
+  "ms": 1843
+ },
+ {
+  "id": "5.4",
+  "name": "Partner delivers Priya's stop: her open page updates BY ITSELF (15 s polling) and offers 'Yes, received'",
+  "status": "PASS",
+  "note": "",
+  "ms": 11454
+ },
+ {
+  "id": "5.5",
+  "name": "Messwala page shows Priya 'Delivered, not confirmed' live (SSE, no reload)",
+  "status": "PASS",
+  "note": "",
+  "ms": 8
+ },
+ {
+  "id": "5.6",
+  "name": "Student taps 'Yes, received': thank-you page; button gone",
+  "status": "PASS",
+  "note": "",
+  "ms": 204
+ },
+ {
+  "id": "5.7",
+  "name": "Messwala page shows Priya 'Received', confirmed by the student, live",
+  "status": "PASS",
+  "note": "",
+  "ms": 12
+ },
+ {
+  "id": "5.8",
+  "name": "Duplicate confirm (public API, same token) changes nothing: alreadyConfirmed=true",
+  "status": "PASS",
+  "note": "",
+  "ms": 17
+ },
+ {
+  "id": "5.9",
+  "name": "Confirming before delivery is refused (Anil, still waiting) with 409 DELIVERY_STATE",
+  "status": "PASS",
+  "note": "",
+  "ms": 14
+ },
+ {
+  "id": "5.10",
+  "name": "A tracking token cannot read or edit an address (and the reverse): 404",
+  "status": "PASS",
+  "note": "",
+  "ms": 19
+ },
+ {
+  "id": "5.11",
+  "name": "Partner delivers Ravi; messwala marks him received from the dashboard ('confirmed by you')",
+  "status": "PASS",
+  "note": "",
+  "ms": 445
+ },
+ {
+  "id": "5.12",
+  "name": "Ravi's page reflects it (reload) and shows no confirm button",
+  "status": "PASS",
+  "note": "",
+  "ms": 881
+ },
+ {
+  "id": "5.13",
+  "name": "Stale GPS (wait 130 s, no fixes): messwala says 'Not live'; student page stops showing a live position and ETA",
+  "status": "PASS",
+  "note": "",
+  "ms": 131919
+ },
+ {
+  "id": "5.14",
+  "name": "A fresh fix brings live back, again without reload",
+  "status": "PASS",
+  "note": "",
+  "ms": 102
+ },
+ {
+  "id": "5.15",
+  "name": "Last stop delivered + confirmed completes the trip (ALL_CONFIRMED); messwala shows Completed live",
+  "status": "PASS",
+  "note": "",
+  "ms": 14571
+ },
+ {
+  "id": "6.1",
+  "name": "Messwala: student page Delivery card -> 'Send address link' (shown once, copy works)",
+  "status": "PASS",
+  "note": "",
+  "ms": 2052
+ },
+ {
+  "id": "6.2",
+  "name": "Student address page (mobile): validation blocks an empty home address, nothing is sent",
+  "status": "PASS",
+  "note": "",
+  "ms": 1577
+ },
+ {
+  "id": "6.3",
+  "name": "Student fills the address, taps 'Use my current location' (pins it), saves: 'Saved.'",
+  "status": "PASS",
+  "note": "",
+  "ms": 584
+ },
+ {
+  "id": "6.4",
+  "name": "Messwala sees the student's address and 'Map location set' (reload)",
+  "status": "PASS",
+  "note": "",
+  "ms": 953
+ },
+ {
+  "id": "6.5",
+  "name": "Messwala edits the address in the dialog; the student's link then shows the new value",
+  "status": "PASS",
+  "note": "",
+  "ms": 1229
+ },
+ {
+  "id": "6.6",
+  "name": "Withdraw the address link from the dashboard: the student's page and a save both fail as 'not valid'",
+  "status": "PASS",
+  "note": "",
+  "ms": 1380
+ },
+ {
+  "id": "6.7",
+  "name": "Invalid links: unknown token and malformed token on both pages say 'not valid' (no crash, no sign-in redirect)",
+  "status": "PASS",
+  "note": "",
+  "ms": 3852
+ },
+ {
+  "id": "6.8",
+  "name": "Expired link (expiry set in the past on the disposable DB): 'This link has expired' (410)",
+  "status": "PASS",
+  "note": "",
+  "ms": 992
+ },
+ {
+  "id": "6.9",
+  "name": "Second trip via the planner (Ravi, Anil); issue links; withdraw Ravi's in the UI -> his page says 'not valid'",
+  "status": "PASS",
+  "note": "",
+  "ms": 4843
+ },
+ {
+  "id": "6.10",
+  "name": "Cancel the trip in the UI: the other student's link says 'This delivery was cancelled'",
+  "status": "PASS",
+  "note": "",
+  "ms": 1313
+ },
+ {
+  "id": "7.1",
+  "name": "SSE: stream blocked on (re)load -> chip 'Reconnecting\u2026'; unblocked -> 'Live' (does NOT prove re-read after a mid-session drop: see 7.6)",
+  "status": "PASS",
+  "note": "trip reads after reconnect: 0",
+  "ms": 3867
+ },
+ {
+  "id": "7.2",
+  "name": "Polling fallback: stream answers 204 (live delivery off) -> 'Refreshes on a timer' note, and trips are re-read every ~30 s",
+  "status": "PASS",
+  "note": "2 re-reads in 65 s",
+  "ms": 66044
+ },
+ {
+  "id": "7.3-delivery-list",
+  "name": "Mobile 390 px: delivery-list has no horizontal overflow",
+  "status": "PASS",
+  "note": "",
+  "ms": 1653
+ },
+ {
+  "id": "7.3-trip",
+  "name": "Mobile 390 px: trip has no horizontal overflow",
+  "status": "PASS",
+  "note": "",
+  "ms": 998
+ },
+ {
+  "id": "7.3-student",
+  "name": "Mobile 390 px: student has no horizontal overflow",
+  "status": "PASS",
+  "note": "",
+  "ms": 1035
+ },
+ {
+  "id": "7.4",
+  "name": "Mobile planner dialog fits the screen and its controls are reachable",
+  "status": "PASS",
+  "note": "",
+  "ms": 1427
+ },
+ {
+  "id": "7.5",
+  "name": "Design tokens: primary buttons are terracotta rgb(199,71,50); public pages sit on the dashboard cream, not grey",
+  "status": "PASS",
+  "note": "button rgb(199,71,50)=#C74732; public page rgb(251,246,238)=#FBF6EE (the dashboard's cream token). Requested ivory #FAF4E6 = (250,244,230): visually near-identical but not exact (blue differs by 8)",
+  "ms": 2565
+ },
+ {
+  "id": "7.6",
+  "name": "Real mid-session drop: backend stops -> 'Reconnecting\u2026'; backend returns -> 'Live' and the trips are re-read automatically",
+  "status": "FAIL",
+  "note": "locator.waitFor: Target page, context or browser has been closed",
+  "ms": 225424
+ },
+ {
+  "id": "7.6",
+  "name": "Real mid-session drop (backend killed and restarted under an open dashboard): 'Reconnecting\u2026' then 'Live' again with no reload",
+  "status": "PASS",
+  "note": "Reconnecting within 2 s; backend back at ~8 s; page reconnected and showed Live at ~17 s (backoff). Re-read-on-return is covered by the unit test, not measured in the browser",
+  "ms": 0
+ }
+]

@@ -8,6 +8,8 @@ import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
 import { EnrollStudentDialog } from "../../features/students/EnrollStudentDialog";
+import { isDemo } from "../../features/demo/demo-mode";
+import { StudentDeliveryAddress } from "../../features/delivery/StudentDeliveryAddress";
 import { WhatsAppPanel } from "../../features/whatsapp/WhatsAppPanel";
 import { ManualPassPanel } from "../../features/meals/ManualPassPanel";
 import { HistoryTimeline } from "../../features/students/HistoryTimeline";
@@ -143,6 +145,8 @@ export function StudentDetailPage() {
       ) : null}
 
       {canManage && s.status === "ACTIVE" ? <ManualPassPanel messId={messId} studentId={s.id} studentName={s.name} /> : null}
+
+      {canManage && s.status === "ACTIVE" && !isDemo() ? <StudentDeliveryAddress messId={messId} studentId={s.id} studentName={s.name} phone={s.phone} /> : null}
 
       <WhatsAppPanel messId={messId} studentId={s.id} studentName={s.name} canManage={canManage && s.status !== "WRONG_NUMBER"} />
 

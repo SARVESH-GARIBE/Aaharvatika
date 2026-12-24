@@ -44,9 +44,9 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sessions    Session[]
-  memberships MessMember[]
-  auditLogs   AuditLog[]   @relation("AuditActor")
+  sessions                 Session[]
+  memberships              MessMember[]
+  auditLogs                AuditLog[]        @relation("AuditActor")
   staffInvitationsCreated  StaffInvitation[] @relation("StaffInvitationCreator")
   staffInvitationsAccepted StaffInvitation[] @relation("StaffInvitationAccepter")
 
@@ -55,11 +55,11 @@ model User {
   publications    MenuPublication[]
   publishedMeals  PublishedMeal[]
 
-  mealCollectionsScanned MealCollection[]
-  mealCollectionVoids    MealCollectionVoid[]
-  assistantUsage         AssistantUsage[]
-  attendanceMarked       StaffAttendance[]
-  studentAttendanceCreated StudentAttendance[] @relation("StudentAttendanceCreator")
+  mealCollectionsScanned   MealCollection[]
+  mealCollectionVoids      MealCollectionVoid[]
+  assistantUsage           AssistantUsage[]
+  attendanceMarked         StaffAttendance[]
+  studentAttendanceCreated StudentAttendance[]  @relation("StudentAttendanceCreator")
 
   billingPoliciesSet       BillingPolicy[]
   billingPlanVersions      BillingPlanVersion[]
@@ -133,12 +133,14 @@ enum MessStatus {
   @@map("mess_status")
 }
 
-/// A user's role within one mess. Exactly three user types exist on the platform.
+/// A user's role within one mess. Exactly four user types exist on the platform.
 enum MessRole {
   /// Owns and manages the mess through the Messwala Panel. A mess always has at least one.
   MESSWALA
   /// Restricted access through the kitchen interface.
   KITCHEN_STAFF
+  /// Delivers meals: sees only the trips and stops assigned to them; has no other access to the mess.
+  DELIVERY_PARTNER
   /// Eats at the mess; interacts through WhatsApp, not the dashboards.
   STUDENT
 
@@ -159,9 +161,10 @@ model Mess {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  members   MessMember[]
-  auditLogs AuditLog[]
-  staffInvitations  StaffInvitation[]
+  members          MessMember[]
+  auditLogs        AuditLog[]
+  staffInvitations StaffInvitation[]
+  deliveryTrips    DeliveryTrip[]
 
   mealTypes        MealType[]
   serviceWindows   MealServiceWindow[]
@@ -269,6 +272,10 @@ model MessMember {
   billingStatements BillingStatement[]
   whatsappInvites   WhatsAppInvite[]
   staffInvitation   StaffInvitation?
+  deliveryAddress   StudentDeliveryAddress?
+  deliveryStops     DeliveryStop[]
+  deliveryTrips     DeliveryTrip[]
+  deliveryLinks     DeliveryLink[]
   whatsappConsents  WhatsAppConsent[]
   whatsappMessages  WhatsAppMessage[]
   staffAttendance   StaffAttendance[]
@@ -2271,20 +2278,29 @@ model StudentBillLink {
   @@map("student_bill_links")
 }
 
-/// A kitchen-staff invitation (a one-time link). Only the hash of the link is stored. Accepting it creates the membership.
+enum StaffInvitationRole {
+  KITCHEN_STAFF
+  DELIVERY_PARTNER
+
+  @@map("staff_invitation_role")
+}
+
+/// A staff invitation (a one-time link): kitchen staff or a delivery partner. Only the hash of the link is stored. Accepting it creates the membership.
 model StaffInvitation {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  messId     String    @map("mess_id") @db.Uuid
-  name       String    @db.VarChar(100)
-  phone      String    @db.VarChar(16)
-  tokenHash  String    @unique @map("token_hash") @db.Char(64)
-  createdBy  String    @map("created_by") @db.Uuid
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
-  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
-  acceptedBy String?   @map("accepted_by") @db.Uuid
-  memberId   String?   @map("member_id") @db.Uuid
-  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  id         String              @id @default(uuid(7)) @db.Uuid
+  messId     String              @map("mess_id") @db.Uuid
+  name       String              @db.VarChar(100)
+  phone      String              @db.VarChar(16)
+  tokenHash  String              @unique @map("token_hash") @db.Char(64)
+  createdBy  String              @map("created_by") @db.Uuid
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime            @map("expires_at") @db.Timestamptz(3)
+  acceptedAt DateTime?           @map("accepted_at") @db.Timestamptz(3)
+  acceptedBy String?             @map("accepted_by") @db.Uuid
+  memberId   String?             @map("member_id") @db.Uuid
+  revokedAt  DateTime?           @map("revoked_at") @db.Timestamptz(3)
+  /// The role the person gets on accepting: KITCHEN_STAFF (default) or DELIVERY_PARTNER.
+  role       StaffInvitationRole @default(KITCHEN_STAFF)
 
   mess     Mess        @relation(fields: [messId], references: [id], onDelete: Restrict)
   creator  User        @relation("StaffInvitationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
@@ -2295,4 +2311,199 @@ model StaffInvitation {
   @@unique([messId, memberId])
   @@index([messId, createdAt])
   @@map("staff_invitations")
+}
+
+// ── GPS live delivery ─────────────────────────────────────────────────────────────────────────────────────────────
+
+enum DeliveryPreference {
+  HOME_DELIVERY
+  MESS_PICKUP
+
+  @@map("delivery_preference")
+}
+
+/// A student's delivery address and preference, for THIS mess (a membership, so one person in two messes has two).
+/// HOME_DELIVERY needs address line, area, city and PIN (CHECK in the migration); coordinates come as a pair or not at all.
+model StudentDeliveryAddress {
+  id           String             @id @default(uuid(7)) @db.Uuid
+  messId       String             @map("mess_id") @db.Uuid
+  memberId     String             @map("member_id") @db.Uuid
+  preference   DeliveryPreference @default(MESS_PICKUP)
+  /// Room / flat / address line.
+  line1        String?            @db.VarChar(200)
+  area         String?            @db.VarChar(120)
+  landmark     String?            @db.VarChar(120)
+  city         String?            @db.VarChar(80)
+  pinCode      String?            @map("pin_code") @db.VarChar(6)
+  latitude     Decimal?           @db.Decimal(9, 6)
+  longitude    Decimal?           @db.Decimal(9, 6)
+  instructions String?            @db.VarChar(300)
+  updatedBy    String?            @map("updated_by") @db.Uuid
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  member MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, memberId])
+  @@map("student_delivery_addresses")
+}
+
+enum DeliveryTripStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+
+  @@map("delivery_trip_status")
+}
+
+enum DeliveryCompletionReason {
+  ALL_CONFIRMED
+  PARTNER_ENDED
+  TIMEOUT
+  MANUAL
+
+  @@map("delivery_completion_reason")
+}
+
+/// One run of one delivery partner. GPS is accepted only while it is ACTIVE; at most one ACTIVE trip per partner.
+model DeliveryTrip {
+  id               String                    @id @default(uuid(7)) @db.Uuid
+  messId           String                    @map("mess_id") @db.Uuid
+  partnerMemberId  String                    @map("partner_member_id") @db.Uuid
+  mealTypeId       String?                   @map("meal_type_id") @db.Uuid
+  serviceDate      DateTime                  @map("service_date") @db.Date
+  status           DeliveryTripStatus        @default(PLANNED)
+  createdBy        String                    @map("created_by") @db.Uuid
+  createdAt        DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt        DateTime?                 @map("started_at") @db.Timestamptz(3)
+  /// An ACTIVE trip that is still running at this time is completed by the server (TIMEOUT); the messwala can reopen it.
+  timeoutAt        DateTime?                 @map("timeout_at") @db.Timestamptz(3)
+  endedAt          DateTime?                 @map("ended_at") @db.Timestamptz(3)
+  completionReason DeliveryCompletionReason? @map("completion_reason")
+  /// The newest accepted position (by device time). Null until the first one arrives; never invented.
+  lastLatitude     Decimal?                  @map("last_latitude") @db.Decimal(9, 6)
+  lastLongitude    Decimal?                  @map("last_longitude") @db.Decimal(9, 6)
+  lastAccuracyM    Float?                    @map("last_accuracy_m")
+  lastLocationAt   DateTime?                 @map("last_location_at") @db.Timestamptz(3)
+
+  mess    Mess                    @relation(fields: [messId], references: [id], onDelete: Restrict)
+  partner MessMember              @relation(fields: [messId, partnerMemberId], references: [messId, id], onDelete: Restrict)
+  stops   DeliveryStop[]
+  points  DeliveryLocationPoint[]
+  delays  DeliveryDelay[]
+
+  @@unique([messId, id])
+  @@index([messId, serviceDate])
+  @@index([messId, partnerMemberId, status])
+  @@map("delivery_trips")
+}
+
+enum DeliveryStopStatus {
+  ASSIGNED
+  DELIVERED
+  CONFIRMED
+  CANCELLED
+
+  @@map("delivery_stop_status")
+}
+
+/// One student's delivery on a trip. The address is a COPY taken when the stop was assigned: the partner sees only this
+/// copy, only for their own trip, and a later address change does not move a delivery already on the road.
+model DeliveryStop {
+  id           String             @id @default(uuid(7)) @db.Uuid
+  messId       String             @map("mess_id") @db.Uuid
+  tripId       String             @map("trip_id") @db.Uuid
+  memberId     String             @map("member_id") @db.Uuid
+  sequence     Int
+  status       DeliveryStopStatus @default(ASSIGNED)
+  destAddress  String             @map("dest_address") @db.VarChar(700)
+  destLat      Decimal?           @map("dest_lat") @db.Decimal(9, 6)
+  destLng      Decimal?           @map("dest_lng") @db.Decimal(9, 6)
+  instructions String?            @db.VarChar(300)
+  deliveredAt  DateTime?          @map("delivered_at") @db.Timestamptz(3)
+  confirmedAt  DateTime?          @map("confirmed_at") @db.Timestamptz(3)
+  /// STUDENT (their own link) or MESSWALA (manual recovery).
+  confirmedBy  String?            @map("confirmed_by") @db.VarChar(10)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  trip   DeliveryTrip    @relation(fields: [messId, tripId], references: [messId, id], onDelete: Restrict)
+  member MessMember      @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  delays DeliveryDelay[]
+  links  DeliveryLink[]
+
+  @@unique([messId, id])
+  @@unique([tripId, memberId])
+  @@index([messId, tripId, sequence])
+  @@map("delivery_stops")
+}
+
+/// A GPS fix from the partner's phone during an ACTIVE trip. `clientSeq` makes a retried upload harmless.
+model DeliveryLocationPoint {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  messId     String   @map("mess_id") @db.Uuid
+  tripId     String   @map("trip_id") @db.Uuid
+  clientSeq  Int      @map("client_seq")
+  latitude   Decimal  @db.Decimal(9, 6)
+  longitude  Decimal  @db.Decimal(9, 6)
+  accuracyM  Float?   @map("accuracy_m")
+  speedMps   Float?   @map("speed_mps")
+  headingDeg Float?   @map("heading_deg")
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  trip DeliveryTrip @relation(fields: [messId, tripId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([tripId, clientSeq])
+  @@index([tripId, recordedAt])
+  @@map("delivery_location_points")
+}
+
+/// A delay the partner reported. Private: only the messwala reads it (never the student, never other partners).
+model DeliveryDelay {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  messId     String   @map("mess_id") @db.Uuid
+  tripId     String   @map("trip_id") @db.Uuid
+  stopId     String?  @map("stop_id") @db.Uuid
+  /// TRAFFIC | VEHICLE_ISSUE | WEATHER | KITCHEN_DELAY | CANNOT_FIND_ADDRESS | STUDENT_UNREACHABLE | OTHER (CHECK).
+  reason     String   @db.VarChar(24)
+  note       String?  @db.VarChar(300)
+  reportedBy String   @map("reported_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  trip DeliveryTrip  @relation(fields: [messId, tripId], references: [messId, id], onDelete: Restrict)
+  stop DeliveryStop? @relation(fields: [stopId], references: [id], onDelete: Restrict)
+
+  @@index([messId, tripId, createdAt])
+  @@map("delivery_delays")
+}
+
+enum DeliveryLinkKind {
+  /// Read a delivery's status and confirm receipt. Bound to ONE stop.
+  TRACK
+  /// Update the delivery address. Never grants tracking, and a TRACK link never grants this.
+  ADDRESS
+
+  @@map("delivery_link_kind")
+}
+
+/// A secret link sent to a student. Only the SHA-256 of the token is stored. Expires, can be revoked, and is bound to
+/// the student's own membership (and, for TRACK, to one stop): the token is the only proof, so nothing else is read.
+model DeliveryLink {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  messId    String           @map("mess_id") @db.Uuid
+  memberId  String           @map("member_id") @db.Uuid
+  kind      DeliveryLinkKind
+  stopId    String?          @map("stop_id") @db.Uuid
+  tokenHash String           @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime         @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime?        @map("revoked_at") @db.Timestamptz(3)
+  createdBy String           @map("created_by") @db.Uuid
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  member MessMember    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  stop   DeliveryStop? @relation(fields: [messId, stopId], references: [messId, id], onDelete: Restrict)
+
+  @@index([messId, memberId, kind])
+  @@map("delivery_links")
 }

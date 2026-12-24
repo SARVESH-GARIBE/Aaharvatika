@@ -318,3 +318,11 @@ export const SendIcon = (p: IconProps) => (
     <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />
   </Icon>
 );
+
+export const TruckIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 6.5h11V16H3zM14 9.5h4l3 3.5v3h-7z" />
+    <circle cx="7.5" cy="17.5" r="1.8" />
+    <circle cx="17.5" cy="17.5" r="1.8" />
+  </Icon>
+);

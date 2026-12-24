@@ -10,6 +10,7 @@ import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
 import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
+import { createDeliveryService } from "./modules/delivery/delivery.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
 import { alertExpiringBatches } from "./modules/inventory/expiry.js";
@@ -30,6 +31,8 @@ const DRAIN_TIMEOUT_MS = 8_000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 /** The in-process billing outbox sweep (late meal events after a month closed; decision N5). */
 const OUTBOX_SWEEP_MS = 60_000;
+/** Delivery trips still running past their timeout are completed here, not only when someone reads them. */
+const DELIVERY_TIMEOUT_SWEEP_MS = 60_000;
 /** The WhatsApp send queue sweep (W2); passes are time-sensitive. */
 const WHATSAPP_SWEEP_MS = 10_000;
 
@@ -149,6 +152,19 @@ const outboxSweep = setInterval(() => {
 }, OUTBOX_SWEEP_MS);
 outboxSweep.unref();
 
+// Completes delivery trips that outlived DELIVERY.tripTimeoutHours (TIMEOUT). Idempotent, so several server instances
+// can run it; the database announces each change to the dashboard when it commits.
+const deliveryService = createDeliveryService(prisma);
+const deliveryTimeoutSweep = setInterval(() => {
+  deliveryService
+    .completeTimedOutTrips()
+    .then((n) => {
+      if (n > 0) logger.info({ trips: n }, "Delivery trips timed out");
+    })
+    .catch((err: unknown) => logger.error({ err }, "Delivery timeout sweep failed"));
+}, DELIVERY_TIMEOUT_SWEEP_MS);
+deliveryTimeoutSweep.unref();
+
 // Hourly housekeeping: expiry alerts for inventory batches, and unsaved receipt photos older than a day.
 const HOUSEKEEPING_MS = 60 * 60_000;
 function housekeeping(): void {
@@ -199,6 +215,7 @@ const shutdown = createShutdown({
   server,
   disconnect: () => {
     clearInterval(outboxSweep);
+    clearInterval(deliveryTimeoutSweep);
     clearInterval(housekeepingSweep);
     if (whatsappSweep) clearInterval(whatsappSweep);
     return notificationHub.close().then(() => prisma.$disconnect());

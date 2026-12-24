@@ -12,6 +12,15 @@ export function HomeRedirect() {
   const messwala = memberships.find((m) => m.role === "MESSWALA");
   if (messwala) return <Navigate to={`/m/${encodeURIComponent(messwala.messId)}/${messwala.messStatus === "PENDING" ? "setup" : "students"}`} replace />;
   if (memberships.some((m) => m.role === "KITCHEN_STAFF")) return <Navigate to="/kitchen/menu" replace />;
+  if (memberships.some((m) => m.role === "DELIVERY_PARTNER")) {
+    return (
+      <div className="mx-auto max-w-md p-6">
+        <Alert tone="info" title="You are a delivery partner">
+          <p>Your trips and live location sharing are in the Aaharvatika delivery app on your phone. Sign in there with this account. Your messwala plans your trips from this website.</p>
+        </Alert>
+      </div>
+    );
+  }
   return (
     <div className="mx-auto max-w-md p-6">
       <Alert tone="info" title="No mess yet">

@@ -11,10 +11,12 @@ import {
   HomeIcon,
   ReceiptIcon,
   SettingsIcon,
+  TruckIcon,
   UsersIcon,
   WalletIcon,
 } from "../../components/ui/icons";
 import { can } from "../../features/auth/permissions";
+import { isDemo } from "../../features/demo/demo-mode";
 import { GuardedLink, GuardedNavLink } from "../../routes/unsaved-changes";
 
 /**
@@ -86,6 +88,8 @@ function groups(role: MessRole, notifications: boolean): Group[] {
         { path: "shortages", label: "Shortages", show: can(role, PERMISSIONS.SHORTAGES_AUTHORIZE) },
       ],
     },
+    // Planning runs and following them live; the partner's phone app is separate. Not part of the demo (it has no server).
+    { label: "Delivery", icon: TruckIcon, tabs: [{ path: "delivery", label: "Delivery", show: can(role, PERMISSIONS.DELIVERY_MANAGE) && !isDemo() }] },
     { label: "WhatsApp", icon: ChatIcon, more: true, tabs: [{ path: "whatsapp", label: "WhatsApp", show: students }] },
     {
       label: "Staff & attendance",

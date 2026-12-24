@@ -37,6 +37,10 @@ const PublishedMenuPage = lazyPage(() => import("./pages/messwala/PublishedMenuP
 const StudentMenuLinkPage = lazyPage(() => import("./pages/messwala/StudentMenuLinkPage"), "StudentMenuLinkPage");
 const JoinStaffPage = lazyPage(() => import("./pages/public/JoinStaffPage"), "JoinStaffPage");
 const PublicMenuPage = lazyPage(() => import("./pages/public/PublicMenuPage"), "PublicMenuPage");
+const TrackPage = lazyPage(() => import("./pages/public/TrackPage"), "TrackPage");
+const DeliveryAddressPage = lazyPage(() => import("./pages/public/DeliveryAddressPage"), "DeliveryAddressPage");
+const DeliveryPage = lazyPage(() => import("./pages/messwala/DeliveryPage"), "DeliveryPage");
+const DeliveryTripPage = lazyPage(() => import("./pages/messwala/DeliveryTripPage"), "DeliveryTripPage");
 const BillPage = lazyPage(() => import("./pages/public/BillPage"), "BillPage");
 const KitchenCollectPage = lazyPage(() => import("./pages/kitchen/KitchenCollectPage"), "KitchenCollectPage");
 const loadExpensePages = () => import("./pages/messwala/ExpensePages");
@@ -98,6 +102,9 @@ export function AppRoutes() {
         <Route path="/join-staff/:token" element={<JoinStaffPage />} />
         {/* Students: their bill and the UPI QR to pay it, by the link their mess sends; the token is after the #. */}
         <Route path="/pay" element={<BillPage />} />
+        {/* Students: following a delivery, and setting their delivery address, by private links. No account. */}
+        <Route path="/track/:token" element={<TrackPage />} />
+        <Route path="/delivery-address/:token" element={<DeliveryAddressPage />} />
         <Route element={<RequireAuth />}>
           <Route index element={<HomeRedirect />} />
           <Route path="new-mess" element={<NewMessPage />} />
@@ -122,6 +129,8 @@ export function AppRoutes() {
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="expenses/:expenseId" element={<ExpenseDetailPage />} />
               <Route path="staff" element={<StaffPage />} />
+              <Route path="delivery" element={<DeliveryPage />} />
+              <Route path="delivery/:tripId" element={<DeliveryTripPage />} />
               <Route path="closures" element={<ClosuresPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
               <Route path="menu" element={<PublishedMenuPage />} />

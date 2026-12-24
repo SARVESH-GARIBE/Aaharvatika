@@ -128,6 +128,10 @@ const KNOWN: Record<string, string> = {
   META_REGISTER_FAILED: "This number couldn't be connected. If it is on WhatsApp or WhatsApp Business, delete that account on the phone first, then try again.",
   META_PIN_MISMATCH: "This number already has a WhatsApp PIN. Enter it below and connect once more.",
   META_UNAVAILABLE: "Meta couldn't be reached. Please try again.",
+  // Delivery
+  DELIVERY_STATE: "That is not possible in this delivery's current state. Reload the page to see where it is.",
+  LINK_BUSY: "Another link was made at the same moment. Try again.",
+  LINK_EXPIRED: "This link has expired.",
 };
 
 /** A message safe and useful to show to a messwala. Never shows raw server text for unknown codes. */

@@ -18,7 +18,7 @@ import { UnsavedChangesProvider } from "../../routes/unsaved-changes";
 import { MessSwitcher } from "./MessSwitcher";
 import { SectionTabs, SidebarNav } from "./SidebarNav";
 
-const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", STUDENT: "Student" } as const;
+const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", DELIVERY_PARTNER: "Delivery partner", STUDENT: "Student" } as const;
 
 /** The Messwala Panel frame: which mess, where to go, who is signed in. */
 export function MesswalaLayout() {
