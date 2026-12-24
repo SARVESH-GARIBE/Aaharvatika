@@ -8,7 +8,7 @@ import { inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
 import { ApiError } from "../../lib/api-client";
 import { describeError } from "../../lib/errors";
-import { Section } from "../billing/ui";
+import { Panel } from "../billing/look";
 import { useConnectionActions, useWhatsAppConnection } from "./connection.queries";
 import { loadFacebookSdk, runEmbeddedSignup, SignupError, type SignupConfig } from "./embedded-signup";
 
@@ -16,7 +16,7 @@ import { loadFacebookSdk, runEmbeddedSignup, SignupError, type SignupConfig } fr
 export function ConnectionCard({ messId }: { messId: string }) {
   const q = useWhatsAppConnection(messId);
   return (
-    <Section title="Your mess's WhatsApp number" id="connection-heading">
+    <Panel title="Your mess's WhatsApp number" className="h-full">
       {q.isPending ? <p className="text-sm text-slate-600">Loading…</p> : null}
       {q.isError ? (
         <div className="space-y-2">
@@ -25,7 +25,7 @@ export function ConnectionCard({ messId }: { messId: string }) {
         </div>
       ) : null}
       {q.data ? <Connection messId={messId} data={q.data} /> : null}
-    </Section>
+    </Panel>
   );
 }
 

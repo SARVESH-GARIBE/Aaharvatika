@@ -5,8 +5,8 @@ import { api } from "../../lib/api-client";
 const m = (messId: string) => `/messes/${encodeURIComponent(messId)}/attendance`;
 const key = (messId: string) => ["mess", messId, "attendance"] as const;
 
-export const useAttendanceDay = (messId: string, date: string | undefined) =>
-  useQuery({ queryKey: [...key(messId), "day", date ?? "today"], queryFn: ({ signal }) => api<AttendanceDayResponse>(m(messId), { query: { date }, signal }) });
+export const useAttendanceDay = (messId: string, date: string | undefined, enabled = true) =>
+  useQuery({ queryKey: [...key(messId), "day", date ?? "today"], queryFn: ({ signal }) => api<AttendanceDayResponse>(m(messId), { query: { date }, signal }), enabled });
 
 export const useAttendanceMonth = (messId: string, month: string | undefined) =>
   useQuery({ queryKey: [...key(messId), "month", month ?? "current"], queryFn: ({ signal }) => api<AttendanceMonthResponse>(`${m(messId)}/month`, { query: { month }, signal }) });

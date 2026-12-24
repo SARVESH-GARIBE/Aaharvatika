@@ -66,7 +66,7 @@ export function StudentsPage() {
       <div className="flex flex-wrap items-end gap-3.5">
         <div className="mr-auto min-w-0">
           <p className="truncate text-[0.8125rem] font-semibold text-brand-700">{membership.messName}</p>
-          <h1 className="mt-1 font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.02em] text-charcoal">Students</h1>
+          <h1 className="mt-1 font-display text-[2rem] leading-[1.05] sm:text-[2.5rem] font-semibold tracking-[-0.02em] text-charcoal">Students</h1>
         </div>
         {canManage && active ? (
           <>

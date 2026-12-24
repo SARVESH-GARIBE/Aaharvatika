@@ -14,13 +14,13 @@ const AVATARS = [
 ];
 
 /** The same student always gets the same colour, whatever page they appear on. */
-function avatarTone(id: string): string {
+export function avatarTone(id: string): string {
   let hash = 0;
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return AVATARS[hash % AVATARS.length] ?? AVATARS[0]!;
 }
 
-function initials(name: string): string {
+export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")).toUpperCase() || "?";
 }

@@ -75,7 +75,7 @@ function Calendar({ messId, messName }: { messId: string; messName: string }) {
       <div className="flex flex-wrap items-end gap-2.5">
         <div className="mr-auto min-w-0">
           <p className="truncate text-[0.8125rem] font-semibold text-brand-700">{messName}</p>
-          <h1 className="mt-1 font-display text-[2.5rem] leading-[1.05] font-semibold tracking-[-0.02em] text-charcoal">Menus</h1>
+          <h1 className="mt-1 font-display text-[2rem] leading-[1.05] sm:text-[2.5rem] font-semibold tracking-[-0.02em] text-charcoal">Menus</h1>
         </div>
         <nav aria-label="Publishing" className="flex flex-wrap gap-2">
           <Link to={`/m/${messId}/menus/share`} className={OUTLINE_BUTTON}>

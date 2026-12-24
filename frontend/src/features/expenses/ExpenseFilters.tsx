@@ -2,7 +2,6 @@ import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS } from "@aaharvatika/shared
 import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { DateInput } from "../../components/ui/DateInput";
-import { cardClass, inputClass, labelClass } from "../../components/ui/styles";
 
 export const EXPENSE_FILTER_DEBOUNCE_MS = 300;
 
@@ -19,9 +18,14 @@ interface Props {
   onClear: () => void;
 }
 
+const SHORT: Record<string, string> = { VEGETABLES: "Vegetables", GAS_FUEL: "Gas" };
+const chip = (on: boolean) =>
+  `min-h-9 rounded-full border px-3.5 text-[0.8125rem] transition-colors ${on ? "border-leaf bg-leaf font-semibold text-white" : "border-[#e7ddd0] bg-white font-medium text-[#5b524a] hover:border-[#d9cbb8] hover:text-charcoal"}`;
+const dateClass = "min-h-11 rounded-full border border-[#e7ddd0] bg-white px-4 text-sm text-charcoal focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none";
+
 /**
- * The expense history filters. Dates use the app's one date field; the vendor text is sent after a short pause
- * (one request, not one per keystroke); "Clear filters" appears only while something is filtered.
+ * The expense history filters: a shop search (sent after a short pause: one request, not one per keystroke), a date
+ * range and category chips. "Clear filters" appears only while something is filtered.
  */
 export function ExpenseFilters({ values, onChange, onClear }: Props) {
   const [vendor, setVendor] = useState(values.vendor ?? "");
@@ -40,47 +44,51 @@ export function ExpenseFilters({ values, onChange, onClear }: Props) {
   const active = Boolean(values.from || values.to || values.category || values.vendor || vendor.trim());
 
   return (
-    <div className={`${cardClass} p-4`}>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div>
-          <label htmlFor="expense-from" className={labelClass}>
-            From
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-60 flex-1">
+          <label htmlFor="expense-filter-vendor" className="sr-only">
+            Search by shop
           </label>
-          <DateInput id="expense-from" className={inputClass} value={values.from ?? ""} max={values.to || undefined} onChange={(e) => onChange("from", e.target.value)} />
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="pointer-events-none absolute top-1/2 left-4 size-[1.0625rem] -translate-y-1/2 text-[#9a8f84]">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            id="expense-filter-vendor"
+            type="search"
+            autoComplete="off"
+            maxLength={100}
+            placeholder="Search by shop"
+            className="min-h-12 w-full rounded-full border border-[#e7ddd0] bg-white pr-4 pl-11 text-sm text-charcoal placeholder:text-[#9a8f84] focus:border-brand-600 focus:ring-2 focus:ring-brand-100 focus:outline-none"
+            value={vendor}
+            onChange={(e) => setVendor(e.target.value)}
+          />
         </div>
-        <div>
-          <label htmlFor="expense-to" className={labelClass}>
-            To
-          </label>
-          <DateInput id="expense-to" className={inputClass} value={values.to ?? ""} min={values.from || undefined} onChange={(e) => onChange("to", e.target.value)} />
-        </div>
-        <div>
-          <label htmlFor="expense-filter-category" className={labelClass}>
-            Category
-          </label>
-          <select id="expense-filter-category" className={inputClass} value={values.category ?? ""} onChange={(e) => onChange("category", e.target.value)}>
-            <option value="">All</option>
-            {EXPENSE_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {EXPENSE_CATEGORY_LABELS[c]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="expense-filter-vendor" className={labelClass}>
-            Vendor
-          </label>
-          <input id="expense-filter-vendor" type="search" autoComplete="off" maxLength={100} placeholder="Search vendors" className={inputClass} value={vendor} onChange={(e) => setVendor(e.target.value)} />
-        </div>
-      </div>
-      {active ? (
-        <div className="mt-3 flex justify-end">
-          <Button size="xs" variant="ghost" onClick={onClear}>
+        <label htmlFor="expense-from" className="flex items-center gap-2 text-[0.8125rem] font-semibold text-[#5b524a]">
+          From
+          <DateInput id="expense-from" className={dateClass} value={values.from ?? ""} max={values.to || undefined} onChange={(e) => onChange("from", e.target.value)} />
+        </label>
+        <label htmlFor="expense-to" className="flex items-center gap-2 text-[0.8125rem] font-semibold text-[#5b524a]">
+          To
+          <DateInput id="expense-to" className={dateClass} value={values.to ?? ""} min={values.from || undefined} onChange={(e) => onChange("to", e.target.value)} />
+        </label>
+        {active ? (
+          <Button size="sm" variant="ghost" onClick={onClear}>
             Clear filters
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
+      <div role="group" aria-label="Category" className="flex flex-wrap gap-2">
+        <button type="button" aria-pressed={!values.category} onClick={() => onChange("category", "")} className={chip(!values.category)}>
+          All categories
+        </button>
+        {EXPENSE_CATEGORIES.map((c) => (
+          <button key={c} type="button" aria-pressed={values.category === c} onClick={() => onChange("category", values.category === c ? "" : c)} className={chip(values.category === c)}>
+            {SHORT[c] ?? EXPENSE_CATEGORY_LABELS[c]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

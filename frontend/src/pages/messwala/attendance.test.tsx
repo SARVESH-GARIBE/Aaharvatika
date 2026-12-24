@@ -18,12 +18,14 @@ describe("staff attendance page", () => {
     api.on("GET", `${BASE}/month`, ok(month));
     api.on("POST", BASE, fail(409, "ALREADY_MARKED"));
     const { user } = renderApp(`/m/${MESS_A}/attendance`);
-    const row = await screen.findByRole("listitem", { name: "Kiran" });
+    const row = within(await screen.findByRole("list", { name: "Staff" })).getByRole("listitem", { name: "Kiran" });
     await user.click(within(row).getByRole("button", { name: "Present" }));
     expect(api.callsTo("POST", BASE)[0]?.body).toEqual({ date: D, memberId: K1, status: "PRESENT" });
     expect(await screen.findByText("Attendance is already marked for this date. Use Correct to change it.")).toBeTruthy();
-    expect((await screen.findByRole("cell", { name: "Kiran" })).closest("tr")!.textContent).toBe("Kiran100");
-    expect(screen.getByRole("link", { name: "CSV" }).getAttribute("href")).toBe(`/api/v1${BASE}/month.csv?month=2026-12`);
+    const byPerson = await screen.findByRole("list", { name: "Month by person" });
+    expect(within(byPerson).getByRole("listitem", { name: "Kiran" }).textContent).toBe("Kiran1 present · 0 absent · 0 leave");
+    expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe(`/api/v1${BASE}/month.csv?month=2026-12`);
+    expect(screen.getByRole("group", { name: "Today" }).textContent).toMatch(/Not marked1/);
   });
 
   it("corrects only through Correct, with a reason", async () => {
@@ -32,7 +34,7 @@ describe("staff attendance page", () => {
     api.on("GET", `${BASE}/month`, ok(month));
     api.on("PUT", `${BASE}/records/r1`, ok(rec({ status: "ON_LEAVE", corrected: true })));
     const { user } = renderApp(`/m/${MESS_A}/attendance`);
-    const row = await screen.findByRole("listitem", { name: "Kiran" });
+    const row = within(await screen.findByRole("list", { name: "Staff" })).getByRole("listitem", { name: "Kiran" });
     expect(within(row).queryByRole("button", { name: "Absent" })).toBeNull(); // no second mark
     await user.click(within(row).getByRole("button", { name: "Correct" }));
     await user.selectOptions(screen.getByLabelText("Status"), "ON_LEAVE");

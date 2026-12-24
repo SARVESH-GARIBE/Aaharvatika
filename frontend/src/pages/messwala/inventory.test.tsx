@@ -50,17 +50,32 @@ describe("inventory", () => {
   it("lists stock with units and low-stock warnings, and the recent history with costs and reasons", async () => {
     setup();
     renderApp(`/m/${MESS_A}/inventory`);
-    const table = await screen.findByRole("table", { name: "Ingredients" });
-    const rice = within(table).getByRole("row", { name: /Basmati rice/ });
+    const list = await screen.findByRole("list", { name: "Ingredients" });
+    const rice = within(list).getByRole("listitem", { name: "Basmati rice" });
     expect(rice.textContent).toContain("8.5 kg");
-    expect(rice.textContent).toContain("10 kg");
+    expect(rice.textContent).toContain("Low at 10 kg");
     expect(rice.textContent).toContain("Low stock");
-    expect(within(table).getByRole("row", { name: /Eggs/ }).textContent).toContain("60 pieces");
-    expect(screen.getByText(/1 ingredient is at or below the low-stock level: Basmati rice/)).toBeTruthy();
-    const history = await screen.findByRole("region", { name: "Recent stock movements" });
+    expect(within(list).getByRole("listitem", { name: "Eggs" }).textContent).toContain("60 pieces");
+    expect(within(list).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["Basmati rice", "Eggs"]); // lowest first
+    expect(screen.getByRole("list", { name: "To buy" }).textContent).toContain("Basmati rice8.5 kg left · low at 10 kg");
+    expect(screen.getByRole("button", { name: /^Running low\s*1/ })).toBeTruthy();
+    const history = await screen.findByRole("region", { name: "Recent movements" });
     expect(history.textContent).toContain("−16.5 kg");
     expect(history.textContent).toContain("Lunch");
     expect(history.textContent).toMatch(/₹\s?2,500\.00 · Sharma Traders/);
+  });
+
+  it("shows the latest six movements beside the store, and the rest on See all", async () => {
+    const api = setup();
+    const many = Array.from({ length: 9 }, (_, i) => movement({ id: `0190f00d-0000-7000-8000-00000000010${i}`, kind: "USAGE", quantity: `-${i + 1}`, costPaise: null, supplier: null, reason: "Lunch", occurredOn: i === 0 ? TODAY : "2026-12-08" }));
+    api.on("GET", `${API}/movements`, ok({ items: many, nextCursor: null }));
+    const { user } = renderApp(`/m/${MESS_A}/inventory`);
+    const history = await screen.findByRole("region", { name: "Recent movements" });
+    await waitFor(() => expect(within(history).getAllByRole("listitem")).toHaveLength(6));
+    expect(within(history).getAllByRole("listitem")[0]!.textContent).toBe("Used · Basmati riceToday · Lunch · Asha−1 kg");
+    await user.click(within(history).getByRole("button", { name: "See all" }));
+    expect(within(history).getAllByRole("listitem")).toHaveLength(9);
+    expect(within(history).getByRole("button", { name: "Show fewer" }).getAttribute("aria-expanded")).toBe("true");
   });
 
   it("adds an ingredient with a unit and low level", async () => {
@@ -90,6 +105,7 @@ describe("inventory", () => {
     expect(within(dialog).getByText("8.5 kg")).toBeTruthy();
     expect((within(dialog).getByLabelText("Date") as HTMLInputElement).value).toBe(TODAY); // the mess's business date
     await user.type(within(dialog).getByLabelText("Quantity (kg)"), "25");
+    expect(within(dialog).getByRole("status").textContent).toContain("becomes 33.5 kg");
     await user.type(within(dialog).getByLabelText("Cost (₹)"), "2,500");
     await user.type(within(dialog).getByLabelText("Supplier"), "Sharma Traders");
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
@@ -100,13 +116,14 @@ describe("inventory", () => {
 
     await user.click(screen.getByRole("button", { name: "Record stock for Basmati rice" }));
     dialog = screen.getByRole("dialog");
-    await user.selectOptions(within(dialog).getByLabelText("What happened"), "USAGE");
+    await user.click(within(dialog).getByRole("button", { name: "Used" }));
     expect(within(dialog).queryByLabelText("Cost (₹)")).toBeNull();
     await user.type(within(dialog).getByLabelText("Quantity (kg)"), "9");
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
     expect(within(dialog).getByText("Only 8.5 kg in stock")).toBeTruthy();
 
-    await user.selectOptions(within(dialog).getByLabelText("What happened"), "WASTAGE");
+    await user.click(within(dialog).getByRole("button", { name: "Wasted" }));
+    expect(within(dialog).getByRole("button", { name: "Wasted" }).getAttribute("aria-pressed")).toBe("true");
     await user.clear(within(dialog).getByLabelText("Quantity (kg)"));
     await user.type(within(dialog).getByLabelText("Quantity (kg)"), "0.5");
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
@@ -124,7 +141,13 @@ describe("inventory", () => {
     await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/inventory/${RICE}`));
     expect(await screen.findByRole("heading", { name: "Basmati rice", level: 1 })).toBeTruthy();
     const history = await screen.findByRole("region", { name: "Stock history" });
-    expect(within(history).queryByRole("columnheader", { name: "Ingredient" })).toBeNull();
+    expect(history.textContent).not.toContain("· Basmati rice"); // one ingredient's history does not repeat its name
+    // Worked out from the loaded history (it is complete: no older page): 16.5 kg used in the last 7 days.
+    expect(screen.getByRole("region", { name: "Stock now" }).textContent).toContain("Lasts about3 days");
+    expect(await screen.findByText("+25")).toBeTruthy(); // in this month
+    await user.click(within(history).getByRole("button", { name: "Out" }));
+    expect(history.textContent).not.toContain("Sharma Traders");
+    expect(history.textContent).toContain("−16.5 kg");
     expect(api.callsTo("GET", `${API}/movements`).some((c) => c.query["itemId"] === RICE)).toBe(true);
     await user.click(screen.getByRole("button", { name: "Archive" }));
     await waitFor(() => expect(api.callsTo("PATCH", `${API}/items/${RICE}`)[0]?.body).toEqual({ archived: true }));
@@ -140,19 +163,19 @@ describe("inventory", () => {
   it("searches ingredients by name, filters to low stock, explains an empty result and clears", async () => {
     setup();
     const { user } = renderApp(`/m/${MESS_A}/inventory`);
-    const table = await screen.findByRole("table", { name: "Ingredients" });
-    expect(within(table).getAllByRole("row")).toHaveLength(3); // header + 2 ingredients
+    const list = await screen.findByRole("list", { name: "Ingredients" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
 
     await user.type(screen.getByRole("searchbox", { name: "Search ingredients" }), "egg");
-    expect(within(screen.getByRole("table", { name: "Ingredients" })).queryByRole("row", { name: /Basmati rice/ })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Ingredients" })).queryByRole("listitem", { name: "Basmati rice" })).toBeNull();
     expect(screen.getByText("Showing 1 of 2")).toBeTruthy();
 
-    await user.click(screen.getByRole("checkbox", { name: "Low stock only" })); // eggs are not low
+    await user.click(screen.getByRole("button", { name: /^Running low/ })); // eggs are not low
     expect(await screen.findByText("No ingredients match")).toBeTruthy();
-    expect(screen.queryByRole("table", { name: "Ingredients" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Ingredients" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(within(await screen.findByRole("table", { name: "Ingredients" })).getAllByRole("row")).toHaveLength(3);
+    expect(within(await screen.findByRole("list", { name: "Ingredients" })).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("asks before marking a batch used up, because that is permanent, and sends nothing if cancelled", async () => {

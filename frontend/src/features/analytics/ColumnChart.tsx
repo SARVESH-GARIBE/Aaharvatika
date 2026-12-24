@@ -28,6 +28,10 @@ interface Props {
   longLabel: (b: AnalyticsBucket) => string;
   selected: string | null;
   onSelect: (key: string) => void;
+  /** Plot height (Tailwind class); the default suits a small card. */
+  heightClass?: string;
+  /** Hide the caption line when the card already titles the chart and shows its legend. */
+  hideCaption?: boolean;
 }
 
 /** 0, 1, 2, 2.5, 5 × 10^n: the smallest "clean" number ≥ v. */
@@ -40,7 +44,7 @@ export function niceCeil(v: number): number {
 
 const HATCH = { backgroundImage: "repeating-linear-gradient(45deg, var(--color-line) 0 1px, transparent 1px 6px)" };
 
-export function ColumnChart({ title, buckets, series, format, axisFormat, shortLabel, longLabel, selected, onSelect }: Props) {
+export function ColumnChart({ title, buckets, series, format, axisFormat, shortLabel, longLabel, selected, onSelect, heightClass = "h-40", hideCaption = false }: Props) {
   const id = useId();
   const [hover, setHover] = useState<number | null>(null);
   const values = buckets.filter((b) => b.hasData).flatMap((b) => series.map((s) => s.value(b)));
@@ -54,7 +58,7 @@ export function ColumnChart({ title, buckets, series, format, axisFormat, shortL
 
   return (
     <figure aria-labelledby={`${id}-t`} className="space-y-2">
-      <figcaption className="flex flex-wrap items-center justify-between gap-2">
+      <figcaption className={`${hideCaption ? "sr-only" : "flex"} flex-wrap items-center justify-between gap-2`}>
         <span id={`${id}-t`} className="text-sm font-semibold text-charcoal">
           {title}
         </span>
@@ -72,14 +76,14 @@ export function ColumnChart({ title, buckets, series, format, axisFormat, shortL
 
       <div className="relative grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-1">
         {/* Y axis and gridlines */}
-        <div className="relative h-40" aria-hidden="true">
+        <div className={`relative ${heightClass}`} aria-hidden="true">
           {ticks.map((t) => (
             <span key={t} className="absolute right-1 -translate-y-1/2 text-[0.7rem] tabular-nums text-slate-500" style={{ top: `${((top - t) / span) * 100}%` }}>
               {axisFormat(t)}
             </span>
           ))}
         </div>
-        <div className="relative h-40" onPointerLeave={() => setHover(null)}>
+        <div className={`relative ${heightClass}`} onPointerLeave={() => setHover(null)}>
           {ticks.map((t) => (
             <span key={t} aria-hidden="true" className={`absolute inset-x-0 h-px ${t === 0 ? "bg-line-strong" : "bg-line"}`} style={{ top: `${((top - t) / span) * 100}%` }} />
           ))}
@@ -97,7 +101,7 @@ export function ColumnChart({ title, buckets, series, format, axisFormat, shortL
                   onPointerEnter={() => setHover(i)}
                   onFocus={() => setHover(i)}
                   onBlur={() => setHover(null)}
-                  className={`relative flex h-full min-w-0 flex-1 justify-center gap-[2px] px-[1px] outline-none focus-visible:bg-brand-50 ${selected === b.key ? "bg-brand-50" : hover === i ? "bg-canvas" : ""} ${b.hasData ? "cursor-pointer" : "cursor-default"}`}
+                  className={`relative flex h-full min-w-0 flex-1 justify-center gap-[2px] px-[1px] outline-none focus-visible:bg-[#f3ece2] ${selected === b.key ? "bg-[#f3ece2]" : hover === i ? "bg-canvas" : ""} ${b.hasData ? "cursor-pointer" : "cursor-default"}`}
                   style={b.hasData ? undefined : HATCH}
                 >
                   {b.hasData
@@ -105,7 +109,7 @@ export function ColumnChart({ title, buckets, series, format, axisFormat, shortL
                         const v = s.value(b);
                         const h = (Math.abs(v) / span) * 100;
                         return (
-                          <span key={s.key} className="relative h-full w-full max-w-6">
+                          <span key={s.key} className="relative h-full w-full max-w-5">
                             {v !== 0 ? (
                               <span
                                 className={`absolute inset-x-0 ${v > 0 ? "rounded-t-[4px]" : "rounded-b-[4px]"}`}

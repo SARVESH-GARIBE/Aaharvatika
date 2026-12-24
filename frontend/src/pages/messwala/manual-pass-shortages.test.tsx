@@ -146,7 +146,7 @@ describe("shortages", () => {
     api.on("POST", "/kitchen/shortages", ok(shortage(), 201));
     const { user } = renderApp("/kitchen/today");
     const section = await screen.findByRole("region", { name: "Shortages" });
-    await user.click(within(section).getByRole("button", { name: "Report shortage" }));
+    await user.click(within(section).getByRole("button", { name: "Something ran out" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Lunch"]); // Dinner is over
     api.on("GET", "/kitchen/shortages", ok(shortages([shortage()])));

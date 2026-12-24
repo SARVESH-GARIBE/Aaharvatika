@@ -119,20 +119,31 @@ describe("the WhatsApp delivery page", () => {
   it("summarizes the last 7 days, lists messages by student and filters problems", async () => {
     const api = signedIn();
     api.on("GET", "/whatsapp/owner-link", ok({ linked: false, phoneMasked: null, linkedAt: null, lastUsedAt: null, deliveryEnabled: false }));
+    api.on("GET", `/messes/${MESS_A}/students`, (call) => ok({ ...listOf([]), total: call.query["whatsapp"] === "confirmed" ? 7 : 3 }));
     api.on("GET", `/messes/${MESS_A}/whatsapp/messages`, (call) => ok(call.query["status"] === "problems" ? page({ messages: [page().messages[1]!] }) : page()));
     const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
     expect(await screen.findByRole("heading", { name: "WhatsApp", level: 1 })).toBeTruthy();
     expect(await screen.findByText("WhatsApp is not connected")).toBeTruthy();
+    const tiles = screen.getByRole("group", { name: "Last 7 days" });
+    expect(tiles.textContent).toMatch(/All messages12.*Delivered or read4.*Waiting to send2.*Failed or not sent1/);
     const summary = screen.getByLabelText("Messages by status, last 7 days");
-    expect(summary.textContent).toMatch(/Waiting to send2.*Sent \(not yet confirmed delivered\)5.*Delivered4.*Failed1/);
-    const list = () => within(screen.getByRole("list", { name: "WhatsApp messages" })).getAllByRole("listitem").map((li) => li.textContent);
+    expect(summary.textContent).toMatch(/Read1.*Delivered3.*Sent, not yet confirmed5.*Waiting to send2.*Failed1/);
+    const messages = () => screen.getByRole("region", { name: /^(Messages|Failed or not sent)$/ });
+    const list = () => within(messages()).getAllByRole("listitem").map((li) => li.textContent);
     expect(list()).toHaveLength(2);
     expect(list()[1]).toContain("Priya Sharma");
     expect(list()[1]).toContain("Failed: WhatsApp could not be reached.");
     expect(document.body.textContent).not.toMatch(/\+91|98765/);
+    expect((await screen.findByRole("region", { name: "Students on WhatsApp" })).textContent).toContain("7 of 10 active students get messages");
+    expect((await screen.findByRole("region", { name: "Tell in person" })).textContent).toContain("Priya Sharma");
 
-    await user.click(screen.getByRole("button", { name: "Failed or not sent" }));
+    await user.type(within(messages()).getByLabelText("Search student"), "ravi");
+    expect(list()).toHaveLength(1);
+    await user.clear(within(messages()).getByLabelText("Search student"));
+
+    await user.click(screen.getByRole("button", { name: /^Failed or not sent/ }));
     await waitFor(() => expect(list()).toHaveLength(1));
+    expect(screen.getByRole("region", { name: "Failed or not sent" })).toBeTruthy();
     expect(api.callsTo("GET", `/messes/${MESS_A}/whatsapp/messages`).at(-1)?.query).toEqual({ status: "problems" });
     // The navigation links here, under People.
     expect(screen.getByRole("link", { name: "WhatsApp" }).getAttribute("href")).toBe(`/m/${MESS_A}/whatsapp`);

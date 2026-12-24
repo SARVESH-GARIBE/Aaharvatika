@@ -1,3 +1,4 @@
+import type { TodayMealView, TodayResponse } from "@aaharvatika/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { fail, membership, MESS_A, ok, signedIn, type FakeApi } from "../../test/fake-api";
@@ -17,6 +18,9 @@ import {
 } from "../../test/meal-fixtures";
 import { allMealTypes, MEAL_TYPES_ALL } from "../../test/publishing-fixtures";
 import { currentUrl, renderApp, openSection } from "../../test/render";
+
+/** The line above the list: counted and voided for the picked meal. */
+const summary = () => screen.getByText((_, el) => el?.tagName === "P" && (el.textContent ?? "").includes("counted ·"));
 
 const voided = { reason: "Scanned the wrong pass", voidedByName: "Asha", voidedAt: `${TODAY}T08:00:00.000Z` };
 
@@ -40,30 +44,110 @@ describe("messwala: meal collection history", () => {
     expect(await screen.findByRole("heading", { name: "Meal collections", level: 1 })).toBeTruthy();
     const list = await screen.findByRole("region", { name: "Collections" });
     expect(api.callsTo("GET", COLLECTIONS_API)[0]?.query).toEqual({ date: TODAY });
-    expect(list.textContent).toContain("2 counted · 1 voided");
+    expect(summary().textContent).toBe("2 counted · 1 voided");
+    expect(within(list).getByRole("heading", { name: /Lunch/ }).textContent).toBe("Lunch2 counted · 1 voided");
+    // Earliest first, whatever order the server sent.
     const rows = within(list).getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows[0]).toMatch(/12:41.*Ravi Kumar.*Lunch.*Counts.*Recorded by Kiran \(kitchen\)/);
-    expect(rows[1]).toMatch(/12:50.*Priya S.*Collected again \(#2\)/);
-    expect(rows[2]).toMatch(/Meena.*Voided/);
+    expect(rows[0]).toMatch(/12:41.*Ravi Kumar.*Recorded by Kiran \(kitchen\).*Counts/);
+    expect(rows[1]).toMatch(/12:41.*Meena.*Voided: Scanned the wrong pass.*Voided/);
+    expect(rows[2]).toMatch(/12:50.*Priya S.*Counts.*Collected again \(#2\)/);
     expect(within(list).getByRole("link", { name: "Ravi Kumar" }).getAttribute("href")).toBe(collectionPage(C1));
+    expect(within(list).getByRole("link", { name: "Open Ravi Kumar's collection" }).getAttribute("href")).toBe(collectionPage(C1));
     // A messwala sees names, never phone numbers, in this history.
     expect(list.textContent).not.toMatch(/\+91/);
   });
 
-  it("filters by date and meal; the filters live in the address and go to the server", async () => {
+  it("picks a meal with the meal cards and a day with the day picker; both live in the address, and the day is read once", async () => {
     const api = setup();
+    api.on("GET", COLLECTIONS_API, ok(collectionList([collection(), collection({ id: C2, studentName: "Asha P", mealTypeId: BREAKFAST, mealName: "Breakfast", collectedAt: `${TODAY}T02:30:00.000Z` })])));
     const { user } = renderApp(collectionsPage);
-    const meal = (await screen.findByLabelText("Meal")) as HTMLSelectElement;
-    expect([...meal.options].map((o) => o.textContent)).toEqual(["All meals", "Breakfast", "Lunch", "Dinner (archived)"]);
-    await user.selectOptions(meal, LUNCH);
+    const cards = await screen.findByRole("group", { name: "Meals" });
+    await within(cards).findByText("Every meal of the day");
+    const buttons = within(cards).getAllByRole("button");
+    // The archived Dinner has no collections today, so it gets no card.
+    expect(buttons.map((b) => b.textContent)).toEqual(["All meals2Every meal of the day", "Breakfast108:00", "Lunch112:41"]);
+    expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
+
+    await user.click(buttons[2]!);
     await waitFor(() => expect(currentUrl()).toBe(`${collectionsPage}?meal=${LUNCH}`));
-    await waitFor(() => expect(api.callsTo("GET", COLLECTIONS_API).at(-1)?.query).toEqual({ date: TODAY, mealTypeId: LUNCH }));
+    expect(buttons[2]?.getAttribute("aria-pressed")).toBe("true");
+    const list = screen.getByRole("region", { name: "Collections" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent?.match(/Ravi Kumar|Asha P/)?.[0])).toEqual(["Ravi Kumar"]);
+    // The meal is picked here: the server is still asked for the whole day.
+    expect(api.callsTo("GET", COLLECTIONS_API).every((c) => c.query.mealTypeId === undefined)).toBe(true);
 
     await user.click(screen.getByRole("button", { name: "Previous day" }));
     await waitFor(() => expect(currentUrl()).toBe(`${collectionsPage}?meal=${LUNCH}&date=2026-12-06`));
-    await waitFor(() => expect(api.callsTo("GET", COLLECTIONS_API).at(-1)?.query).toEqual({ date: "2026-12-06", mealTypeId: LUNCH }));
+    await waitFor(() => expect(api.callsTo("GET", COLLECTIONS_API).at(-1)?.query).toEqual({ date: "2026-12-06" }));
     await user.click(screen.getByRole("button", { name: "Today" }));
     await waitFor(() => expect(currentUrl()).toBe(`${collectionsPage}?meal=${LUNCH}`));
+  });
+
+  it("narrows the list to counted, voided or recollected entries (in the address), or by a search on student or staff", async () => {
+    const api = setup();
+    api.on("GET", COLLECTIONS_API, ok(collectionList([collection(), collection({ id: C2, studentName: "Priya S", attempt: 2, collectedAt: `${TODAY}T07:20:00.000Z` }), collection({ id: "0190c011-0000-7000-8000-000000000003", studentName: "Meena", void: voided })])));
+    const { user } = renderApp(collectionsPage);
+    const list = await screen.findByRole("region", { name: "Collections" });
+    // The first link of each row is the student's name.
+    const names = () => within(screen.getByRole("region", { name: "Collections" })).getAllByRole("listitem").map((li) => li.querySelector("a")?.textContent);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+
+    const show = screen.getByRole("group", { name: "Show collections" });
+    await user.click(within(show).getByRole("button", { name: "Voided" }));
+    await waitFor(() => expect(currentUrl()).toBe(`${collectionsPage}?show=voided`));
+    expect(names()).toEqual(["Meena"]);
+    expect(summary().textContent).toBe("2 counted · 1 voided · 1 shown");
+    await user.click(within(show).getByRole("button", { name: "Collected again" }));
+    expect(names()).toEqual(["Priya S"]);
+    await user.click(within(show).getByRole("button", { name: "All" }));
+    await waitFor(() => expect(currentUrl()).toBe(collectionsPage));
+
+    await user.type(screen.getByLabelText("Search collections"), "kiran");
+    expect(names()).toHaveLength(3);
+    await user.clear(screen.getByLabelText("Search collections"));
+    await user.type(screen.getByLabelText("Search collections"), "nobody");
+    expect(screen.getByText("No collections match these filters")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(within(await screen.findByRole("region", { name: "Collections" })).getAllByRole("listitem")).toHaveLength(3);
+    expect(api.callsTo("GET", COLLECTIONS_API).every((c) => c.query.date === TODAY)).toBe(true);
+  });
+
+  it("today: shows the meal being served against what was expected, with a word on the other meals", async () => {
+    const api = setup();
+    const service = (phase: "IN_SERVICE" | "ENDED", start: string, end: string) => ({ phase, startsAt: `${TODAY}T${start}:00.000Z`, endsAt: `${TODAY}T${end}:00.000Z`, locksAt: `${TODAY}T${start}:00.000Z` });
+    const counts = (collected: number, expectedTotal: number) => ({ basis: "CUTOFF_PASSED" as const, cutoffAt: null, scheduled: expectedTotal, skipped: 0, extraMeals: 0, guests: 0, expectedStudents: expectedTotal, expectedTotal, collected, remaining: expectedTotal - collected });
+    const meal = (o: Partial<TodayMealView>): TodayMealView => ({ mealTypeId: LUNCH, name: "Lunch", closed: false, closure: null, menu: null, service: null, counts: counts(0, 0), items: [], cooking: { status: "NOT_STARTED", updatedAt: null, updatedByName: null }, ...o });
+    const today: TodayResponse = {
+      mess: { id: MESS_A, name: "Mess" },
+      now: `${TODAY}T07:30:00.000Z`,
+      businessDate: TODAY,
+      timeZone: "Asia/Kolkata",
+      date: TODAY,
+      plansInUse: true,
+      meals: [
+        meal({ mealTypeId: BREAKFAST, name: "Breakfast", service: service("ENDED", "02:00", "04:00"), counts: counts(17, 42) }),
+        meal({ mealTypeId: LUNCH, name: "Lunch", service: service("IN_SERVICE", "06:30", "09:00"), counts: counts(5, 42) }),
+      ],
+      attention: [],
+    };
+    api.on("GET", `/messes/${MESS_A}/today`, ok(today));
+    api.on("GET", COLLECTIONS_API, ok(collectionList([collection()])));
+    renderApp(collectionsPage);
+    const banner = await screen.findByRole("region", { name: "Serving now" });
+    expect(banner.textContent).toContain("Serving now · Lunch · 12:00–14:30");
+    expect(banner.textContent).toContain("5 of 42 collected");
+    expect(within(banner).getByRole("list", { name: "Other meals today" }).textContent).toBe("Breakfast · done · 17 of 42");
+    const cards = screen.getByRole("group", { name: "Meals" });
+    expect(await within(cards).findByText("Serving now · 12:41")).toBeTruthy();
+    expect(within(cards).getByText("Done")).toBeTruthy();
+  });
+
+  it("another day: no serving-now banner, and Today's read is not asked for", async () => {
+    const api = setup();
+    renderApp(`${collectionsPage}?date=2026-12-05`);
+    await screen.findByText(/No meal collections on/);
+    expect(screen.queryByRole("region", { name: "Serving now" })).toBeNull();
+    expect(api.callsTo("GET", `/messes/${MESS_A}/today`)).toHaveLength(0);
   });
 
   it("ignores a hand-edited date or meal that is not valid, falling back to today and all meals", async () => {

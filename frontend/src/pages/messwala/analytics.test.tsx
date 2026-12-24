@@ -42,14 +42,14 @@ describe("business analytics", () => {
     expect(billed.textContent).toContain("₹6,000.00");
     expect(billed.textContent).toContain("No comparable figure before"); // previous billed was zero: no fake percentage
     const received = screen.getByText("Received (cash)", { selector: "p" }).parentElement!;
-    expect(received.textContent).toMatch(/₹2,500\.00.*\+25% vs previous/);
+    expect(received.textContent).toMatch(/\+25%₹2,500\.00vs ₹2,000\.00 before/);
     expect(screen.getByText("Outstanding dues", { selector: "p" }).parentElement!.textContent).toMatch(/₹4,500\.00.*2 students owe/);
     expect(screen.getByText("Active students", { selector: "p" }).parentElement!.textContent).toMatch(/14.*12 on a meal plan today/);
 
     const csv = screen.getByRole("link", { name: "Download CSV" });
     expect(csv.getAttribute("href")).toBe(`/api/v1${API}.csv?from=2026-12-08&to=2026-12-10&granularity=day`);
 
-    const meals = screen.getByRole("table", { name: "Meal performance" }).textContent;
+    const meals = screen.getByRole("list", { name: "Meal performance" }).textContent;
     expect(meals).toContain("Lunch");
     expect(screen.getByLabelText("60% of meals served")).toBeTruthy();
     expect(within(screen.getByRole("list", { name: "Largest dues" })).getByRole("link", { name: "Ravi Kumar" }).getAttribute("href")).toBe(`/m/${MESS_A}/billing/accounts/m1`);
@@ -75,11 +75,11 @@ describe("business analytics", () => {
     api.on("GET", API, (call) => ok(response({ range: { from: call.query.from ?? "2026-12-08", to: call.query.to ?? "2026-12-10", days: 3, granularity: (call.query.granularity as "day") ?? "day" } })));
     const { user } = renderApp(`/m/${MESS_A}/analytics`);
     const period = await screen.findByRole("group", { name: "Period" });
-    expect(within(period).getAllByRole("button").map((b) => b.textContent)).toEqual(["7 Days", "1 Month", "12 Months"]);
-    await user.click(within(period).getByRole("button", { name: "1 Month" }));
+    expect(within(period).getAllByRole("button").map((b) => b.textContent)).toEqual(["7 days", "1 month", "12 months", "Custom"]);
+    await user.click(within(period).getByRole("button", { name: "1 month" }));
     await waitFor(() => expect(api.callsTo("GET", API).some((c) => c.query.from === "2026-11-11" && c.query.to === "2026-12-10")).toBe(true));
     expect(currentUrl()).toBe(`/m/${MESS_A}/analytics?from=2026-11-11&to=2026-12-10`);
-    await user.click(within(screen.getByRole("group", { name: "Period" })).getByRole("button", { name: "12 Months" }));
+    await user.click(within(screen.getByRole("group", { name: "Period" })).getByRole("button", { name: "12 months" }));
     await waitFor(() => expect(api.callsTo("GET", API).some((c) => c.query.from === "2025-12-11" && c.query.granularity === "month")).toBe(true));
   });
 
@@ -109,6 +109,8 @@ describe("business analytics", () => {
     api.on("GET", API, (call) => ok(response({ range: { from: call.query.from ?? "2026-12-08", to: call.query.to ?? "2026-12-10", days: 3, granularity: "day" } })));
     const { user } = renderApp(`/m/${MESS_A}/analytics`);
     await screen.findByText("Billed (net)", { selector: "p" });
+    // A 3-day range is not one of the presets, so Custom is on and its form is open.
+    expect(within(screen.getByRole("group", { name: "Period" })).getByRole("button", { name: "Custom" }).getAttribute("aria-pressed")).toBe("true");
     const form = screen.getByRole("form", { name: "Custom date range" });
     await user.clear(within(form).getByLabelText("From"));
     await user.type(within(form).getByLabelText("From"), "2026-12-01");

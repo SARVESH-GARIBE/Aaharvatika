@@ -36,16 +36,18 @@ describe("activity log", () => {
     const list = await screen.findByRole("list", { name: "Activity" });
     expect(list.textContent).toContain("Payment recorded");
     expect(list.textContent).toContain("by Asha");
-    expect(list.textContent).toMatch(/Amount: ₹\s?1,500\.00 · Method: UPI/);
+    expect(list.textContent).toMatch(/Amount: ₹\s?1,500\.00Method: UPI/);
+    expect(screen.getByLabelText("Entries on this page by kind").textContent).toBe("Billing and payments1");
     expect(within(list).getByRole("link", { name: "Ravi Kumar" }).getAttribute("href")).toBe(`/m/${MESS_A}/students/${S1}`);
 
     await user.click(screen.getByRole("button", { name: "Show older" }));
     expect(await within(list).findByText("Meal collection voided")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
 
-    await user.selectOptions(screen.getByLabelText("Show"), "closures");
+    await user.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Closures and holidays" }));
     expect(await screen.findByText("Closure created")).toBeTruthy();
     expect(screen.getByText("by the system")).toBeTruthy();
+    expect(screen.getByLabelText("Entries on this page by kind").textContent).toBe("Closures and holidays1");
     expect(api.callsTo("GET", URL).some((c) => c.query["category"] === "closures")).toBe(true);
   });
 

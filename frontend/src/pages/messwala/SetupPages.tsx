@@ -9,8 +9,9 @@ import {
   type MealTypeResponse,
   type MemberResponse,
   type StaffRole,
+  type AttendanceStatus,
 } from "@aaharvatika/shared";
-import { useId, useState, type ChangeEvent } from "react";
+import { useId, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
@@ -23,12 +24,14 @@ import { ListSkeleton } from "../../components/ui/Skeleton";
 import { backLinkClass, cardClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
-import { FormDialog, Section, Select, TextInput } from "../../features/billing/ui";
+import { FormDialog, Select, TextInput } from "../../features/billing/ui";
 import { parseStudentCsv, STUDENT_CSV_TEMPLATE } from "../../features/mess/csv";
 import { InviteKitchenStaffDialog, PendingStaffInvitations } from "../../features/staff-invitations/StaffInvitations";
 import { useMembers, useMenuSettings, useMessProfile, useSetupActions, useStaffActions, useStudentSetupActions } from "../../features/mess/mess.queries";
 import { useAllMealTypes } from "../../features/publishing/publishing.queries";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon } from "../../components/ui/icons";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, BookIcon, ClipboardCheckIcon, PlusIcon, ShieldIcon, UserOffIcon, UsersIcon } from "../../components/ui/icons";
+import { useAttendanceDay } from "../../features/attendance/attendance.queries";
+import { Avatar, BillingHeader, FilterTile, Panel, Pill, TileRow } from "../../features/billing/look";
 import { useTemplates } from "../../features/templates/templates.queries";
 import { describeError } from "../../lib/errors";
 import { useMess } from "../../routes/mess-context";
@@ -68,7 +71,7 @@ export function MessSetupPage() {
       </Alert>
     );
   }
-  return <Setup messId={membership.messId} status={membership.messStatus} messName={membership.messName} />;
+  return <Setup messId={membership.messId} status={membership.messStatus} />;
 }
 
 /** The mess's Maharashtra city: chosen from the fixed list, saved on its own. */
@@ -104,8 +107,25 @@ export function CityPicker({ messId }: { messId: string }) {
   );
 }
 
-function Setup({ messId, status, messName }: { messId: string; status: "PENDING" | "ACTIVE" | "SUSPENDED"; messName: string }) {
+const MEAL_LOOKS = [
+  { tile: "bg-[#fdf6e9] text-[#845a15]", block: "bg-[#fdf6e9] text-[#845a15]" },
+  { tile: "bg-brand-50 text-brand-700", block: "bg-brand-50 text-brand-700" },
+  { tile: "bg-[#e3efe0] text-[#3f6b3a]", block: "bg-[#e3efe0] text-[#3f6b3a]" },
+  { tile: "bg-[#eef0f7] text-[#3b4a7a]", block: "bg-[#eef0f7] text-[#3b4a7a]" },
+  { tile: "bg-[#f3ece2] text-[#5b4636]", block: "bg-[#f3ece2] text-[#5b4636]" },
+] as const;
+const hours = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  return h + m / 60;
+};
+const clockText = (h: number) => (h === 0 || h === 24 ? "12 am" : h === 12 ? "12 pm" : h < 12 ? `${h} am` : `${h - 12} pm`);
+const shortDate = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+const REACH = { backgroundImage: "repeating-linear-gradient(45deg, #dcead7 0 3px, #ffffff 3px 6px)" };
+
+function Setup({ messId, status }: { messId: string; status: "PENDING" | "ACTIVE" | "SUSPENDED" }) {
   const types = useAllMealTypes(messId);
+  const profile = useMessProfile(messId);
+  const settings = useMenuSettings(messId);
   const actions = useSetupActions(messId);
   const toast = useToast();
   const [newType, setNewType] = useState("");
@@ -126,6 +146,7 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
   const t = types.data;
   // The order meals are shown in everywhere (menus, kitchen, Today). Only active types are ordered.
   const active = t.items.filter((i) => !i.archived);
+  const archived = t.items.filter((i) => i.archived);
   const move = (id: string, by: -1 | 1) => {
     const ids = active.map((i) => i.id);
     const at = ids.indexOf(id);
@@ -134,11 +155,29 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
     [ids[at], ids[to]] = [ids[to] as string, ids[at] as string];
     actions.reorderMealTypes.mutate(ids);
   };
-  const missingTimes = t.items.filter((i) => !i.archived && !i.currentWindow && i.upcomingWindows.length === 0);
+  const missingTimes = active.filter((i) => !i.currentWindow && i.upcomingWindows.length === 0);
+  const city = profile.data?.city ?? null;
+  const hasDefault = Boolean(settings.data?.defaultTemplateId);
+  const checks: Array<{ label: string; hint: string; done: boolean }> = [
+    { label: "City chosen", hint: city ?? "Not chosen yet", done: Boolean(city) },
+    { label: "Meals added", hint: active.length ? `${active.length} ${active.length === 1 ? "meal" : "meals"}` : "None yet", done: active.length > 0 },
+    { label: "Service times set", hint: active.length === 0 ? "Add a meal first" : missingTimes.length ? `Missing for ${missingTimes.map((m) => m.name).join(", ")}` : `All ${active.length} ${active.length === 1 ? "meal" : "meals"}`, done: active.length > 0 && missingTimes.length === 0 },
+    { label: "Default menu", hint: hasDefault ? "Chosen" : "Not chosen yet", done: hasDefault },
+  ];
+  const done = checks.filter((c) => c.done).length;
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Mess" title="Mess setup" description={messName} />
+      <BillingHeader
+        title="Mess setup"
+        description="Your meals, when they're served, and the menu you start from. Every other page follows this."
+        actions={
+          <span className={`inline-flex min-h-10 items-center gap-2 rounded-full border border-[#efe6da] bg-white px-3.5 text-[0.8125rem] font-semibold ${status === "ACTIVE" ? "text-[#3f6b3a]" : "text-[#845a15]"}`}>
+            <span aria-hidden="true" className={`size-2 rounded-full ${status === "ACTIVE" ? "bg-[#3f6b3a]" : "bg-[#c08a2e]"}`} />
+            Mess {status.toLowerCase()}
+          </span>
+        }
+      />
 
       {status === "ACTIVE" ? null : (
         <Alert tone="warning" title={status === "SUSPENDED" ? "This mess is suspended" : "This mess is not active"}>
@@ -146,79 +185,171 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
         </Alert>
       )}
 
-      <Section title="Location">
-        <CityPicker messId={messId} />
-      </Section>
-
-      <Section title="Meals and service times">
-        {missingTimes.length > 0 ? (
-          <Alert tone="info" className="mb-3">
-            Set the service times of {missingTimes.map((m) => m.name).join(", ")}: menus can be published, and students can collect, only for meals with times.
-          </Alert>
-        ) : null}
-        <ul aria-label="Meal types" className="divide-y divide-line text-sm">
-          {t.items.map((m) => (
-            <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3">
-              {!m.archived && active.length > 1 ? (
-                <span className="flex gap-1">
-                  <Button size="xs" variant="ghost" aria-label={`Move ${m.name} up`} disabled={active[0]?.id === m.id || actions.reorderMealTypes.isPending} onClick={() => move(m.id, -1)}>
-                    <ArrowUpIcon className="size-4" />
-                  </Button>
-                  <Button size="xs" variant="ghost" aria-label={`Move ${m.name} down`} disabled={active.at(-1)?.id === m.id || actions.reorderMealTypes.isPending} onClick={() => move(m.id, 1)}>
-                    <ArrowDownIcon className="size-4" />
-                  </Button>
-                </span>
-              ) : null}
-              <span className="font-semibold">{m.name}</span>
-              {m.archived ? <Badge tone="neutral">Archived</Badge> : null}
-              <span className="text-slate-700">
-                {m.currentWindow ? `${m.currentWindow.startsAt}–${m.currentWindow.endsAt}` : "No service time"}
-                {m.upcomingWindows.map((w) => ` · from ${w.effectiveFrom}: ${w.startsAt}–${w.endsAt}`).join("")}
+      <section aria-label="Setup checklist" className="flex flex-wrap items-center gap-[1.125rem] rounded-[1.75rem] border border-[#f3ece2] bg-cream px-[1.375rem] py-[1.125rem]">
+        <div className="min-w-0 flex-[1_1_13rem]">
+          <p className="font-display text-[1.375rem] font-semibold text-charcoal">{done === checks.length ? "Your mess is fully set up" : `${done} of ${checks.length} done`}</p>
+          <div role="img" aria-label={`${done} of ${checks.length} setup steps done`} className="mt-2.5 h-2 overflow-hidden rounded-full bg-[#efe6da]">
+            <div className="h-full rounded-full bg-[#3f6b3a]" style={{ width: `${(done / checks.length) * 100}%` }} />
+          </div>
+        </div>
+        <ol className="grid flex-[3_1_32rem] grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-2.5">
+          {checks.map((c) => (
+            <li key={c.label} className={`flex items-center gap-2.5 rounded-2xl border bg-white px-3 py-2.5 ${c.done ? "border-[#efe6da]" : "border-[#f0d9a8]"}`}>
+              <span aria-hidden="true" className={`grid size-[1.625rem] shrink-0 place-items-center rounded-full text-[0.8125rem] font-bold ${c.done ? "bg-[#e3efe0] text-[#3f6b3a]" : "bg-[#fdf6e9] text-[#845a15]"}`}>
+                {c.done ? "✓" : "!"}
               </span>
-              <span className="ml-auto flex flex-wrap gap-2">
-                {!m.archived ? (
-                  <>
-                    <Button size="xs" onClick={() => (actions.setServiceWindow.reset(), setTiming(m))}>
-                      Set times…
-                    </Button>
-                    <Button size="xs" variant="ghost" onClick={() => (actions.renameMealType.reset(), setRenaming(m))}>
-                      Rename…
-                    </Button>
-                  </>
-                ) : null}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  loading={actions.archiveMealType.isPending && actions.archiveMealType.variables?.id === m.id}
-                  onClick={() => actions.archiveMealType.mutate({ id: m.id, archived: !m.archived }, { onSuccess: () => toast.show("success", m.archived ? `${m.name} restored.` : `${m.name} archived.`) })}
-                >
-                  {m.archived ? "Restore" : "Archive"}
-                </Button>
+              <span className="min-w-0">
+                <strong className="block text-sm font-semibold">
+                  {c.label}
+                  <span className="sr-only">{c.done ? ": done" : ": to do"}</span>
+                </strong>
+                <span className="block truncate text-xs text-[#6b6158]">{c.hint}</span>
               </span>
             </li>
           ))}
-        </ul>
-        <ErrorNote error={actions.archiveMealType.error} />
-        <ErrorNote error={actions.reorderMealTypes.error} />
-        <form
-          className="mt-3 flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newType.trim()) return;
-            actions.createMealType.mutate(newType.trim(), { onSuccess: () => (setNewType(""), toast.show("success", "Meal type added. Set its service times next.")) });
-          }}
-        >
-          <div className="min-w-56 flex-1">
-            <TextInput label="Add a meal type" value={newType} onChange={setNewType} placeholder="e.g. Evening snacks" />
-          </div>
-          <Button type="submit" loading={actions.createMealType.isPending}>
-            Add
-          </Button>
-        </form>
-        <ErrorNote error={actions.createMealType.error} />
-      </Section>
+        </ol>
+      </section>
 
-      <DefaultTemplate messId={messId} />
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Panel title="Meals and service times" actions={<span className="text-[0.8125rem] text-[#6b6158]">The order here is the order everywhere: menus, kitchen and Today.</span>}>
+          <div className="space-y-4">
+            {missingTimes.length > 0 ? (
+              <Alert tone="info">Set the service times of {missingTimes.map((m) => m.name).join(", ")}: menus can be published, and students can collect, only for meals with times.</Alert>
+            ) : null}
+            <DayAtAGlance meals={active} />
+            <ul aria-label="Meal types" className="space-y-2.5">
+              {active.map((m, i) => {
+                const look = MEAL_LOOKS[i % MEAL_LOOKS.length]!;
+                return (
+                  <li key={m.id} className="flex flex-wrap items-center gap-3.5 rounded-[1.25rem] border border-[#efe6da] px-4 py-3.5">
+                    {active.length > 1 ? (
+                      <span className="flex flex-col">
+                        <button type="button" aria-label={`Move ${m.name} up`} disabled={i === 0 || actions.reorderMealTypes.isPending} onClick={() => move(m.id, -1)} className="grid h-6 w-8 place-items-center rounded-lg text-[#5b524a] hover:bg-[#f3ece2] disabled:text-[#d6cbbd] disabled:hover:bg-transparent">
+                          <ArrowUpIcon className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <button type="button" aria-label={`Move ${m.name} down`} disabled={i === active.length - 1 || actions.reorderMealTypes.isPending} onClick={() => move(m.id, 1)} className="grid h-6 w-8 place-items-center rounded-lg text-[#5b524a] hover:bg-[#f3ece2] disabled:text-[#d6cbbd] disabled:hover:bg-transparent">
+                          <ArrowDownIcon className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </span>
+                    ) : null}
+                    <span aria-hidden="true" className={`grid size-11 shrink-0 place-items-center rounded-[0.875rem] font-display text-xl font-semibold ${look.tile}`}>
+                      {m.name.charAt(0).toUpperCase()}
+                    </span>
+                    <div className="min-w-0 flex-[1_1_12rem]">
+                      <p className="text-base font-semibold">{m.name}</p>
+                      <p className={`mt-0.5 text-sm tabular-nums ${m.currentWindow ? "text-[#5b524a]" : "font-semibold text-[#845a15]"}`}>{m.currentWindow ? `${m.currentWindow.startsAt}–${m.currentWindow.endsAt}` : "No service time"}</p>
+                      {m.upcomingWindows.length ? (
+                        <p className="mt-1.5 flex flex-wrap gap-1.5">
+                          {m.upcomingWindows.map((w) => (
+                            <span key={w.effectiveFrom} className="rounded-full bg-[#fdf6e9] px-2.5 py-0.5 text-xs font-semibold text-[#845a15]">
+                              From {shortDate(w.effectiveFrom)}: {w.startsAt}–{w.endsAt}
+                            </span>
+                          ))}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => (actions.setServiceWindow.reset(), setTiming(m))}>
+                        Set times…
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => (actions.renameMealType.reset(), setRenaming(m))}>
+                        Rename…
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={actions.archiveMealType.isPending && actions.archiveMealType.variables?.id === m.id}
+                        onClick={() => actions.archiveMealType.mutate({ id: m.id, archived: true }, { onSuccess: () => toast.show("success", `${m.name} archived.`) })}
+                      >
+                        Archive
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {active.length === 0 ? <p className="text-sm text-[#6b6158]">No meals yet. Add your first one below.</p> : null}
+            <ErrorNote error={actions.archiveMealType.error} />
+            <ErrorNote error={actions.reorderMealTypes.error} />
+            <form
+              className="flex flex-wrap items-center gap-2.5 rounded-[1.25rem] border border-dashed border-[#e6dccd] py-2.5 pr-2.5 pl-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newType.trim()) return;
+                actions.createMealType.mutate(newType.trim(), { onSuccess: () => (setNewType(""), toast.show("success", "Meal type added. Set its service times next.")) });
+              }}
+            >
+              <PlusIcon className="size-[1.125rem] shrink-0 text-brand-700" aria-hidden="true" />
+              <label htmlFor="new-meal-type" className="sr-only">
+                Add a meal type
+              </label>
+              <input id="new-meal-type" value={newType} onChange={(e) => setNewType(e.target.value)} placeholder="Add a meal type, e.g. Evening snacks" className="min-h-10 min-w-0 flex-1 bg-transparent text-sm text-charcoal outline-none placeholder:text-[#9a8f84]" />
+              <Button type="submit" variant="primary" loading={actions.createMealType.isPending}>
+                Add
+              </Button>
+            </form>
+            <ErrorNote error={actions.createMealType.error} />
+            {archived.length ? (
+              <details className="border-t border-[#f3ece2] pt-3">
+                <summary className="cursor-pointer text-[0.8125rem] font-semibold text-[#5b524a]">Archived meals ({archived.length})</summary>
+                <ul aria-label="Archived meals" className="mt-2.5 space-y-2">
+                  {archived.map((m) => (
+                    <li key={m.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-cream px-3.5 py-2.5 text-sm">
+                      <span className="mr-auto">
+                        <strong>{m.name}</strong> <Badge tone="neutral">Archived</Badge>
+                        {m.currentWindow ? <span className="text-[#6b6158]"> · was {m.currentWindow.startsAt}–{m.currentWindow.endsAt}</span> : null}
+                      </span>
+                      <Button
+                        size="sm"
+                        loading={actions.archiveMealType.isPending && actions.archiveMealType.variables?.id === m.id}
+                        onClick={() => actions.archiveMealType.mutate({ id: m.id, archived: false }, { onSuccess: () => toast.show("success", `${m.name} restored.`) })}
+                      >
+                        Restore
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </div>
+        </Panel>
+
+        <aside className="space-y-5">
+          <Panel title={<SideTitle icon={<PinIcon />} tone="bg-[#f3ece2] text-[#5b4636]" title="Location" />}>
+            <div className="space-y-3">
+              <CityPicker messId={messId} />
+              {profile.data ? (
+                <dl className="text-sm">
+                  <div className="flex justify-between border-t border-[#f3ece2] py-2">
+                    <dt className="text-[#5b524a]">Time zone</dt>
+                    <dd className="font-semibold">{profile.data.timeZone}</dd>
+                  </div>
+                </dl>
+              ) : null}
+              <p className="text-xs text-[#6b6158]">The time zone decides when your day starts and ends.</p>
+            </div>
+          </Panel>
+          <DefaultTemplate messId={messId} />
+          <Panel tone="cream" title="Also set up">
+            <ul className="text-sm">
+              {[
+                ["closures", "Closures and weekly offs"],
+                ["billing/plans", "Billing plans and policy"],
+                ["students/import", "Import students"],
+              ].map(([path, label]) => (
+                <li key={path} className="border-b border-[#efe6da] last:border-b-0">
+                  <Link to={`/m/${encodeURIComponent(messId)}/${path}`} className="flex justify-between py-2.5 font-semibold text-charcoal hover:text-brand-700">
+                    {label}
+                    <span aria-hidden="true" className="text-brand-700">
+                      →
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </aside>
+      </div>
 
       {timing ? (
         <ServiceWindowDialog
@@ -231,6 +362,70 @@ function Setup({ messId, status, messName }: { messId: string; status: "PENDING"
         />
       ) : null}
       {renaming ? <RenameMealTypeDialog meal={renaming} pending={actions.renameMealType.isPending} error={actions.renameMealType.error} onClose={() => setRenaming(null)} onSave={(name) => actions.renameMealType.mutate({ id: renaming.id, name }, { onSuccess: () => (setRenaming(null), toast.show("success", "Meal type renamed.")) })} /> : null}
+    </div>
+  );
+}
+
+function SideTitle({ icon, tone, title }: { icon: ReactNode; tone: string; title: string }) {
+  return (
+    <span className="flex items-center gap-3">
+      <span aria-hidden="true" className={`grid size-[2.375rem] place-items-center rounded-[0.8rem] ${tone}`}>
+        {icon}
+      </span>
+      {title}
+    </span>
+  );
+}
+
+function PinIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-[1.125rem]">
+      <path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z" />
+      <circle cx="12" cy="9" r="2.5" />
+    </svg>
+  );
+}
+
+/** The day as a strip: each meal's service time, with the 30 minutes either side when students can collect. */
+function DayAtAGlance({ meals }: { meals: MealTypeResponse[] }) {
+  const timed = meals.map((m, i) => ({ m, i })).filter((x) => x.m.currentWindow);
+  if (timed.length === 0) return null;
+  const starts = timed.map((x) => hours(x.m.currentWindow!.startsAt));
+  const ends = timed.map((x) => hours(x.m.currentWindow!.endsAt));
+  const from = Math.max(0, Math.min(6, Math.floor(Math.min(...starts) - 1)));
+  const to = Math.min(24, Math.max(23, Math.ceil(Math.max(...ends) + 1)));
+  const span = to - from;
+  const pct = (h: number) => `${((Math.min(to, Math.max(from, h)) - from) / span) * 100}%`;
+  const ticks: number[] = [];
+  for (let h = from; h < to; h += 3) ticks.push(h);
+  ticks.push(to);
+  return (
+    <div role="img" aria-label={`The day at a glance: ${timed.map((x) => `${x.m.name} ${x.m.currentWindow!.startsAt} to ${x.m.currentWindow!.endsAt}`).join(", ")}`} className="rounded-[1.25rem] bg-cream px-4 pt-3.5 pb-2.5">
+      <div className="relative h-[2.875rem] rounded-xl border border-[#f3ece2] bg-white">
+        {timed.map(({ m, i }) => {
+          const s = hours(m.currentWindow!.startsAt);
+          const e = hours(m.currentWindow!.endsAt);
+          const look = MEAL_LOOKS[i % MEAL_LOOKS.length]!;
+          return (
+            <span key={m.id}>
+              <span className="absolute inset-y-1.5 rounded-[0.55rem]" style={{ ...REACH, left: pct(s - 0.5), width: `calc(${pct(e + 0.5)} - ${pct(s - 0.5)})` }} />
+              <span title={`${m.name} ${m.currentWindow!.startsAt}–${m.currentWindow!.endsAt}`} className={`absolute inset-y-1.5 flex items-center justify-center overflow-hidden rounded-[0.55rem] text-xs font-semibold whitespace-nowrap ${look.block}`} style={{ left: pct(s), width: `calc(${pct(e)} - ${pct(s)})` }}>
+                <span className="sm:hidden">{m.name.slice(0, 1)}</span>
+                <span className="hidden sm:inline">{m.name}</span>
+              </span>
+            </span>
+          );
+        })}
+      </div>
+      <div aria-hidden="true" className="mt-1.5 flex justify-between text-[0.6875rem] text-[#6b6158]">
+        {ticks.map((h) => (
+          <span key={h}>{clockText(h)}</span>
+        ))}
+      </div>
+      <p className="mt-1.5 flex items-center gap-2 text-xs text-[#6b6158]">
+        <span aria-hidden="true" className="h-2 w-[1.125rem] rounded" style={REACH} />
+        Students can collect 30 minutes before and after each meal.
+      </p>
     </div>
   );
 }
@@ -286,36 +481,53 @@ function DefaultTemplate({ messId }: { messId: string }) {
   const actions = useSetupActions(messId);
   const toast = useToast();
   const [choice, setChoice] = useState<string | null>(null);
+  const title = <SideTitle icon={<BookIcon className="size-[1.125rem]" />} tone="bg-[#fdf6e9] text-[#845a15]" title="Default menu" />;
   if (settings.isPending || templates.isPending) return <ListSkeleton label="Loading menu settings…" rows={1} />;
   if (settings.isError || templates.isError) return <ErrorNote error={settings.error ?? templates.error} />;
   const current = settings.data.defaultTemplateId ?? "";
   const value = choice ?? current;
+  const options = [...templates.data.items.map((x) => ({ id: x.id, name: x.name, hint: x.description ?? `${x.mealCount} ${x.mealCount === 1 ? "meal" : "meals"} planned in the week` })), { id: "", name: "No default", hint: "Choose a template each time" }];
   return (
-    <Section title="Default menu template">
-      {templates.data.items.length === 0 ? (
-        <p className="text-sm text-slate-600">
-          No templates yet.{" "}
-          <Link to={`/m/${encodeURIComponent(messId)}/menus/templates`} className={linkClass}>
-            Create a weekly menu template
-          </Link>
-          .
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-64">
-            <Select label="Template suggested when publishing" value={value} onChange={setChoice} options={[{ value: "", label: "None" }, ...templates.data.items.map((x) => ({ value: x.id, label: x.name }))]} />
-          </div>
-          <Button
-            disabled={value === current}
-            loading={actions.setDefaultTemplate.isPending}
-            onClick={() => actions.setDefaultTemplate.mutate(value || null, { onSuccess: () => (setChoice(null), toast.show("success", "Default template saved.")) })}
-          >
-            Save
-          </Button>
-        </div>
-      )}
-      <ErrorNote error={actions.setDefaultTemplate.error} />
-    </Section>
+    <Panel title={title}>
+      <div className="space-y-2.5">
+        <p className="text-[0.8125rem] text-[#6b6158]">Suggested each time you publish a day's menu.</p>
+        {templates.data.items.length === 0 ? (
+          <p className="text-sm text-[#5b524a]">
+            No templates yet.{" "}
+            <Link to={`/m/${encodeURIComponent(messId)}/menus/templates`} className={linkClass}>
+              Create a weekly menu template
+            </Link>
+            .
+          </p>
+        ) : (
+          <>
+            <div role="radiogroup" aria-label="Template suggested when publishing" className="space-y-2">
+              {options.map((o) => {
+                const on = value === o.id;
+                return (
+                  <button key={o.id || "none"} type="button" role="radio" aria-checked={on} onClick={() => setChoice(o.id)} className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors ${on ? "border-[#efc0b3] bg-brand-50" : "border-[#efe6da] bg-white hover:border-[#e6dccd]"}`}>
+                    <span aria-hidden="true" className={`size-4 shrink-0 rounded-full ${on ? "border-[5px] border-brand-600" : "border-2 border-[#d6cbbd]"}`} />
+                    <span className="min-w-0 flex-1">
+                      <strong className="block text-sm font-semibold">{o.name}</strong>
+                      <span className="block truncate text-xs text-[#6b6158]">{o.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {value !== current ? (
+              <Button variant="primary" loading={actions.setDefaultTemplate.isPending} onClick={() => actions.setDefaultTemplate.mutate(value || null, { onSuccess: () => (setChoice(null), toast.show("success", "Default template saved.")) })}>
+                Save default
+              </Button>
+            ) : null}
+          </>
+        )}
+        <Link to={`/m/${encodeURIComponent(messId)}/menus/templates`} className="inline-block text-[0.8125rem] font-semibold text-brand-700 hover:underline">
+          Edit templates →
+        </Link>
+        <ErrorNote error={actions.setDefaultTemplate.error} />
+      </div>
+    </Panel>
   );
 }
 
@@ -337,69 +549,151 @@ export function StaffPage() {
 }
 
 type StaffDialog = { kind: "add" } | { kind: "invite" } | { kind: "role"; member: MemberResponse } | { kind: "deactivate"; member: MemberResponse } | { kind: "reactivate"; member: MemberResponse };
+type StaffFilter = "active" | "MESSWALA" | "KITCHEN_STAFF" | "disabled";
+
+const TODAY_LOOK: Record<AttendanceStatus | "none", { text: string; dot: string }> = {
+  PRESENT: { text: "Present", dot: "bg-[#3b4a7a]" },
+  ABSENT: { text: "Absent", dot: "bg-brand-600" },
+  ON_LEAVE: { text: "On leave", dot: "bg-[#d9a441]" },
+  none: { text: "Not marked", dot: "bg-[#b8ac9e]" },
+};
 
 function Staff({ messId }: { messId: string }) {
+  const { membership } = useMess();
   const members = useMembers(messId, true);
   const actions = useStaffActions(messId);
+  // Today's attendance on each card: only for an active mess (attendance is not open otherwise).
+  const today = useAttendanceDay(messId, undefined, membership.messStatus === "ACTIVE");
   const toast = useToast();
   const [dialog, setDialog] = useState<StaffDialog | null>(null);
+  const [filter, setFilter] = useState<StaffFilter>("active");
   const done = (message: string) => {
     setDialog(null);
     toast.show("success", message);
   };
   const staff = (members.data ?? []).filter((m) => m.role !== "STUDENT");
+  const active = staff.filter((s) => !s.deactivatedAt);
+  const count = (role: StaffRole) => active.filter((s) => s.role === role).length;
+  const shown = staff.filter((s) => (filter === "disabled" ? !!s.deactivatedAt : !s.deactivatedAt && (filter === "active" || s.role === filter)));
+  const marks = new Map((today.data?.staff ?? []).map((t) => [t.memberId, t.record?.status ?? ("none" as const)]));
+  const pick = (f: StaffFilter) => setFilter((now) => (now === f && f !== "active" ? "active" : f));
+  const loaded = members.data !== undefined;
+  const titles: Record<StaffFilter, string> = { active: "Active staff", MESSWALA: "Messwalas", KITCHEN_STAFF: "Kitchen staff", disabled: "Disabled" };
+
   return (
-    <div className="space-y-5">
-      <PageHeader
-        eyebrow="Mess"
+    <div className="space-y-6">
+      <BillingHeader
         title="Staff"
+        description="Who can open this mess in Aaharvatika, and what they can change."
         actions={
           <>
+            <Button onClick={() => (actions.add.reset(), setDialog({ kind: "add" }))}>Add by email</Button>
             <Button variant="primary" onClick={() => setDialog({ kind: "invite" })}>
+              <PlusIcon className="size-4" />
               Invite Kitchen Staff
             </Button>
-            <Button onClick={() => (actions.add.reset(), setDialog({ kind: "add" }))}>Add staff</Button>
           </>
         }
       />
-      <PendingStaffInvitations messId={messId} />
-      {members.isPending ? (
-        <ListSkeleton label="Loading staff…" rows={3} />
-      ) : members.isError ? (
-        <>
-          <ErrorNote error={members.error} />
-          <Button onClick={() => void members.refetch()}>Try again</Button>
-        </>
-      ) : staff.length === 0 ? (
-        <EmptyState title="No staff yet" image={IMAGES.emptyStates.emptyPlate} />
-      ) : (
-        <ul aria-label="Staff" className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
-          {staff.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-sm">
-              <span className="font-semibold">{s.name}</span>
-              <span className="text-slate-600">{s.email}</span>
-              <Badge tone={s.role === "MESSWALA" ? "brand" : "info"}>{ROLE_LABEL[s.role as StaffRole]}</Badge>
-              {s.deactivatedAt ? <Badge tone="neutral">Disabled</Badge> : null}
-              <span className="ml-auto flex flex-wrap gap-2">
-                {s.deactivatedAt ? (
-                  <Button size="xs" onClick={() => (actions.reactivate.reset(), setDialog({ kind: "reactivate", member: s }))}>
-                    Reactivate…
-                  </Button>
-                ) : (
-                  <>
-                    <Button size="xs" onClick={() => (actions.changeRole.reset(), setDialog({ kind: "role", member: s }))}>
-                      Role
-                    </Button>
-                    <Button size="xs" variant="ghost" onClick={() => (actions.deactivate.reset(), setDialog({ kind: "deactivate", member: s }))}>
-                      Disable
-                    </Button>
-                  </>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <TileRow label="Filter staff">
+        <FilterTile label="Active staff" value={loaded ? active.length : undefined} hint={loaded ? `${count("MESSWALA")} messwala${count("MESSWALA") === 1 ? "" : "s"} · ${count("KITCHEN_STAFF")} kitchen` : undefined} icon={UsersIcon} tone="stone" picked={filter === "active"} onPick={() => pick("active")} />
+        <FilterTile label="Messwalas" value={loaded ? count("MESSWALA") : undefined} hint="Full access" icon={ShieldIcon} tone="brand" picked={filter === "MESSWALA"} onPick={() => pick("MESSWALA")} />
+        <FilterTile label="Kitchen staff" value={loaded ? count("KITCHEN_STAFF") : undefined} hint="Kitchen Today only" icon={ClipboardCheckIcon} tone="blue" picked={filter === "KITCHEN_STAFF"} onPick={() => pick("KITCHEN_STAFF")} />
+        <FilterTile label="Disabled" value={loaded ? staff.length - active.length : undefined} hint="Can't sign in" icon={UserOffIcon} tone="amber" picked={filter === "disabled"} onPick={() => pick("disabled")} />
+      </TileRow>
+
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)]">
+        <section aria-labelledby="staff-list-heading" className="min-w-0 space-y-3.5">
+          <h2 id="staff-list-heading" className="font-display text-[1.375rem] font-semibold text-charcoal">
+            {titles[filter]}
+          </h2>
+          {members.isPending ? (
+            <ListSkeleton label="Loading staff…" rows={3} />
+          ) : members.isError ? (
+            <>
+              <ErrorNote error={members.error} />
+              <Button onClick={() => void members.refetch()}>Try again</Button>
+            </>
+          ) : staff.length === 0 ? (
+            <EmptyState title="No staff yet" image={IMAGES.emptyStates.emptyPlate} />
+          ) : shown.length === 0 ? (
+            <p className="rounded-3xl border border-dashed border-[#e6ddd1] px-5 py-8 text-center text-sm text-[#6b6158]">Nobody here.</p>
+          ) : (
+            <ul aria-label="Staff" className="grid gap-3.5 sm:grid-cols-2">
+              {shown.map((s) => {
+                const mark = marks.get(s.id);
+                const look = mark ? TODAY_LOOK[mark] : null;
+                return (
+                  <li key={s.id} aria-label={s.name} className={`flex flex-col gap-3 rounded-3xl border border-[#efe6da] px-[1.125rem] py-4 ${s.deactivatedAt ? "bg-[#faf8f5]" : "bg-white"}`}>
+                    <div className="flex items-center gap-3">
+                      <Avatar id={s.id} name={s.name} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold text-charcoal">{s.name}</p>
+                        <p className="truncate text-[0.8125rem] text-[#6b6158]">{s.email}</p>
+                      </div>
+                      <Pill tone={s.deactivatedAt ? "stone" : s.role === "MESSWALA" ? "due" : "blue"}>{s.deactivatedAt ? "Disabled" : ROLE_LABEL[s.role as StaffRole]}</Pill>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[#f3ece2] pt-3">
+                      <span className="mr-auto inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-[#5b524a]">
+                        {look && !s.deactivatedAt ? (
+                          <>
+                            <span aria-hidden="true" className={`size-2 rounded-full ${look.dot}`} />
+                            <span className="sr-only">Today: </span>
+                            {look.text}
+                          </>
+                        ) : s.deactivatedAt ? (
+                          <span className="text-[#6b6158]">{ROLE_LABEL[s.role as StaffRole]}</span>
+                        ) : null}
+                      </span>
+                      {s.deactivatedAt ? (
+                        <Button size="xs" onClick={() => (actions.reactivate.reset(), setDialog({ kind: "reactivate", member: s }))}>
+                          Reactivate…
+                        </Button>
+                      ) : (
+                        <>
+                          <Button size="xs" variant="ghost" onClick={() => (actions.changeRole.reset(), setDialog({ kind: "role", member: s }))}>
+                            Change role
+                          </Button>
+                          <Button size="xs" variant="ghost" className="text-brand-700" onClick={() => (actions.deactivate.reset(), setDialog({ kind: "deactivate", member: s }))}>
+                            Disable
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <aside className="space-y-5">
+          <PendingStaffInvitations messId={messId} />
+          <Panel title="Who can do what" tone="cream">
+            <div className="space-y-3.5">
+              <div className="flex gap-3">
+                <span aria-hidden="true" className="grid size-[2.125rem] shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700">
+                  <ShieldIcon className="size-[1.0625rem]" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold">Messwala</p>
+                  <p className="mt-0.5 text-[0.8125rem] leading-relaxed text-[#5b524a]">Full access: billing, expenses, staff, WhatsApp. A mess always keeps at least one active messwala.</p>
+                </div>
+              </div>
+              <div className="flex gap-3">
+                <span aria-hidden="true" className="grid size-[2.125rem] shrink-0 place-items-center rounded-xl bg-[#eef0f7] text-[#3b4a7a]">
+                  <ClipboardCheckIcon className="size-[1.0625rem]" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold">Kitchen staff</p>
+                  <p className="mt-0.5 text-[0.8125rem] leading-relaxed text-[#5b524a]">Kitchen Today: serving meals, checking passes, reporting shortages.</p>
+                </div>
+              </div>
+            </div>
+          </Panel>
+        </aside>
+      </div>
+
       {dialog?.kind === "invite" ? <InviteKitchenStaffDialog messId={messId} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "add" ? <AddStaffDialog pending={actions.add.isPending} error={actions.add.error} onClose={() => setDialog(null)} onSave={(v) => actions.add.mutate(v, { onSuccess: (m) => done(`${m.name} added as ${ROLE_LABEL[v.role].toLowerCase()}.`) })} /> : null}
       {dialog?.kind === "role" ? (

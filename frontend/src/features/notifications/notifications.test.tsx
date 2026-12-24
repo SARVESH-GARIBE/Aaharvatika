@@ -85,10 +85,10 @@ describe("notifications", () => {
     expect(await screen.findByRole("heading", { name: "Notifications", level: 1 })).toBeTruthy();
     await screen.findByText("Payment received");
 
-    await user.click(screen.getByRole("button", { name: "Unread (1)" }));
+    await user.click(screen.getByRole("button", { name: /Unread/ }));
     expect(screen.queryByText("Payment received")).toBeNull();
-    expect(screen.getByText("Holiday: Fri, 25 Dec")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "All" }));
+    expect(within(screen.getByRole("list", { name: /^Today/ })).getByText("Holiday: Fri, 25 Dec")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Unread/ })); // a second press shows everything again
 
     await user.click(screen.getByRole("button", { name: "Load older" }));
     expect(await screen.findByText("Menus published")).toBeTruthy();
@@ -97,7 +97,7 @@ describe("notifications", () => {
     await user.click(screen.getByRole("button", { name: "Mark all as read" }));
     await waitFor(() => expect(api.callsTo("POST", `${LIST}/read`)[0]?.body).toEqual({ all: true }));
     expect(await screen.findByRole("button", { name: "Notifications" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Unread (0)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Unread/ }).textContent).toContain("0");
     expect(screen.queryAllByRole("img", { name: "Unread" })).toHaveLength(0);
   });
 

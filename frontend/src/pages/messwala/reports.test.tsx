@@ -67,14 +67,22 @@ describe("monthly report", () => {
     expect(bill.textContent).toContain(formatPaise(t.feesPaise + t.addonChargesPaise + t.mealCreditsPaise + t.correctionsPaise));
     expect(screen.getByText("Total collection", { selector: "p" }).parentElement!.textContent).toMatch(/₹\s?2,500\.00/);
     expect(screen.getByText(/Provisional/)).toBeTruthy();
-    // No date-wise or per-student breakdown on screen.
-    expect(screen.queryByRole("table")).toBeNull();
+    // Each student's month, largest closing balance first.
+    const rows = within(screen.getByRole("table", { name: "Student accounts this month" })).getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual(["Ravi₹0.00₹2,900.00−₹600.00₹3,500.00Owes", "Priya₹0.00₹3,000.00₹3,100.00−₹100.00In credit"]);
+    expect(screen.getByLabelText("1 Dec: 75 meals (Lunch 40, Dinner 35)")).toBeTruthy();
+    expect(screen.getByLabelText("3 Dec: not counted yet")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "113 meals served" })).getByText("78")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe(`/api/v1${URL}.csv?month=2026-12`);
 
     fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2026-11" } });
     expect(await screen.findByText("No billing for November 2026")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe(`/api/v1${URL}.csv?month=2026-11`);
     expect(currentUrl()).toBe(`/m/${MESS_A}/reports?month=2026-11`); // kept in the address: refresh and back show the same month
+
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/reports?month=2026-12`));
+    expect(await screen.findByText("Total bill", { selector: "p" })).toBeTruthy();
   });
 
   it("is not available to kitchen staff", async () => {

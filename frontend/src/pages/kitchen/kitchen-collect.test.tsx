@@ -1,13 +1,38 @@
+import type { TodayMealView, TodayResponse } from "@aaharvatika/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fail, membership, MESS_A, MESS_K, ok, signedIn, type FakeApi } from "../../test/fake-api";
-import { collected, COLLECT_API, kitchenSummary, SUMMARY_API, TOKEN_A, TOKEN_B } from "../../test/meal-fixtures";
+import { BREAKFAST, collected, COLLECT_API, kitchenSummary, LUNCH, SUMMARY_API, TODAY, TOKEN_A, TOKEN_B, TZ } from "../../test/meal-fixtures";
 import { currentUrl, renderApp } from "../../test/render";
 
 const kitchenOnly = () => [membership({ messId: MESS_K, messName: "Kitchen Mess", role: "KITCHEN_STAFF" })];
 
+const TODAY_API = "/kitchen/today";
+const todayMeal = (mealTypeId: string, name: string, phase: "ENDED" | "IN_SERVICE", expectedTotal: number): TodayMealView => ({
+  mealTypeId,
+  name,
+  closed: false,
+  closure: null,
+  menu: null,
+  service: { phase, startsAt: `${TODAY}T06:30:00.000Z`, endsAt: `${TODAY}T09:00:00.000Z`, locksAt: `${TODAY}T06:00:00.000Z` },
+  counts: { basis: "CUTOFF_PASSED", cutoffAt: null, scheduled: expectedTotal, skipped: 0, extraMeals: 0, guests: 0, expectedStudents: expectedTotal, expectedTotal, collected: 0, remaining: expectedTotal },
+  items: [],
+  cooking: { status: "READY", updatedAt: null, updatedByName: null },
+});
+const kitchenToday = (): TodayResponse => ({
+  mess: { id: MESS_K, name: "Kitchen Mess" },
+  now: `${TODAY}T07:00:00.000Z`,
+  businessDate: TODAY,
+  timeZone: TZ,
+  date: TODAY,
+  plansInUse: true,
+  meals: [todayMeal(BREAKFAST, "Breakfast", "ENDED", 45), todayMeal(LUNCH, "Lunch", "IN_SERVICE", 60)],
+  attention: [],
+});
+
 function setup(o: { summary?: Parameters<FakeApi["on"]>[2]; collect?: Parameters<FakeApi["on"]>[2] } = {}): FakeApi {
   const api = signedIn(kitchenOnly());
+  api.on("GET", TODAY_API, ok(kitchenToday()));
   api.on("GET", SUMMARY_API, o.summary ?? ok(kitchenSummary()));
   api.on("POST", COLLECT_API, o.collect ?? ok(collected(), 201));
   return api;
@@ -38,7 +63,7 @@ describe("kitchen meal collection: scanning", () => {
     expect(field().value).toBe("");
     await waitFor(() => expect(document.activeElement).toBe(field()));
     // Only kitchen routes; no mess id anywhere; never a student or member list.
-    expect(new Set(api.calls.map((c) => c.path))).toEqual(new Set(["/auth/me", SUMMARY_API, COLLECT_API, "/kitchen/notifications", "/kitchen/assistant"]));
+    expect(new Set(api.calls.map((c) => c.path))).toEqual(new Set(["/auth/me", SUMMARY_API, TODAY_API, COLLECT_API, "/kitchen/notifications", "/kitchen/assistant"]));
     expect(JSON.stringify(api.calls)).not.toContain(MESS_K);
   });
 
@@ -136,6 +161,19 @@ describe("kitchen meal collection: today's counts and access", () => {
     expect(within(list).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["Breakfast: 41 collected", "Lunch: 12 collected"]);
     expect(screen.getByText("53")).toBeTruthy();
     expect(screen.getByText(/Mon, 7 Dec, 2026 · updates every 30 seconds/)).toBeTruthy();
+  });
+
+  it("shows the meal being served, how many of its plates are collected, and this counter's last scans", async () => {
+    setup();
+    const { user } = renderApp("/kitchen/collect");
+    expect(await screen.findByText("Serving now · Lunch")).toBeTruthy();
+    const soFar = screen.getByRole("region", { name: "Lunch so far" });
+    expect(soFar.textContent).toContain("12 of 60 plates");
+    expect(soFar.textContent).toContain("48 still to come");
+    expect(screen.getByText("Scans from this screen show here.")).toBeTruthy();
+    await scan(user, TOKEN_A);
+    const last = await screen.findByRole("list", { name: "Last scans" });
+    expect(within(last).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("Ravi K.")]);
   });
 
   it("says so when nothing is published today, and offers a retry when the counts fail (scanning still works)", async () => {

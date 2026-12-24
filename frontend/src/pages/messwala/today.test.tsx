@@ -201,8 +201,10 @@ describe("the kitchen Today screen", () => {
     api.on("GET", "/kitchen/today", ok(today({ mess: { id: MESS_K, name: "Kitchen Mess" }, attention: [] })));
     api.on("GET", "/kitchen/shortages", ok({ date: TODAY, timeZone: "Asia/Kolkata", items: [] }));
     renderApp("/kitchen/today");
-    const lunch = await screen.findByRole("listitem", { name: "Lunch" });
-    expect(lunch.textContent).toMatch(/To prepare40Collected10Still to come27/);
+    const lunch = await screen.findByRole("region", { name: "Lunch" });
+    expect(lunch.textContent).toMatch(/Plates to prepare4037 students \+ 3 guests/);
+    expect(lunch.textContent).toContain("10 collected27 still to come");
+    expect(within(screen.getByRole("group", { name: "Meals today" })).getByRole("button", { name: "Lunch" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByRole("list", { name: "Needs attention" })).toBeNull();
     await waitFor(() => expect(api.callsTo("GET", "/kitchen/shortages")).toHaveLength(1));
     expect(api.calls.map((c) => c.path).filter((p) => p !== "/auth/me" && p !== "/kitchen/notifications" && p !== "/kitchen/assistant") /* the bell: also a kitchen route */).toEqual(["/kitchen/today", "/kitchen/shortages"]);
@@ -250,8 +252,9 @@ describe("cooking status (S1)", () => {
     expect(api.callsTo("POST", "/kitchen/cooking")[0]?.body).toEqual({ date: TODAY, mealTypeId: "Lunch", status: "COOKING" });
     await waitFor(() => expect(button("Cooking").getAttribute("aria-pressed")).toBe("true"));
     expect(button("Ready").disabled).toBe(false);
-    expect(screen.getByLabelText("Lunch cooking").textContent).toContain("updated 09:30 by Kitchen Kumar");
+    expect(screen.getByLabelText("Lunch cooking").textContent).toContain("Set by Kitchen Kumar at 09:30");
     // Dinner is closed today: no buttons.
+    await user.click(screen.getByRole("button", { name: "Show Dinner" }));
     expect(screen.getByLabelText("Dinner cooking").textContent).toContain("Closed today");
     expect(screen.queryByRole("group", { name: "Set Dinner cooking status" })).toBeNull();
   });

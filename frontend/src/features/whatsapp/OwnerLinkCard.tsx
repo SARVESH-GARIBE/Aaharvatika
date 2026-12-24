@@ -4,7 +4,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { useToast } from "../../components/ui/Toast";
-import { Section } from "../billing/ui";
+import { Panel } from "../billing/look";
 import { describeError } from "../../lib/errors";
 import { formatDateTime } from "../../lib/format";
 import { useOwnerLink, useOwnerLinkActions } from "./owner-link.queries";
@@ -22,7 +22,7 @@ export function OwnerLinkCard() {
   const code = actions.makeCode.data;
 
   return (
-    <Section title="Your WhatsApp assistant">
+    <Panel title="Your WhatsApp assistant" className="h-full" tone="cream">
       {q.isPending ? <p className="text-sm text-slate-600">Loading…</p> : null}
       {q.isError ? (
         <div className="space-y-2">
@@ -86,6 +86,6 @@ export function OwnerLinkCard() {
           <p>The assistant stops answering this number at once, and waiting replies are cancelled. You can link a number again with a new code.</p>
         </ConfirmDialog>
       ) : null}
-    </Section>
+    </Panel>
   );
 }
