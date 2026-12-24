@@ -4,7 +4,7 @@ import type { IntentResolver } from "../../src/modules/whatsapp/domain.js";
 import { createWhatsAppDispatcher } from "../../src/modules/whatsapp/dispatcher.js";
 import { createMockProvider, type MockWhatsAppProvider } from "../../src/modules/whatsapp/provider.js";
 import { createWhatsAppService } from "../../src/modules/whatsapp/whatsapp.service.js";
-import { actorOf, as, at, balanceOf, buildWorld, day, messwala, openCycle, publishRange, servicesAt, type World } from "../helpers/billing-engine.js";
+import { actorOf, as, at, balanceOf, buildWorld, collect, day, messwala, openCycle, publishRange, servicesAt, voidAt, type World } from "../helpers/billing-engine.js";
 import { createTestPrisma } from "../helpers/db.js";
 
 /**
@@ -57,7 +57,8 @@ describe("MENU and TIMINGS", () => {
       const { outcome, texts } = await answer(T, RAVI, text);
       expect(outcome, text).toBe("INFO_QUEUED");
       expect(texts, text).toHaveLength(1);
-      expect(texts[0]).toContain("Annapurna Mess: today,");
+      // English gets English wording; the Hindi and Marathi questions get Hindi and Marathi wording, the same facts.
+      expect(texts[0]).toContain(text === "menu" || text === "MENU please" ? "Annapurna Mess: today," : "Annapurna Mess: आज,");
       expect(texts[0]).toContain("Lunch 12:00–14:30\nDal, Rice");
       expect(texts[0]).toContain("Dinner 19:00–21:30\nRoti, Sabzi");
     }
@@ -65,8 +66,11 @@ describe("MENU and TIMINGS", () => {
 
   it("tomorrow is the mess's next calendar day; an unpublished day says so", async () => {
     const { texts } = await answer(T, RAVI, "kal ka menu");
-    expect(texts[0]).toContain("tomorrow,");
-    expect(texts[0]).toContain("The menu has not been published yet.");
+    expect(texts[0]).toContain("Annapurna Mess: कल,");
+    expect(texts[0]).toContain("मेनू अभी प्रकाशित नहीं हुआ है।");
+    const english = await answer(T, RAVI, "menu tomorrow");
+    expect(english.texts[0]).toContain("tomorrow,");
+    expect(english.texts[0]).toContain("The menu has not been published yet.");
     await publishRange(w, day(w.m(0), 11), day(w.m(0), 11));
     expect((await answer(T, RAVI, "menu tomorrow")).texts[0]).toContain("Dal, Rice");
   });
@@ -133,8 +137,8 @@ describe("DUES and PLAN", () => {
     expect(texts[0]).toContain(`you owe ₹${(due / 100).toLocaleString("en-IN")}`);
     expect(texts[0]).toContain("Last payment: ₹1,000 on");
     expect(texts[0]).not.toMatch(/UTR|SECRET|fee|entry|ledger|reference/i);
-    expect((await answer(T, RAVI, "mera balance")).texts[0]).toContain("you owe");
-    expect((await answer(T, RAVI, "बाकी")).texts[0]).toContain("you owe");
+    expect((await answer(T, RAVI, "mera balance")).texts[0]).toContain("बाकी है");
+    expect((await answer(T, RAVI, "बाकी")).texts[0]).toContain("बाकी है");
   });
 
   it("a student with nothing owed is told so; a reversed payment is not the last payment", async () => {
@@ -318,5 +322,65 @@ describe("database guards and the messwala's delivery list", () => {
     const item = res.body.messages.find((m: { kind: string }) => m.kind === "STUDENT_INFO");
     expect(item).toMatchObject({ kind: "STUDENT_INFO", status: "SENT", studentName: "Ravi Kumar" });
     expect(JSON.stringify(res.body)).not.toMatch(/Dal|Rice|\+9198765|9876500001/);
+  });
+});
+
+describe("more questions, and replies in the student's language", () => {
+  it("COLLECTED shows today's meals: collected (with the time) and not yet; a voided scan does not count", async () => {
+    const sub = await boss().post(`${base()}/billing/subscriptions`, { memberId: w.ravi, planVersionId: w.plan.versionId, startsOn: `${w.m(0)}-01` });
+    expect(sub.status, JSON.stringify(sub.body)).toBe(201);
+    const before = await answer(T, RAVI, "collected");
+    expect(before.texts[0]).toContain("Lunch: not collected yet");
+    expect(before.texts[0]).toContain("Dinner: not collected yet");
+    const id = await collect(w, w.ravi, D, w.meal.Lunch, at(D, "12:20"));
+    const after = await answer(T, RAVI, "did I collect lunch today");
+    // The collection time is the database clock (a trigger), not the test clock.
+    expect(after.texts[0]).toMatch(/Lunch: collected at \d\d:\d\d/);
+    expect(after.texts[0]).toContain("Dinner: not collected yet");
+    // Priya's own answer is unaffected by Ravi's collection.
+    expect((await answer(T, PRIYA, "collected")).texts[0]).toContain("Lunch: not collected yet");
+    await voidAt(w, id, at(D, "12:25"));
+    expect((await answer(T, RAVI, "collected")).texts[0]).toContain("Lunch: not collected yet");
+  });
+
+  it("HOLIDAYS lists the next closed days of this mess only", async () => {
+    expect((await answer(T, RAVI, "holidays")).texts[0]).toContain("No closed days");
+    const res = await boss().post(`${base()}/closures`, { date: day(w.m(0), 12), kind: "HOLIDAY", wholeDay: true, mealTypeIds: [], reason: "Diwali" });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const half = await boss().post(`${base()}/closures`, { date: day(w.m(0), 14), kind: "HOLIDAY", wholeDay: false, mealTypeIds: [w.meal.Dinner], reason: "Repairs" });
+    expect(half.status, JSON.stringify(half.body)).toBe(201);
+    const text = (await answer(T, RAVI, "is the mess closed")).texts[0]!;
+    expect(text).toContain("closed all day (Diwali)");
+    expect(text).toContain("Dinner closed (Repairs)");
+    // Another mess's student sees nothing of mess A's closures.
+    expect((await answer(T, BINA, "holidays")).texts.join("")).not.toContain("Diwali");
+  });
+
+  it("WEEK shows the published days, newest dishes first four, and skips unpublished days", async () => {
+    const text = (await answer(T, RAVI, "week menu")).texts[0]!;
+    expect(text).toContain("menu for the coming days");
+    expect(text).toContain("Lunch: Dal, Rice");
+    expect(text).toContain("Dinner: Roti, Sabzi");
+    expect(text.match(/Lunch:/g)).toHaveLength(1); // only D is published
+  });
+
+  it("replies in Hindi to a Hindi question and in Marathi to a Marathi one, with the same facts", async () => {
+    const hi = (await answer(T, RAVI, "aaj ka menu")).texts[0]!;
+    expect(hi).toContain("आज");
+    expect(hi).toContain("Lunch 12:00–14:30\nDal, Rice");
+    expect(hi).not.toMatch(/\btoday\b/);
+    const mr = (await answer(T, RAVI, "आजचा मेनू")).texts[0]!;
+    expect(mr).toContain("आज");
+    expect(mr).toContain("Dal, Rice");
+    expect((await answer(T, RAVI, "mera bill kitna hai")).texts[0]).toContain("भुगतान");
+    expect((await answer(T, RAVI, "majha bill kiti ahe")).texts[0]).toContain("पेमेंट");
+    // English stays English, and the language is stored with the reply, not the text.
+    expect((await answer(T, RAVI, "menu")).texts[0]).toContain("Annapurna Mess: today,");
+    const rows = await infoRows(w.ravi);
+    expect(rows.map((r) => r.infoLang)).toEqual(expect.arrayContaining(["hi", "mr", "en"]));
+  });
+
+  it("an unknown message gets the help text in the language it was written in", async () => {
+    expect((await answer(T, PRIYA, "mujhe kuch samajh nahi aaya yaar")).texts[0]).toContain("आप ये भेज सकते हैं");
   });
 });

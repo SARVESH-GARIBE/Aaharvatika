@@ -15,6 +15,7 @@ import { feeSentence } from "../fee-reminders/text.js";
 import { createNotifications } from "../notifications/notify.js";
 import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
 import { hasOpenWindow, NEEDS_TEMPLATE } from "./session-window.js";
+import { isLang } from "./lang.js";
 import { asSenders, type WhatsAppSenders } from "./senders.js";
 import { createStudentInfoReader, isInfoTopic } from "./student-info.js";
 
@@ -57,6 +58,7 @@ interface ClaimedRow {
   info_topic: string | null;
   announcement_id: string | null;
   meal_request_id: string | null;
+  info_lang: string | null;
 }
 
 export interface DispatchResult {
@@ -193,7 +195,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
         result.failed += 1;
         return;
       }
-      const text = await info.render({ messId: row.mess_id, memberId: row.member_id, messName: member.mess.name, topic: row.info_topic, date: row.date ? fromDbDate(row.date) : null, page: row.info_page });
+      const text = await info.render({ messId: row.mess_id, memberId: row.member_id, messName: member.mess.name, topic: row.info_topic, date: row.date ? fromDbDate(row.date) : null, page: row.info_page, lang: isLang(row.info_lang) ? row.info_lang : "en" });
       message = { kind: "STUDENT_INFO", to, messName: member.mess.name, text };
     } else if (row.kind === "FEE_REMINDER") {
       // Built now from the live ledger: a student who has paid since the click is not reminded.
@@ -322,7 +324,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
         UPDATE whatsapp_messages m
            SET status = 'SENDING', attempts = m.attempts + 1, last_attempt_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
           FROM due WHERE m.id = due.id
-        RETURNING m.id::text, m.mess_id::text, m.member_id::text, m.kind::text AS kind, m.date, m.meal_type_id::text, m.detail, m.attempts, m.inbound_id::text, m.collection_id::text, m.shortage_id::text, m.info_topic, m.info_page, m.announcement_id::text, m.meal_request_id::text`;
+        RETURNING m.id::text, m.mess_id::text, m.member_id::text, m.kind::text AS kind, m.date, m.meal_type_id::text, m.detail, m.attempts, m.inbound_id::text, m.collection_id::text, m.shortage_id::text, m.info_topic, m.info_page, m.info_lang, m.announcement_id::text, m.meal_request_id::text`;
       for (const row of claimed) {
         try {
           await processRow(row, result);

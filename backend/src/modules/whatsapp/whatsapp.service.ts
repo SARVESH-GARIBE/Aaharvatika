@@ -63,6 +63,8 @@ import {
 
 type Tx = Prisma.TransactionClient;
 const LOCK_TIMEOUT_MS = 3_000;
+import { detectLang, type Lang } from "./lang.js";
+
 const TX_TIMEOUT_MS = 15_000;
 
 /** A fixed answer (mock, tests) or a per-mess one (each mess's own connection). */
@@ -393,15 +395,15 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         if (!inboundId) return { outcome: "DUPLICATE" as const, inboundId: null };
 
         let outcome: InboundOutcome;
-        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, scope);
+        if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, detectLang(msg.text), scope);
         else if (parsed.command === "JOIN") outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code, scope);
         else if (parsed.command === "STOP") outcome = await stop(tx, now, inboundId, userId, scope);
         else if (parsed.command === "PASS") outcome = await requestPass(tx, now, inboundId, userId, scope);
         else if (parsed.command === "YES" || parsed.command === "NO") {
-          const answered = await answerRequest(tx, now, inboundId, userId, senderHash, { yes: parsed.command === "YES", code: parsed.command === "YES" ? parsed.code : null }, scope);
+          const answered = await answerRequest(tx, now, inboundId, userId, senderHash, { yes: parsed.command === "YES", code: parsed.command === "YES" ? parsed.code : null }, detectLang(msg.text), scope);
           outcome = answered.outcome;
           confirmed = answered.execute;
-        } else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, scope);
+        } else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, detectLang(msg.text), scope);
         await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
         return { outcome, inboundId };
       });
@@ -497,7 +499,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
    * waiting it is just a message we do not understand. The reply is queued before the change runs and reads the
    * request's state when it is sent.
    */
-  async function answerRequest(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, answer: { yes: boolean; code: string | null }, scope?: string): Promise<{ outcome: InboundOutcome; execute: string | null }> {
+  async function answerRequest(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, answer: { yes: boolean; code: string | null }, lang: Lang, scope?: string): Promise<{ outcome: InboundOutcome; execute: string | null }> {
     for (const m of userId ? await answerableMemberships(tx, userId, scope) : []) {
       if (await infoRateLimited(tx, now, senderHash, scope)) return { outcome: "INFO_RATE_LIMITED", execute: null };
       const claimed = await requests.claim(tx, now, m.messId, m.id, answer);
@@ -505,7 +507,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       await tx.whatsAppMessage.create({ data: { messId: m.messId, memberId: m.id, kind: "REQUEST_DECISION", mealRequestId: claimed.requestId, inboundId, dedupeKey: `request:${inboundId}`, nextAttemptAt: now, createdAt: now } });
       return { outcome: "REQUEST_ANSWERED", execute: claimed.execute ? claimed.requestId : null };
     }
-    return { outcome: await helpFallback(tx, now, inboundId, userId, senderHash, scope), execute: null };
+    return { outcome: await helpFallback(tx, now, inboundId, userId, senderHash, lang, scope), execute: null };
   }
 
   function answerableMemberships(tx: Tx, userId: string, scope?: string) {
@@ -524,7 +526,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** One STUDENT_INFO reply for a membership; the answer itself is built when it is sent. */
-  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null, page: number | null = null) {
+  function queueInfo(tx: Tx, now: Date, inboundId: string, memberId: string, messId: string, topic: InfoCommand["command"], date: string | null, lang: Lang, page: number | null = null) {
     return tx.whatsAppMessage.createMany({
       data: [
         {
@@ -532,6 +534,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           memberId,
           kind: "STUDENT_INFO",
           infoTopic: topic,
+          infoLang: lang,
           date: date ? toDbDate(date) : null,
           infoPage: page,
           dedupeKey: `info:${inboundId}:${memberId}${page && page > 1 ? `:${page}` : ""}`,
@@ -545,7 +548,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP: one in total, it is not mess specific). A long payment history is several. */
-  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, scope?: string): Promise<InboundOutcome> {
+  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, lang: Lang, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "INFO_NOT_ALLOWED";
     const memberships = await answerableMemberships(tx, userId, scope);
     if (memberships.length === 0) return "INFO_NOT_ALLOWED";
@@ -559,16 +562,16 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       if (cmd.command === "PAYMENTS") {
         const pages = paymentPages(await tx.payment.count({ where: { messId: m.messId, memberId: m.id } }));
         // A millisecond apart, so the parts are sent in order.
-        for (let page = 1; page <= pages; page += 1) await queueInfo(tx, new Date(now.getTime() + page - 1), inboundId, m.id, m.messId, cmd.command, date, page);
+        for (let page = 1; page <= pages; page += 1) await queueInfo(tx, new Date(now.getTime() + page - 1), inboundId, m.id, m.messId, cmd.command, date, lang, page);
         continue;
       }
-      await queueInfo(tx, now, inboundId, m.id, m.messId, cmd.command, date);
+      await queueInfo(tx, now, inboundId, m.id, m.messId, cmd.command, date, lang);
     }
     return "INFO_QUEUED";
   }
 
   /** An opted-in student wrote something we do not understand: show what they can ask, at most once an hour. */
-  async function helpFallback(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, scope?: string): Promise<InboundOutcome> {
+  async function helpFallback(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, lang: Lang, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "IGNORED";
     const [first] = await answerableMemberships(tx, userId, scope);
     if (!first) return "IGNORED";
@@ -578,7 +581,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       select: { id: true },
     });
     if (recent) return "IGNORED";
-    await queueInfo(tx, now, inboundId, first.id, first.messId, "HELP", null);
+    await queueInfo(tx, now, inboundId, first.id, first.messId, "HELP", null, lang);
     return "HELP_FALLBACK";
   }
 

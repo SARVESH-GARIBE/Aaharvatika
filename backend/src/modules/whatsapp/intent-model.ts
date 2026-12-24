@@ -26,6 +26,9 @@ const STUDENT_LABELS: Record<string, InboundCommand> = {
   DUES: { command: "DUES" },
   PAYMENTS: { command: "PAYMENTS" },
   PLAN: { command: "PLAN" },
+  COLLECTED: { command: "COLLECTED" },
+  CLOSURES: { command: "CLOSURES" },
+  WEEK: { command: "WEEK" },
   PASS: { command: "PASS" },
   HELP: { command: "HELP" },
 };
@@ -61,6 +64,9 @@ const STUDENT_PROMPT = SYSTEM("a student", {
   DUES: "asks how much they owe, their balance or bill",
   PAYMENTS: "asks for their payment history, the list of what they have paid",
   PLAN: "asks about their subscription or plan",
+  COLLECTED: "asks whether they have collected or eaten their meal today",
+  CLOSURES: "asks about holidays or days the mess is closed",
+  WEEK: "asks for the menu of the whole week or coming days",
   PASS: "asks for their meal pass or QR code",
   HELP: "asks what they can do or for help",
 });
