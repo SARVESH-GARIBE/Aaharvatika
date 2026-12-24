@@ -16,7 +16,7 @@ describe("from the sign-in page", () => {
     expect(currentUrl()).toBe("/forgot-password");
 
     await first.user.click(screen.getByRole("link", { name: "Back to sign in" }));
-    await first.user.click(await screen.findByRole("link", { name: "Create Account" }));
+    await first.user.click(await screen.findByRole("link", { name: "Create an account" }));
     expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
     expect(currentUrl()).toBe("/signup");
   });
