@@ -1,7 +1,8 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMealsService } from "../../src/modules/meals/meals.service.js";
 import type { IntentResolver } from "../../src/modules/whatsapp/domain.js";
 import { createWhatsAppDispatcher } from "../../src/modules/whatsapp/dispatcher.js";
+import { createStudentIntentModel } from "../../src/modules/whatsapp/intent-model.js";
 import { createMockProvider, type MockWhatsAppProvider } from "../../src/modules/whatsapp/provider.js";
 import { createWhatsAppService } from "../../src/modules/whatsapp/whatsapp.service.js";
 import { actorOf, as, at, balanceOf, buildWorld, collect, day, messwala, openCycle, publishRange, servicesAt, voidAt, type World } from "../helpers/billing-engine.js";
@@ -279,7 +280,9 @@ describe("the intent resolver seam", () => {
     expect((await ask(T, RAVI, "gimme some food pls", resolver)).outcome).toBe("INFO_QUEUED");
     expect(asked).toEqual(["gimme some food pls"]);
     // Still bound by consent: an unknown sender gets nothing whatever the resolver says.
-    expect((await ask(T, "+919876500099", "gimme some food pls", resolver)).outcome).toBe("INFO_NOT_ALLOWED");
+    // An unknown sender never even reaches the resolver (a stranger cannot spend the language model): nothing is queued.
+    expect((await ask(T, "+919876500099", "gimme some food pls", resolver)).outcome).toBe("IGNORED");
+    expect(asked).toEqual(["gimme some food pls"]);
   });
 
   it("can never opt anyone in or out, and its failure never fails a message", async () => {
@@ -382,5 +385,71 @@ describe("more questions, and replies in the student's language", () => {
 
   it("an unknown message gets the help text in the language it was written in", async () => {
     expect((await answer(T, PRIYA, "mujhe kuch samajh nahi aaya yaar")).texts[0]).toContain("आप ये भेज सकते हैं");
+  });
+});
+
+describe("sentences understood by the model (Phase 2C)", () => {
+  const modelFor = (reply: unknown) => {
+    const generate = vi.fn(async () => ({ text: JSON.stringify(reply), inputTokens: 1, outputTokens: 1 }));
+    return { generate, resolver: createStudentIntentModel({ model: { generate } }) };
+  };
+  async function sentence(t: Date, from: string, text: string, resolver: ReturnType<typeof modelFor>["resolver"]) {
+    const before = mock.sent.length;
+    const { outcome } = await ask(t, from, text, resolver);
+    await dispatcher(t).run();
+    return { outcome, texts: mock.sent.slice(before).map((m) => (m.kind === "STUDENT_INFO" ? m.text : `[${m.kind}]`)) };
+  }
+
+  it("answers each thing asked in a sentence, in the language the model reports", async () => {
+    const { resolver, generate } = modelFor({ lang: "mr", requests: [{ topic: "MENU", day: "TODAY" }, { topic: "DUES" }] });
+    const r = await sentence(T, RAVI, "aaj dupari kay ahe ani majhe kiti baki", resolver);
+    expect(r.outcome).toBe("INFO_QUEUED");
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(r.texts).toHaveLength(2);
+    expect(r.texts[0]).toContain("Dal, Rice");
+    expect(r.texts[0]).toContain("आज");
+    expect(r.texts[1]).toMatch(/बाकी|शिल्लक|जमा/);
+    // The same message again is a new message; the same provider id would be answered once (idempotency is unchanged).
+    expect((await infoRows(w.ravi)).map((x) => x.infoTopic)).toEqual(["MENU", "DUES"]);
+  });
+
+  it("a sentence that asks for more than three things gets at most three answers", async () => {
+    const { resolver } = modelFor({ requests: [{ topic: "MENU" }, { topic: "TIMINGS" }, { topic: "DUES" }, { topic: "PLAN" }, { topic: "WEEK" }] });
+    expect((await sentence(T, RAVI, "tell me absolutely everything about my meals please", resolver)).texts).toHaveLength(3);
+  });
+
+  it("the model cannot opt anyone in or out, and its pass request is answered like a typed one", async () => {
+    const stop = modelFor({ requests: [{ topic: "STOP" }, { topic: "JOIN" }] });
+    expect((await sentence(T, RAVI, "stop sending me everything please", stop.resolver)).outcome).toBe("HELP_FALLBACK");
+    expect((await prisma.messMember.findUniqueOrThrow({ where: { id: w.ravi } })).whatsappOptedOutAt).toBeNull();
+  });
+
+  it("a stranger and a student of another mess never spend the model; an opted-in student of this mess does", async () => {
+    const { resolver, generate } = modelFor({ requests: [{ topic: "DUES" }] });
+    await sentence(T, "+919876500199", "how much do I owe the mess these days", resolver);
+    expect(generate).not.toHaveBeenCalled();
+    await sentence(T, RAVI, "how much do I owe the mess these days", resolver);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sentence can ask for the payment history (a Phase 3 topic) together with the week's menu", async () => {
+    const { resolver } = modelFor({ lang: "hi", requests: [{ topic: "PAYMENTS" }, { topic: "WEEK" }] });
+    const r = await sentence(T, RAVI, "mere payments aur is hafte ka menu dikhao bhai", resolver);
+    expect(r.outcome).toBe("INFO_QUEUED");
+    expect(r.texts).toHaveLength(2);
+    expect(r.texts.some((t) => /payment/i.test(t))).toBe(true);
+  });
+
+  it("the model can never confirm a request, answer YES or NO, or ask for a web sign-in code", async () => {
+    const { resolver } = modelFor({ requests: [{ topic: "YES" }, { topic: "NO" }, { topic: "LOGIN" }] });
+    const r = await sentence(T, RAVI, "yes please go ahead and log me in", resolver);
+    expect(r.outcome).toBe("HELP_FALLBACK");
+    expect(await prisma.studentLoginCode.count()).toBe(0);
+  });
+
+  it("keyword messages never reach the model", async () => {
+    const { resolver, generate } = modelFor({ requests: [{ topic: "DUES" }] });
+    await sentence(T, RAVI, "menu", resolver);
+    expect(generate).not.toHaveBeenCalled();
   });
 });

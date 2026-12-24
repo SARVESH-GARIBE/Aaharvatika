@@ -1,5 +1,6 @@
 import { createHash, randomInt } from "node:crypto";
 import { phoneSchema, WHATSAPP_INVITE_CODE_ALPHABET, WHATSAPP_INVITE_CODE_LENGTH } from "@aaharvatika/shared";
+import type { Lang } from "./lang.js";
 import { parseInfoIntent, type InfoCommand } from "./intents.js";
 
 /**
@@ -84,9 +85,19 @@ export function parseCommand(text: string): InboundCommand {
  * or PASS, and JOIN / STOP are never taken from it (the service refuses them), so a model can neither opt a person
  * in or out nor spend an opt-in code. It must never touch the database.
  */
+/** What a resolver may return: one command, several (a message that asks several things), or those with the language of the message. */
+export interface ResolvedIntent {
+  commands: readonly InboundCommand[];
+  lang?: Lang;
+}
 export interface IntentResolver {
   /** `senderKey` is a hash of the sender (for cost limits); never a phone number. */
-  resolve(text: string, senderKey?: string): Promise<InboundCommand>;
+  resolve(text: string, senderKey?: string): Promise<InboundCommand | readonly InboundCommand[] | ResolvedIntent>;
+}
+
+export function normalizeResolved(r: InboundCommand | readonly InboundCommand[] | ResolvedIntent): ResolvedIntent {
+  if (Array.isArray(r)) return { commands: r as readonly InboundCommand[] };
+  return "commands" in r ? r : { commands: [r as InboundCommand] };
 }
 
 /** What may come from a resolver beyond the keywords. */
