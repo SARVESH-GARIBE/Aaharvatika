@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useState } from "react";
+import { AppState } from "react-native";
+import * as Network from "expo-network";
+import { flushQueue } from "./tracking-core";
+import { getPermissionState, readTrackingStatus, startTracking, finishTracking, type TrackingMode, type TrackingStatus } from "./tracking";
+
+const OFF: TrackingStatus = { mode: "off", pending: 0, lastFixAt: null, lastUploadAt: null, needsLogin: false, position: null };
+
+/**
+ * The tracking state of one trip, read from the phone itself every few seconds (so a permission taken back, a
+ * switched-off GPS or an upload that keeps failing shows up), plus the actions the trip screen needs.
+ */
+export function useTracking(messId: string, tripId: string, tripStatus: string | undefined) {
+  const [status, setStatus] = useState<TrackingStatus>(OFF);
+  const [online, setOnline] = useState(true);
+  // A refusal leaves no session behind, so it is remembered here to be shown (until the partner returns from settings).
+  const [refused, setRefused] = useState<TrackingMode | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setStatus(await readTrackingStatus(tripId));
+    } catch {
+      setStatus(OFF);
+    }
+  }, [tripId]);
+
+  const syncNow = useCallback(async () => {
+    await flushQueue({ force: true }).catch(() => undefined);
+    await refresh();
+  }, [refresh]);
+
+  const turnOn = useCallback(async (): Promise<TrackingMode> => {
+    const mode = await startTracking(messId, tripId);
+    setRefused(mode === "denied" || mode === "services-off" ? mode : null);
+    await refresh();
+    return mode;
+  }, [messId, tripId, refresh]);
+
+  const turnOff = useCallback(async () => {
+    await finishTracking();
+    await refresh();
+  }, [refresh]);
+
+  // Poll the status; refresh at once when the app comes back to the foreground.
+  useEffect(() => {
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5_000);
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") {
+        setRefused(null);
+        void syncNow();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [refresh, syncNow]);
+
+  // Network: show it, and upload what was saved while offline the moment the phone is back online.
+  useEffect(() => {
+    let alive = true;
+    void Network.getNetworkStateAsync().then((n) => alive && setOnline(n.isConnected !== false && n.isInternetReachable !== false)).catch(() => undefined);
+    const sub = Network.addNetworkStateListener((n) => {
+      const up = n.isConnected !== false && n.isInternetReachable !== false;
+      setOnline(up);
+      if (up) void syncNow();
+    });
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, [syncNow]);
+
+  // After an app restart a running trip resumes sharing by itself, but only if the permission is already there:
+  // a permission dialog must never appear without the partner having asked for it.
+  useEffect(() => {
+    if (tripStatus !== "ACTIVE" || status.mode !== "off" || refused) return;
+    let cancelled = false;
+    void getPermissionState().then(async (p) => {
+      if (!cancelled && p.foreground) await turnOn();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tripStatus, status.mode, refused, turnOn]);
+
+  // A trip that is over must not keep the phone tracking.
+  useEffect(() => {
+    if ((tripStatus === "COMPLETED" || tripStatus === "CANCELLED") && status.mode !== "off") void turnOff();
+  }, [tripStatus, status.mode, turnOff]);
+
+  const shown: TrackingStatus = refused && status.mode === "off" ? { ...status, mode: refused } : status;
+  return { status: shown, online, turnOn, turnOff, syncNow, refresh };
+}

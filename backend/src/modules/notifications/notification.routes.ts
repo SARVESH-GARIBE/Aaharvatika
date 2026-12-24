@@ -19,6 +19,7 @@ const HEARTBEAT_MS = 25_000;
  * POST /:messId/notifications/read { ids } | { all: true }                                     → 200 { unread }
  * GET  /:messId/notifications/stream         Server-Sent Events: `notification` with { id } when one arrives; `cooking`
  *                                            with { mealTypeId } when a meal's cooking status changed (re-read Today);
+ *                                            `delivery` with { tripId } when a delivery trip changed (messwala only: re-read the trip);
  *                                            `resync` when the server's listener reconnected (re-read the list).
  *                                            204 when live delivery is not configured (clients refresh on focus).
  *
@@ -57,7 +58,9 @@ export function notificationRouter(prisma: PrismaClient, service: NotificationSe
             ? "event: resync\ndata: {}\n\n"
             : kind === "cooking"
               ? `event: cooking\ndata: ${JSON.stringify({ mealTypeId: id })}\n\n`
-              : `event: notification\ndata: ${JSON.stringify({ id })}\n\n`,
+              : kind === "delivery"
+                ? `event: delivery\ndata: ${JSON.stringify({ tripId: id })}\n\n`
+                : `event: notification\ndata: ${JSON.stringify({ id })}\n\n`,
         ),
       () => res.end(),
     );

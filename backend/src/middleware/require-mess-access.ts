@@ -42,8 +42,7 @@ export function requireMessAccess(
 
     const permissions = ROLE_PERMISSIONS[membership.role];
     if (!permissions.includes(permission)) throw AppError.forbidden();
-    // Deny by default: a new operational route is closed to unapproved messes unless it says otherwise.
-    if (membership.mess.status === "PENDING" && !options.allowPending) throw AppError.messNotActive();
+    // There is no approval step: a mess still stored as PENDING (created before registration activated messes at once) works like an active one.
 
     req.tenant = { messId, membershipId: membership.id, role: membership.role, permissions };
     next();

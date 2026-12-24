@@ -43,13 +43,14 @@ export function JoinStaffPage() {
   const navigate = useNavigate();
   const dead = info.error instanceof ApiError ? DEAD[info.error.status] : undefined;
   const signedIn = me.data ?? null;
+  const partner = info.data?.role === "DELIVERY_PARTNER";
 
   return (
     <main className="mx-auto min-h-screen max-w-md space-y-6 px-4 py-6">
       <header className="flex items-center gap-3">
         <LogoMark className="size-9" />
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-brand-700">Kitchen staff invitation</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-brand-700">{partner ? "Delivery partner invitation" : "Kitchen staff invitation"}</p>
           <h1 className="truncate text-xl font-semibold text-charcoal">{info.data?.messName ?? "Aaharvatika"}</h1>
         </div>
       </header>
@@ -71,7 +72,10 @@ export function JoinStaffPage() {
         <section className={`${cardClass} space-y-4 p-5`} aria-label="Invitation">
           <h2 className="text-lg font-semibold text-charcoal">Hi {info.data.inviteeName}</h2>
           <p className="text-sm text-slate-700">
-            <strong>{info.data.messName}</strong> has invited you to join as <strong>kitchen staff</strong>. You will see what to prepare and report shortages. You will not see money, students&apos; details or settings.
+            <strong>{info.data.messName}</strong> has invited you to join as <strong>{partner ? "a delivery partner" : "kitchen staff"}</strong>.{" "}
+            {partner
+              ? "You will see only the trips assigned to you, and each student's address on your own trip. Your phone shares its location only while a trip is on the road. You will not see money, other trips or settings."
+              : "You will see what to prepare and report shortages. You will not see money, students' details or settings."}
           </p>
           <p className="text-xs text-slate-600">This link works once, until {formatDateTime(info.data.expiresAt)}.</p>
 
@@ -83,7 +87,7 @@ export function JoinStaffPage() {
                 You are signed in as <strong>{signedIn.user.email ?? signedIn.user.name}</strong>.
               </p>
               {accept.isError ? <Alert tone="error">{refusal(accept.error)}</Alert> : null}
-              <Button variant="primary" className="w-full justify-center" loading={accept.isPending} onClick={() => accept.mutate(undefined, { onSuccess: () => void navigate("/kitchen/today", { replace: true }) })}>
+              <Button variant="primary" className="w-full justify-center" loading={accept.isPending} onClick={() => accept.mutate(undefined, { onSuccess: (joined) => void navigate(joined.role === "DELIVERY_PARTNER" ? "/" : "/kitchen/today", { replace: true }) })}>
                 Join {info.data.messName}
               </Button>
               <p className="text-xs text-slate-600">Not you? Sign out from the menu and open this link again.</p>

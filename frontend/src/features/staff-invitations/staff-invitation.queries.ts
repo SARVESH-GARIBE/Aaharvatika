@@ -11,7 +11,7 @@ export function useStaffInvitationActions(messId: string) {
   const client = useQueryClient();
   const onSuccess = () => void client.invalidateQueries({ queryKey: key(messId) });
   return {
-    create: useMutation({ mutationFn: (v: { name: string; phone: string }) => api.createStaffInvitation(messId, v), onSuccess }),
+    create: useMutation({ mutationFn: (v: { name: string; phone: string; role?: "KITCHEN_STAFF" | "DELIVERY_PARTNER" }) => api.createStaffInvitation(messId, v), onSuccess }),
     revoke: useMutation({ mutationFn: (id: string) => api.revokeStaffInvitation(messId, id), onSuccess }),
   };
 }

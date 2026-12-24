@@ -11,6 +11,8 @@ import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
 import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
+import { createOsrmClient } from "./modules/delivery/osrm.js";
+import { createDeliveryService } from "./modules/delivery/delivery.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
 import { alertExpiringBatches } from "./modules/inventory/expiry.js";
@@ -20,6 +22,7 @@ import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
 import { createUpiCipher } from "./modules/upi/upi-cipher.js";
 import { createTokenCipher } from "./modules/whatsapp/connection-cipher.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
+import { generateFeeNotifications } from "./modules/fee-reminders/fee-notifications.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { singleSender, type WhatsAppSenders } from "./modules/whatsapp/senders.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
@@ -32,6 +35,8 @@ const DRAIN_TIMEOUT_MS = 8_000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 /** The in-process billing outbox sweep (late meal events after a month closed; decision N5). */
 const OUTBOX_SWEEP_MS = 60_000;
+/** Delivery trips still running past their timeout are completed here, not only when someone reads them. */
+const DELIVERY_TIMEOUT_SWEEP_MS = 60_000;
 /** The WhatsApp send queue sweep (W2); passes are time-sensitive. */
 const WHATSAPP_SWEEP_MS = 10_000;
 
@@ -72,6 +77,7 @@ const signupConfig: ConnectionConfig | null =
           ...(env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED ? { COLLECTION_CONFIRMED: env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED } : {}),
           ...(env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE ? { SHORTAGE_NOTICE: env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE } : {}),
           ...(env.WHATSAPP_TEMPLATE_ANNOUNCEMENT ? { ANNOUNCEMENT: env.WHATSAPP_TEMPLATE_ANNOUNCEMENT } : {}),
+          ...(env.WHATSAPP_TEMPLATE_FEE_REMINDER ? { FEE_REMINDER: env.WHATSAPP_TEMPLATE_FEE_REMINDER } : {}),
         },
       }
     : null;
@@ -90,7 +96,9 @@ const app = createApp({
       ? { emailSender: createConsoleSender(logger) }
       : {}),
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
+  ...(env.OSRM_BASE_URL ? { roadDistance: createOsrmClient({ baseUrl: env.OSRM_BASE_URL, timeoutMs: env.OSRM_TIMEOUT_MS }) } : {}),
   ...(upiCipher ? { upiCipher } : {}),
+  demoImportMessIds: (env.DEMO_IMPORT_MESS_IDS ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean),
   ...(razorpayConfig.status === "on"
     ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
     : {}),
@@ -155,6 +163,19 @@ const outboxSweep = setInterval(() => {
 }, OUTBOX_SWEEP_MS);
 outboxSweep.unref();
 
+// Completes delivery trips that outlived DELIVERY.tripTimeoutHours (TIMEOUT). Idempotent, so several server instances
+// can run it; the database announces each change to the dashboard when it commits.
+const deliveryService = createDeliveryService(prisma);
+const deliveryTimeoutSweep = setInterval(() => {
+  deliveryService
+    .completeTimedOutTrips()
+    .then((n) => {
+      if (n > 0) logger.info({ trips: n }, "Delivery trips timed out");
+    })
+    .catch((err: unknown) => logger.error({ err }, "Delivery timeout sweep failed"));
+}, DELIVERY_TIMEOUT_SWEEP_MS);
+deliveryTimeoutSweep.unref();
+
 // Hourly housekeeping: expiry alerts for inventory batches, and unsaved receipt photos older than a day.
 const HOUSEKEEPING_MS = 60 * 60_000;
 function housekeeping(): void {
@@ -162,6 +183,7 @@ function housekeeping(): void {
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
   purgeOldAgentData(prisma).catch((err: unknown) => logger.error({ err }, "Conversation cleanup failed"));
   purgeOldJoinRequests(prisma).catch((err: unknown) => logger.error({ err }, "Join request cleanup failed"));
+  generateFeeNotifications(prisma).catch((err: unknown) => logger.error({ err }, "Fee notification check failed"));
 }
 const housekeepingSweep = setInterval(housekeeping, HOUSEKEEPING_MS);
 housekeepingSweep.unref();
@@ -224,6 +246,7 @@ const shutdown = createShutdown({
   server,
   disconnect: () => {
     clearInterval(outboxSweep);
+    clearInterval(deliveryTimeoutSweep);
     clearInterval(housekeepingSweep);
     if (whatsappSweep) clearInterval(whatsappSweep);
     return notificationHub.close().then(() => prisma.$disconnect());

@@ -39,7 +39,7 @@ export async function findStudentMemberships(prisma: PrismaClient, phone: string
       whatsappConfirmedAt: { not: null },
       deactivatedAt: null,
       user: { phone: parsed.data, status: "ACTIVE" },
-      mess: { status: "ACTIVE" },
+      mess: { status: { not: "SUSPENDED" } },
     },
     orderBy: { createdAt: "asc" },
     select: { id: true, userId: true, displayName: true, mess: { select: { id: true, name: true } } },

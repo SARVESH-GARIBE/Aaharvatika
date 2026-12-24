@@ -5,9 +5,11 @@ import { notifyFromAudit, type NotifyDb } from "../notifications/notify.js";
 export type AuditAction =
   | "auth.registered"
   | "auth.login_succeeded"
+  | "auth.student_login_succeeded"
   | "auth.login_failed"
   | "auth.logged_out"
   | "auth.profile_updated"
+  | "auth.language_changed"
   | "auth.password_changed"
   | "expense.created"
   | "expense.updated"
@@ -34,6 +36,8 @@ export type AuditAction =
   | "member.marked_wrong_number"
   | "member.renamed"
   | "students.imported"
+  | "fee_reminders.queued"
+  | "demo_import.completed"
   | "meal_type.created"
   | "meal_type.renamed"
   | "meal_type.reordered"
@@ -114,7 +118,18 @@ export type AuditAction =
   | "inventory.stock_recorded"
   | "attendance.marked"
   | "attendance.corrected"
-  | "attendance.checked_out";
+  | "attendance.checked_out"
+  | "delivery_address.updated"
+  | "delivery_trip.created"
+  | "delivery_trip.started"
+  | "delivery_trip.completed"
+  | "delivery_trip.cancelled"
+  | "delivery_trip.reopened"
+  | "delivery_stop.delivered"
+  | "delivery_stop.confirmed"
+  | "delivery_delay.reported"
+  | "delivery_link.issued"
+  | "delivery_link.revoked";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -143,7 +158,10 @@ export interface AuditEntry {
     | "meal_alternative"
     | "inventory_item"
     | "expense"
-  | "staff_attendance";
+  | "staff_attendance"
+  | "delivery_trip"
+  | "delivery_stop"
+  | "delivery_address";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

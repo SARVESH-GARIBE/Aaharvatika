@@ -232,7 +232,7 @@ export function createAnnouncementService(prisma: PrismaClient, options: Announc
             if (input.date && input.mealTypeId) await lockMealSlot(tx, messId, input.date, input.mealTypeId);
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${messId}:${contentHash}`}, 0))`;
             const c = await compute(tx, messId, input);
-            if (c.mess.status !== "ACTIVE") throw AppError.messNotActive();
+            if (c.mess.status === "SUSPENDED") throw AppError.messNotActive();
             const recent = await tx.announcement.count({ where: { messId, contentHash, createdAt: { gt: new Date(c.clock.now.getTime() - SAME_CONTENT_MINUTES * 60_000) } } });
             if (recent) throw AppError.conflict("ALREADY_SENT", "This message was sent a few minutes ago");
             if (c.digest !== input.digest) throw AppError.conflict("PREVIEW_STALE", "The recipients have changed. Check the list again before sending");

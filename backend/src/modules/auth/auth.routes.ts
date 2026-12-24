@@ -1,5 +1,5 @@
 import type { AuthConfigResponse } from "@aaharvatika/shared";
-import { changePasswordSchema, updateProfileSchema, loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
+import { updateLanguageSchema, changePasswordSchema, updateProfileSchema, loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
 import { AppError } from "../../shared/errors/app-error.js";
 import { Router, type Response } from "express";
 import { requireAuth } from "../../middleware/authenticate.js";
@@ -32,6 +32,7 @@ export interface AuthRouterOptions {
  * GET  /me        the signed-in user and their messes  → 200 CurrentUserResponse
  * GET  /demo      the public demo sign-in, if switched on → 200 DemoAccountResponse
  * GET/PATCH /profile  the messwala's own details (name is the only editable one)
+ * PUT /language  { language: "en" | "mr" | "hi" } the signed-in person's own interface language (any role) → 200
  * POST /password  { currentPassword, newPassword }     → 204; other sessions are signed out
  */
 export function authRouter(authService: AuthService, options: AuthRouterOptions): Router {
@@ -102,6 +103,10 @@ export function authRouter(authService: AuthService, options: AuthRouterOptions)
   router.patch("/profile", requireAuth, async (req, res) => {
     const { name } = validate(updateProfileSchema, req.body);
     res.json(await authService.updateProfile(authOf(req).userId, name, req.ip));
+  });
+  router.put("/language", requireAuth, async (req, res) => {
+    const { language } = validate(updateLanguageSchema, req.body);
+    res.json(await authService.setLanguage(authOf(req).userId, language, req.ip));
   });
   router.post("/password", requireAuth, limits.perIp, limits.failedPasswordChanges, async (req, res) => {
     await authService.changePassword(authOf(req), validate(changePasswordSchema, req.body), req.ip);

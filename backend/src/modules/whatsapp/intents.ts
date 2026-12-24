@@ -19,7 +19,9 @@ export type InfoCommand =
   | { command: "DUES" }
   | { command: "PAYMENTS" }
   | { command: "PLAN" }
-  | { command: "HELP" };
+  | { command: "HELP" }
+  /** Web sign-in: the reply carries a one-time code. */
+  | { command: "LOGIN" };
 
 type Topic = InfoCommand["command"];
 
@@ -32,7 +34,7 @@ const TOMORROW = words("tomorrow tmrw tmr kal udya उद्या उद्य�
 const FILLER = words(
   [
     // English
-    "a an the is are what whats s show tell send give me my for of please pls plz status details detail info information check meal meals",
+    "a an the in is are what whats s show tell send give me my for of please pls plz status details detail info information check meal meals",
     "breakfast lunch dinner snack snacks",
     // romanized Hindi / Marathi
     "ka ki ke ko mera meri mere kya hai hain bata batao dikhao bhej bhejo do dena cha chi che maza majha mazi mala mujhe kay ahe dakhva sang sanga kiti kitna kitni kitne",
@@ -49,6 +51,7 @@ const TOPIC_WORDS: Record<Topic, ReadonlySet<string>> = {
   DUES: words("dues due balance bill payment pay paid pending baki baaki bakaya बाकी बकाया बिल पेमेंट भुगतान शिल्लक बैलेंस बॅलन्स हिशोब"),
   PAYMENTS: words("payments transaction transactions"),
   PLAN: words("plan plans subscription subscriptions scheme yojana योजना प्लान प्लॅन सब्सक्रिप्शन"),
+  LOGIN: words("login signin sign log otp code"),
   HELP: words("help hi hii hello helo hey namaste namaskar madad madat मदत मदद सहायता नमस्ते नमस्कार"),
 };
 

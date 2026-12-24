@@ -15,7 +15,9 @@ import { useStaffInvitationActions, useStaffInvitations } from "./staff-invitati
  * (copy, or straight to their WhatsApp), and the person signs in or creates an account and accepts. The link is shown
  * only here, once; the list below keeps only a masked phone, so a lost link is revoked and made again.
  */
-export function InviteKitchenStaffDialog({ messId, onClose }: { messId: string; onClose: () => void }) {
+export function InviteKitchenStaffDialog({ messId, onClose, role = "KITCHEN_STAFF" }: { messId: string; onClose: () => void; role?: "KITCHEN_STAFF" | "DELIVERY_PARTNER" }) {
+  const partner = role === "DELIVERY_PARTNER";
+  const what = partner ? "delivery partner" : "kitchen staff";
   const { create } = useStaffInvitationActions(messId);
   const toast = useToast();
   const [name, setName] = useState("");
@@ -26,7 +28,7 @@ export function InviteKitchenStaffDialog({ messId, onClose }: { messId: string; 
   if (made) {
     const url = staffInvitationUrl(made.token);
     const digits = create.variables?.phone.replace(/\D/g, "") ?? "";
-    const text = `Hi ${create.variables?.name ?? ""}, you are invited to join our mess as kitchen staff on Aaharvatika. Open this link, sign in or create an account, and accept: ${url}`;
+    const text = `Hi ${create.variables?.name ?? ""}, you are invited to join our mess as ${what} on Aaharvatika. Open this link, sign in or create an account, and accept: ${url}`;
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(url);
@@ -50,7 +52,7 @@ export function InviteKitchenStaffDialog({ messId, onClose }: { messId: string; 
               Send on WhatsApp
             </a>
           </div>
-          <p className="text-xs text-slate-600">Anyone who has the link can use it, so send it only to them. Once they accept, they open Today and can link their own WhatsApp.</p>
+          <p className="text-xs text-slate-600">Anyone who has the link can use it, so send it only to them. {partner ? "Once they accept, they sign in to the Aaharvatika delivery app on their phone." : "Once they accept, they open Today and can link their own WhatsApp."}</p>
         </div>
         <div className="mt-6 flex justify-end">
           <Button onClick={onClose}>Done</Button>
@@ -61,7 +63,7 @@ export function InviteKitchenStaffDialog({ messId, onClose }: { messId: string; 
 
   return (
     <FormDialog
-      title="Invite Kitchen Staff"
+      title={partner ? "Invite delivery partner" : "Invite Kitchen Staff"}
       onClose={onClose}
       pending={create.isPending}
       error={create.error}
@@ -74,7 +76,7 @@ export function InviteKitchenStaffDialog({ messId, onClose }: { messId: string; 
           return setErrors(next);
         }
         setErrors({});
-        create.mutate({ name: parsed.data.name, phone: parsed.data.phone });
+        create.mutate({ name: parsed.data.name, phone: parsed.data.phone, ...(partner ? { role } : {}) });
       }}
     >
       <p>They get a one-time link. They will need an Aaharvatika account: they can create one when they open it.</p>
@@ -100,6 +102,7 @@ export function PendingStaffInvitations({ messId }: { messId: string }) {
           <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
             <span className="font-semibold">{i.name}</span>
             <span className="font-mono text-xs text-slate-600">{i.phoneMasked}</span>
+            {i.role === "DELIVERY_PARTNER" ? <Badge tone="brand">Delivery partner</Badge> : null}
             <Badge tone={i.status === "PENDING" ? "info" : "neutral"}>{i.status === "PENDING" ? "Waiting" : "Expired"}</Badge>
             <span className="text-xs text-slate-600">{i.status === "PENDING" ? `until ${formatDateTime(i.expiresAt)}` : `ended ${formatDateTime(i.expiresAt)}`}</span>
             <Button size="xs" variant="ghost" className="ml-auto" onClick={() => (revoke.reset(), setCancelling({ id: i.id, name: i.name }))}>

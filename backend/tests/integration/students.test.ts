@@ -708,14 +708,14 @@ describe("authorization and tenant isolation", () => {
     for (const [name, call] of routes(student.id)) expect((await call(partner)).status, name).toBe(404);
   });
 
-  it("closes student routes to a PENDING mess (deny by default)", async () => {
+  it("a legacy PENDING mess is not closed to student routes, but a SUSPENDED one is", async () => {
     const created = await as(boss).post("/api/v1/messes", { name: "Pending Mess" });
     expect(created.body.status).toBe("ACTIVE"); // creation no longer waits for approval
-    await setMessStatus(prisma, created.body.id, "PENDING"); // a legacy PENDING mess is still closed to student routes
+    await setMessStatus(prisma, created.body.id, "SUSPENDED");
     for (const [name, call] of routes(student.id, created.body.id)) {
       const res = await call(boss);
       expect(res.status, name).toBe(403);
-      expect(res.body.error.code).toBe("MESS_NOT_ACTIVE");
+      expect(res.body.error.code).toBe("MESS_SUSPENDED");
     }
     expect(await prisma.messMember.count({ where: { messId: created.body.id, role: "STUDENT" } })).toBe(0);
   });

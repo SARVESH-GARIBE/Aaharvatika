@@ -1,0 +1,151 @@
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import Constants from "expo-constants";
+import { useRouter } from "expo-router";
+import { useLogout, useMe } from "../auth/auth.hooks";
+import { apiBase } from "../config";
+import { describeError } from "../lib/errors";
+import { formatPhone, formatDay } from "../lib/format";
+import { useActiveMess } from "../mess/ActiveMess";
+import { Avatar, Button, Card, ErrorState, ListRow, Pill, SectionTitle } from "../ui/components";
+import { Icon } from "../ui/Icon";
+import { colors, space } from "../ui/theme";
+import { useMessDetails, useProfile } from "./more.queries";
+import { dash, MESS_STATUS } from "./view";
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={s.row}>
+      <Text style={s.muted}>{label}</Text>
+      <Text style={s.value}>{value}</Text>
+    </View>
+  );
+}
+
+function NavRow({ label, hint, onPress }: { label: string; hint: string; onPress: () => void }) {
+  return <ListRow title={label} subtitle={hint} onPress={onPress} />;
+}
+
+function Failed({ title, error, onRetry }: { title: string; error: unknown; onRetry: () => void }) {
+  const d = describeError(error);
+  return <ErrorState title={title} message={d.message} requestId={d.requestId} onRetry={onRetry} />;
+}
+
+export function MoreScreen() {
+  const router = useRouter();
+  const me = useMe().data;
+  const { active, messes, setActiveId } = useActiveMess();
+  const logout = useLogout();
+  return (
+    <ScrollView style={s.screen} contentContainerStyle={s.content}>
+      <View style={s.hero}>
+        <Avatar name={me?.user.name ?? "Account"} size={56} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={s.heading}>{me?.user.name ?? "Account"}</Text>
+          {me?.user.email ? <Text style={s.muted}>{me.user.email}</Text> : null}
+        </View>
+      </View>
+
+      <SectionTitle>{messes.length > 1 ? "Your messes" : "Your mess"}</SectionTitle>
+      {messes.map((m) => {
+        const on = m.messId === active.messId;
+        const st = MESS_STATUS[m.messStatus];
+        return (
+          <ListRow
+            key={m.messId}
+            title={m.messName}
+            subtitle={on ? "Current mess" : messes.length > 1 ? "Tap to switch" : "Owner"}
+            accessibilityLabel={on ? `${m.messName}, current mess` : `Switch to ${m.messName}`}
+            selected={on}
+            onPress={() => setActiveId(m.messId)}
+            chevron={false}
+            trailing={
+              <View style={{ alignItems: "flex-end", gap: 4 }}>
+                <Pill text={st.label} tone={st.tone} />
+                {on ? <Icon name="check" size={20} color={colors.brand600} /> : null}
+              </View>
+            }
+          />
+        );
+      })}
+
+      <SectionTitle>Settings</SectionTitle>
+      <NavRow label="Account & mess details" hint="Your profile and the current mess" onPress={() => router.push("/more/account")} />
+      <NavRow label="About this app" hint="Version and connection" onPress={() => router.push("/more/about")} />
+
+      {logout.isError ? <Text style={s.muted}>Signed out on this phone. The server could not be reached to end the session there.</Text> : null}
+      <View style={{ marginTop: space.sm }}>
+        <Button label="Sign out" variant="danger" onPress={() => logout.mutate()} busy={logout.isPending} />
+      </View>
+    </ScrollView>
+  );
+}
+
+export function AccountScreen() {
+  const { active } = useActiveMess();
+  const profile = useProfile();
+  const mess = useMessDetails(active.messId);
+  const refetch = () => void Promise.all([profile.refetch(), mess.refetch()]);
+  return (
+    <ScrollView style={s.screen} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={profile.isRefetching || mess.isRefetching} onRefresh={refetch} colors={[colors.brand600]} />}>
+      <Card title="Your profile">
+        {profile.isPending ? <ActivityIndicator color={colors.brand600} /> : null}
+        {profile.isError ? <Failed title="Could not load your profile" error={profile.error} onRetry={() => void profile.refetch()} /> : null}
+        {profile.data ? (
+          <>
+            <Row label="Name" value={profile.data.name} />
+            <Row label="Email" value={dash(profile.data.email)} />
+            <Row label="Phone" value={profile.data.phone ? formatPhone(profile.data.phone) : "Not set"} />
+            <Row label="Role" value="Mess owner (Messwala)" />
+            <Row label="Joined" value={formatDay(profile.data.createdAt)} />
+            <Text style={s.hint}>To change your name or password, use the website.</Text>
+          </>
+        ) : null}
+      </Card>
+
+      <Card title="Mess details">
+        {mess.isPending ? <ActivityIndicator color={colors.brand600} /> : null}
+        {mess.isError ? <Failed title="Could not load the mess" error={mess.error} onRetry={() => void mess.refetch()} /> : null}
+        {mess.data ? (
+          <>
+            <Row label="Mess" value={mess.data.name} />
+            <Row label="Status" value={MESS_STATUS[mess.data.status].label} />
+            <Row label="Time zone" value={mess.data.timeZone} />
+            <Row label="City" value={dash(mess.data.city)} />
+            <Row label="Created" value={formatDay(mess.data.createdAt)} />
+            <Text style={s.hint}>Mess settings, UPI accounts and city are managed on the website.</Text>
+          </>
+        ) : null}
+      </Card>
+    </ScrollView>
+  );
+}
+
+export function AboutScreen() {
+  let server = "Not configured";
+  try {
+    server = apiBase().replace(/\/api\/v1$/, "");
+  } catch {
+    /* shown as not configured */
+  }
+  return (
+    <ScrollView style={s.screen} contentContainerStyle={s.content}>
+      <Card title="Aaharvatika">
+        <Row label="App" value="Aaharvatika for mess owners" />
+        <Row label="Version" value={Constants.expoConfig?.version ?? "Unknown"} />
+        <Row label="Connected to" value={server} />
+        <Text style={s.hint}>Students pay you directly by UPI. Aaharvatika never holds their money.</Text>
+      </Card>
+    </ScrollView>
+  );
+}
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.canvas },
+  content: { padding: space.lg, gap: space.md, paddingBottom: space.xxl },
+  hero: { flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm },
+  heading: { fontSize: 22, lineHeight: 28, fontWeight: "700", color: colors.charcoal },
+  muted: { fontSize: 13, color: colors.muted },
+  hint: { fontSize: 12, color: colors.muted },
+  value: { fontSize: 14, fontWeight: "600", color: colors.charcoal, flexShrink: 1, textAlign: "right" },
+  row: { flexDirection: "row", justifyContent: "space-between", gap: 12, minHeight: 28, alignItems: "center" },
+});

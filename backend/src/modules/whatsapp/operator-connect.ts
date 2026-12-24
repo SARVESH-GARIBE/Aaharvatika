@@ -10,7 +10,7 @@ export async function findSoleMesswala(prisma: PrismaClient, email: string): Pro
     role: "MESSWALA",
     deactivatedAt: null,
     user: { email: email.toLowerCase(), status: "ACTIVE" },
-    mess: { status: "ACTIVE" },
+    mess: { status: { not: "SUSPENDED" } },
   };
   const [own, ...others] = await prisma.messMember.findMany({ where, select: { id: true, messId: true, userId: true, mess: { select: { name: true } } }, take: 2 });
   return own && others.length === 0 ? { membershipId: own.id, messId: own.messId, userId: own.userId, messName: own.mess.name } : null;

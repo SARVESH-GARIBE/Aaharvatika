@@ -54,6 +54,7 @@ describe("student details", () => {
     api.on("GET", ONE, () => new Promise((resolve) => (release = () => resolve(ok(detail())))));
     renderApp(PATH);
     expect(await screen.findByText("Loading student…")).toBeTruthy();
+    await waitFor(() => expect(release).toBeDefined()); // the loading text can show before the request starts
     release?.();
     expect(await screen.findByRole("heading", { name: "Ravi Kumar" })).toBeTruthy();
   });

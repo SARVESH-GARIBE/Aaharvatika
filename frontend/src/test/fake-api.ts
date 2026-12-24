@@ -107,6 +107,7 @@ export const membership = (o: Partial<MembershipSummary> = {}): MembershipSummar
 
 export const me = (memberships: MembershipSummary[] = [membership()]): CurrentUserResponse => ({
   user: { id: "u1", email: "asha@example.com", name: "Asha" },
+  language: "en",
   memberships,
 });
 

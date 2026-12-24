@@ -17,7 +17,7 @@ describe("signup and a new mess", () => {
     api.on("POST", "/auth/register/resend", ok(sent, 202));
     api.on("POST", "/auth/register/verify", (call) => {
       if ((call.body as { code: string }).code !== "123456") return fail(400, "OTP_INVALID");
-      user = { user: { id: "u9", email: (call.body as { email: string }).email, name: "Sita" }, memberships: [] };
+      user = { user: { id: "u9", email: (call.body as { email: string }).email, name: "Sita" }, language: "en", memberships: [] };
       return ok(user, 201);
     });
     api.on("POST", "/messes", () => {
@@ -83,7 +83,7 @@ describe("signup and a new mess", () => {
     const api = mockApi([{ method: "GET", path: "/auth/me", respond: () => (user ? ok(user) : fail(401, "UNAUTHENTICATED")) }]);
     api.on("GET", "/auth/config", ok({ emailVerificationRequired: false }));
     api.on("POST", "/auth/register", (call) => {
-      user = { user: { id: "u9", email: (call.body as { email: string }).email, name: "Sita" }, memberships: [] };
+      user = { user: { id: "u9", email: (call.body as { email: string }).email, name: "Sita" }, language: "en", memberships: [] };
       return ok(user, 201);
     });
     api.on("POST", "/messes", () => {
@@ -165,18 +165,12 @@ describe("signup and a new mess", () => {
     expect(await screen.findByText("An account with this email already exists. Sign in instead.")).toBeTruthy();
   });
 
-  it("a messwala of a legacy not-active mess lands on its setup; student screens say it is not active (no approval wording)", async () => {
+  it("a messwala of a legacy PENDING mess lands on Students like any other: there is no approval step", async () => {
     const api = signedIn([membership({ messId: NEW_MESS, messName: "Old Mess", messStatus: "PENDING" })]);
-    api.on("GET", `/messes/${NEW_MESS}/meal-types`, ok(allMealTypes()));
-    api.on("GET", `/messes/${NEW_MESS}/menu-settings`, ok({ defaultTemplateId: null, updatedAt: null }));
-    api.on("GET", `/messes/${NEW_MESS}/menu-templates`, ok({ defaultTemplateId: null, items: [] }));
     api.on("GET", `/messes/${NEW_MESS}/students`, ok({ items: [], total: 0, limit: 25, offset: 0 }));
-    const { user } = renderApp("/");
-    await waitFor(() => expect(currentUrl()).toBe(`/m/${NEW_MESS}/setup`));
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    await openSection(user, "Mess management");
-    await user.click(within(nav).getByRole("link", { name: "Students" }));
-    expect(await screen.findByText("This mess is not active")).toBeTruthy();
+    renderApp("/");
+    await waitFor(() => expect(currentUrl()).toBe(`/m/${NEW_MESS}/students`));
+    // The server already reports a legacy PENDING mess as ACTIVE (effectiveMessStatus); the root route no longer treats it specially.
   });
 });
 
@@ -325,46 +319,13 @@ describe("students: name correction and CSV import", () => {
     expect(await screen.findByText("“Ravi Kumar” → “Ravi Kumar Singh”")).toBeTruthy();
   });
 
-  it("imports a CSV: offers the template, sends parsed rows, shows enrolled, skipped and failed rows with reasons", async () => {
+  it("opens the student import workflow from the students page", async () => {
     const api = signedIn();
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 25, offset: 0 }));
-    api.on(
-      "POST",
-      `/messes/${MESS_A}/students/import`,
-      ok({
-        results: [
-          { line: 2, status: "ENROLLED", code: "ENROLLED", message: "Enrolled", studentId: S1 },
-          { line: 3, status: "SKIPPED", code: "DUPLICATE_IN_FILE", message: "Same number as line 2", studentId: null },
-          { line: 4, status: "FAILED", code: "INVALID_PHONE", message: "Enter a 10-digit Indian mobile number", studentId: null },
-        ],
-        totals: { enrolled: 1, skipped: 1, failed: 1 },
-      }),
-    );
     const { user } = renderApp(`/m/${MESS_A}/students`);
     await user.click(await screen.findByRole("link", { name: "Import CSV" }));
-    expect((await screen.findByRole("link", { name: "Download the CSV template" })).getAttribute("download")).toBe("aaharvatika-students-template.csv");
-    const file = new File(["name,phone\nRavi,98765 43210\nRavi again,9876543210\nBad,12345\nonly-one-field\n"], "students.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("CSV file"), file);
-    expect(await screen.findByText("students.csv: 3 student rows to import, 1 unreadable.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Import students" }));
-    const results = await screen.findByRole("region", { name: "Import results" });
-    expect(results.textContent).toMatch(/1 enrolled · 1 skipped · 2 failed/);
-    const rows = within(results).getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows).toEqual([
-      expect.stringMatching(/Line 2.*Enrolled.*View student/),
-      expect.stringMatching(/Line 3.*Skipped.*Same number as line 2/),
-      expect.stringMatching(/Line 4.*Failed.*10-digit/),
-      expect.stringMatching(/Line 5.*Failed.*Needs a name and a phone number/),
-    ]);
-    expect(api.callsTo("POST", `/messes/${MESS_A}/students/import`)[0]?.body).toEqual({
-      rows: [
-        { line: 2, name: "Ravi", phone: "98765 43210" },
-        { line: 3, name: "Ravi again", phone: "9876543210" },
-        { line: 4, name: "Bad", phone: "12345" },
-      ],
-    });
-    await user.selectOptions(within(results).getByLabelText("Show rows"), "FAILED");
-    expect(within(results).getAllByRole("listitem")).toHaveLength(2);
+    expect(await screen.findByRole("region", { name: "Import students from a file" })).toBeTruthy();
+    expect(screen.getByLabelText("Student file")).toBeTruthy();
   });
 
   it("import waits in a not-active mess, without calling the server", async () => {

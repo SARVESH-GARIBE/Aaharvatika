@@ -29,10 +29,10 @@ describe("billing overview", () => {
     expect(api.calls.filter((c) => c.method === "POST" && !c.path.endsWith("/preview-close"))).toHaveLength(0);
   });
 
-  it("explains a mess that is not active, without calling billing", async () => {
-    const api = signedIn([membership({ messStatus: "PENDING" })]);
+  it("explains a suspended mess, without calling billing", async () => {
+    const api = signedIn([membership({ messStatus: "SUSPENDED" })]);
     renderApp(page());
-    expect(await screen.findByText("This mess is not active yet")).toBeTruthy();
+    expect(await screen.findByText("This mess is suspended")).toBeTruthy();
     expect(api.calls.some((c) => c.path.includes("/billing"))).toBe(false);
   });
 

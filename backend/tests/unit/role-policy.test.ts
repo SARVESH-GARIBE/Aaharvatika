@@ -4,15 +4,26 @@ import { canAssignRole, canManageRole } from "../../src/modules/mess/role-policy
 
 /** Expected decision for every (actor, target) pair — the full matrix, written out explicitly. */
 const EXPECTED: Record<MessRole, Record<MessRole, boolean>> = {
-  MESSWALA: { MESSWALA: true, KITCHEN_STAFF: true, STUDENT: true },
-  KITCHEN_STAFF: { MESSWALA: false, KITCHEN_STAFF: false, STUDENT: false },
-  STUDENT: { MESSWALA: false, KITCHEN_STAFF: false, STUDENT: false },
+  MESSWALA: { MESSWALA: true, KITCHEN_STAFF: true, DELIVERY_PARTNER: true, STUDENT: true },
+  KITCHEN_STAFF: { MESSWALA: false, KITCHEN_STAFF: false, DELIVERY_PARTNER: false, STUDENT: false },
+  DELIVERY_PARTNER: { MESSWALA: false, KITCHEN_STAFF: false, DELIVERY_PARTNER: false, STUDENT: false },
+  STUDENT: { MESSWALA: false, KITCHEN_STAFF: false, DELIVERY_PARTNER: false, STUDENT: false },
 };
 
 describe("role model", () => {
-  it("has exactly the three agreed user types", () => {
-    expect([...MESS_ROLES]).toEqual(["MESSWALA", "KITCHEN_STAFF", "STUDENT"]);
-    expect([...STAFF_ROLES]).toEqual(["MESSWALA", "KITCHEN_STAFF"]);
+  it("has exactly the four agreed user types", () => {
+    expect([...MESS_ROLES]).toEqual(["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER", "STUDENT"]);
+    expect([...STAFF_ROLES]).toEqual(["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER"]);
+  });
+
+  it("gives the delivery partner only its own delivery permission, and keeps delivery management with the messwala", () => {
+    expect(ROLE_PERMISSIONS.DELIVERY_PARTNER).toEqual([PERMISSIONS.DELIVERY_RUN]);
+    expect(ROLE_PERMISSIONS.MESSWALA).toContain(PERMISSIONS.DELIVERY_MANAGE);
+    expect(ROLE_PERMISSIONS.MESSWALA).not.toContain(PERMISSIONS.DELIVERY_RUN);
+    for (const role of ["KITCHEN_STAFF", "STUDENT"] as const) {
+      expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.DELIVERY_RUN);
+      expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.DELIVERY_MANAGE);
+    }
   });
 
   for (const actor of MESS_ROLES) {
@@ -42,6 +53,7 @@ describe("role model", () => {
       PERMISSIONS.INVENTORY_MANAGE,
       PERMISSIONS.ATTENDANCE_MANAGE,
       PERMISSIONS.EXPENSES_MANAGE,
+      PERMISSIONS.DELIVERY_MANAGE,
     ]);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.INVENTORY_MANAGE);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.ATTENDANCE_MANAGE);
@@ -56,10 +68,10 @@ describe("role model", () => {
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.MEALS_VOID);
     expect(ROLE_PERMISSIONS.MESSWALA).not.toContain(PERMISSIONS.MEALS_COLLECT);
     // Billing (M4) is messwala-only: the kitchen and students never see or change money.
-    for (const role of ["KITCHEN_STAFF", "STUDENT"] as const) {
+    for (const role of ["KITCHEN_STAFF", "DELIVERY_PARTNER", "STUDENT"] as const) {
       expect(ROLE_PERMISSIONS[role].filter((p) => p.startsWith("billing:") || p.startsWith("payments:"))).toEqual([]);
     }
-    for (const role of ["KITCHEN_STAFF", "STUDENT"] as const) {
+    for (const role of ["KITCHEN_STAFF", "DELIVERY_PARTNER", "STUDENT"] as const) {
       expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_VIEW);
       expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSIONS.STUDENTS_MANAGE);
     }
@@ -101,6 +113,8 @@ describe("role model", () => {
         "attendance:manage",
         "attendance:self",
         "expenses:manage",
+        "delivery:manage",
+        "delivery:run",
         "billing:view",
         "billing:manage",
         "payments:record",

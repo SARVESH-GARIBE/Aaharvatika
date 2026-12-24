@@ -48,6 +48,7 @@ export function TodayPage() {
       money={can(membership.role, PERMISSIONS.BILLING_VIEW)}
       menus={can(membership.role, PERMISSIONS.MENUS_MANAGE)}
       stock={can(membership.role, PERMISSIONS.INVENTORY_MANAGE)}
+      canImport={can(membership.role, PERMISSIONS.STUDENTS_MANAGE)}
     />
   );
 }
@@ -56,18 +57,25 @@ export function TodayPage() {
 const CARD = "rounded-[1.75rem] border border-[#efe6da] bg-white";
 const H2 = "font-display text-[1.375rem] font-semibold tracking-tight";
 
-function Today({ messId, money, menus, stock }: { messId: string; money: boolean; menus: boolean; stock: boolean }) {
+function Today({ messId, money, menus, stock, canImport }: { messId: string; money: boolean; menus: boolean; stock: boolean; canImport: boolean }) {
   const today = useMessToday(messId);
   const me = useMe();
   const base = `/m/${messId}`;
   const firstName = me.data?.user.name.trim().split(/\s+/)[0] ?? "";
   return (
     <div className="space-y-7">
-      <div>
-        <p className="text-sm font-semibold text-brand-700">{today.data ? formatMenuDate(today.data.date) : "\u00a0"}</p>
-        <h1 className="mt-1 font-display text-[2.125rem] leading-tight font-semibold tracking-tight sm:text-[2.375rem]">
-          {today.data ? `${greeting(today.data.now, today.data.timeZone)}${firstName ? `, ${firstName}` : ""}` : "Today"}
-        </h1>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold text-brand-700">{today.data ? formatMenuDate(today.data.date) : "\u00a0"}</p>
+          <h1 className="mt-1 font-display text-[2.125rem] leading-tight font-semibold tracking-tight sm:text-[2.375rem]">
+            {today.data ? `${greeting(today.data.now, today.data.timeZone)}${firstName ? `, ${firstName}` : ""}` : "Today"}
+          </h1>
+        </div>
+        {canImport ? (
+          <Link to={`${base}/students/import`} className={`${buttonClass("primary")} min-h-11 gap-2 px-5`}>
+            Import Students
+          </Link>
+        ) : null}
       </div>
 
       {today.isPending ? (

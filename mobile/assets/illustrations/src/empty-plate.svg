@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160">
+  <defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#cdc5b8"/></linearGradient><linearGradient id="st" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f0e8"/><stop offset="1" stop-color="#d6cec1"/></linearGradient></defs>
+  <ellipse cx="100" cy="82" rx="92" ry="72" fill="#f6ead2"/>
+  <ellipse cx="104" cy="96" rx="64" ry="48" fill="#d9c9a8" opacity=".45"/>
+  <ellipse cx="100" cy="88" rx="64" ry="50" fill="url(#r)"/>
+  <ellipse cx="100" cy="88" rx="58" ry="44" fill="url(#st)"/>
+  <ellipse cx="100" cy="88" rx="44" ry="32" fill="none" stroke="#fff" stroke-width="2" opacity=".8"/>
+  <circle cx="78" cy="80" r="14" fill="url(#r)"/><circle cx="78" cy="80" r="11" fill="#e3dccf"/>
+  <circle cx="118" cy="78" r="14" fill="url(#r)"/><circle cx="118" cy="78" r="11" fill="#e3dccf"/>
+  <circle cx="100" cy="100" r="12" fill="url(#r)"/><circle cx="100" cy="100" r="9" fill="#e3dccf"/>
+  <path d="M150 38q14-14 28-6-4 16-20 16" fill="#7fb36c"/><path d="M150 38q12 4 20 14" stroke="#5e9b63" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <path d="M30 40q-12-10-24-2 6 14 22 12" fill="#e8795f" opacity=".85"/><path d="M30 40q-10 2-20 10" stroke="#c74732" stroke-width="2" fill="none" stroke-linecap="round" opacity=".7"/>
+</svg>

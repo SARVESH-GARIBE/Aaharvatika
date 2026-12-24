@@ -23,7 +23,7 @@ export interface BillingAccess {
  * Billing screens need `billing:view` (MESSWALA only). Student billing needs an ACTIVE mess; setup screens (policy,
  * plans, items) also work while the mess is PENDING. The server checks all of this again on every request.
  */
-export function BillingGate({ children, allowPending = false }: { children: (access: BillingAccess) => ReactNode; allowPending?: boolean }) {
+export function BillingGate({ children }: { children: (access: BillingAccess) => ReactNode; allowPending?: boolean }) {
   const { membership } = useMess();
   const { messId, messStatus, role } = membership;
   if (!can(role, PERMISSIONS.BILLING_VIEW)) {
@@ -37,13 +37,6 @@ export function BillingGate({ children, allowPending = false }: { children: (acc
     return (
       <Alert tone="warning" title="This mess is suspended">
         Billing cannot be viewed or changed while a mess is suspended.
-      </Alert>
-    );
-  }
-  if (messStatus !== "ACTIVE" && !allowPending) {
-    return (
-      <Alert tone="info" title="This mess is not active yet">
-        Student billing starts once the mess is approved. You can already set up the billing policy, plans and items.
       </Alert>
     );
   }

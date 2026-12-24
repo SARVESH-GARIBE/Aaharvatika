@@ -7,9 +7,10 @@ export const NOTIFICATION_CHANNEL = "aaharvatika_notifications";
 
 /**
  * An id for a new notification, or null: "some may have been missed, re-read the list" (after a reconnect). With kind
- * "cooking", the id is a meal type whose cooking status changed (dashboard S1): re-read the Today screen.
+ * "cooking", the id is a meal type whose cooking status changed (dashboard S1): re-read the Today screen. With kind
+ * "delivery", the id is a delivery trip that changed (status, a stop, or a new GPS fix): re-read that trip.
  */
-type Listener = (id: string | null, kind?: "cooking") => void;
+type Listener = (id: string | null, kind?: "cooking" | "delivery") => void;
 
 export interface NotificationHub {
   /** Calls `fn` for every new notification of (mess, audience); `onClose` when the hub shuts down. Returns unsubscribe. */
@@ -47,7 +48,7 @@ export function createLocalHub(): NotificationHub {
         return;
       }
       if (typeof p.messId !== "string" || typeof p.audience !== "string" || typeof p.id !== "string") return;
-      const kind = p.kind === "cooking" ? "cooking" : undefined;
+      const kind = p.kind === "cooking" || p.kind === "delivery" ? p.kind : undefined;
       for (const fn of subs.get(key(p.messId, p.audience)) ?? []) fn(p.id, kind);
     },
     resync() {

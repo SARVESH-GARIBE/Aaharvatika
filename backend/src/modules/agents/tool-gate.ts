@@ -83,7 +83,7 @@ export function createToolGate(prisma: PrismaClient, tools: readonly AgentTool[]
       if (tool.role === "STUDENT") {
         if (principal.role !== "STUDENT") return { ok: false, code: "TOOL_NOT_ALLOWED" };
         const member = await prisma.messMember.findFirst({
-          where: { id: principal.membershipId, userId: principal.userId, messId: principal.messId, ...whatsAppEligibleWhere, user: { status: "ACTIVE" }, mess: { status: "ACTIVE" } },
+          where: { id: principal.membershipId, userId: principal.userId, messId: principal.messId, ...whatsAppEligibleWhere, user: { status: "ACTIVE" }, mess: { status: { not: "SUSPENDED" } } },
           select: { mess: { select: { name: true } } },
         });
         if (!member) return { ok: false, code: "ACCESS_ENDED" };

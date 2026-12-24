@@ -198,7 +198,7 @@ describe("schema structure", () => {
     // Menu Management (Steps 1–6) stays out of meal operations: none of ITS tables carries such data.
     const menuTables = await prisma.$queryRawUnsafe<{ table_name: string }[]>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-         AND table_name ~* 'correct|collect|qr|shortage|served' AND table_name !~ '^meal_(passes|collections|collection_voids|shortages)$'`,
+         AND table_name ~* 'correct|collect|qr|shortage|served' AND table_name !~ '^meal_(passes|collections|collection_voids|shortages)$' AND table_name <> 'shortage_reports'`,
     );
     expect(menuTables).toEqual([]);
     // Step 7 · M2 adds exactly these operational tables (W4 adds meal_shortages), and no others of this kind.

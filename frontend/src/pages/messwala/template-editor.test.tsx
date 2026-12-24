@@ -38,6 +38,7 @@ describe("viewing a template", () => {
     api.on("GET", TEMPLATE(), () => new Promise((resolve) => (release = () => resolve(ok(STANDARD)))));
     renderApp(editorPage());
     expect(await screen.findByText("Loading template…")).toBeTruthy();
+    await waitFor(() => expect(release).toBeDefined()); // the loading text can show before the request starts
     release?.();
     expect(await screen.findByRole("heading", { name: "Standard week" })).toBeTruthy();
 

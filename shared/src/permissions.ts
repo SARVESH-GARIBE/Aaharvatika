@@ -1,12 +1,12 @@
 /**
- * The platform has exactly three user types, expressed as a user's role WITHIN a mess.
+ * The platform has exactly four user types, expressed as a user's role WITHIN a mess.
  * The backend ENFORCES these; the frontend may read them only to decide what to show.
  */
-export const MESS_ROLES = ["MESSWALA", "KITCHEN_STAFF", "STUDENT"] as const;
+export const MESS_ROLES = ["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER", "STUDENT"] as const;
 export type MessRole = (typeof MESS_ROLES)[number];
 
 /** Roles whose holders sign in to a panel with email + password. */
-export const STAFF_ROLES = ["MESSWALA", "KITCHEN_STAFF"] as const satisfies readonly MessRole[];
+export const STAFF_ROLES = ["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER"] as const satisfies readonly MessRole[];
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
 export const PERMISSIONS = {
@@ -57,6 +57,10 @@ export const PERMISSIONS = {
   ATTENDANCE_SELF: "attendance:self",
   /** MESSWALA: the mess's own expenses and receipt images. Never kitchen staff. */
   EXPENSES_MANAGE: "expenses:manage",
+  /** MESSWALA: assign deliveries, watch trips live, recover or complete a trip, read delay reports. */
+  DELIVERY_MANAGE: "delivery:manage",
+  /** DELIVERY_PARTNER only: their own assigned trips and stops, GPS during an active trip, delivered and delay reports. */
+  DELIVERY_RUN: "delivery:run",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -83,7 +87,10 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.INVENTORY_MANAGE,
     PERMISSIONS.ATTENDANCE_MANAGE,
     PERMISSIONS.EXPENSES_MANAGE,
+    PERMISSIONS.DELIVERY_MANAGE,
   ],
   KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT, PERMISSIONS.COOKING_UPDATE, PERMISSIONS.ATTENDANCE_SELF],
+  /** A role of its own: no dashboard, kitchen, billing, expense or inventory permission. Only its own deliveries. */
+  DELIVERY_PARTNER: [PERMISSIONS.DELIVERY_RUN],
   STUDENT: [],
 };

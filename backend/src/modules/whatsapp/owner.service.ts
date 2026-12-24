@@ -277,7 +277,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     /** A new one-time code (shown once). Only an active messwala may make one; older unused codes stop working. */
     async createLinkCode(actor: { userId: string; ipAddress?: string | undefined }): Promise<CreateWhatsAppOwnerLinkCodeResponse> {
       return inTx(async (tx, now) => {
-        const isStaff = async () => (await tx.messMember.count({ where: { userId: actor.userId, role: "KITCHEN_STAFF", deactivatedAt: null, mess: { status: "ACTIVE" } } })) > 0;
+        const isStaff = async () => (await tx.messMember.count({ where: { userId: actor.userId, role: "KITCHEN_STAFF", deactivatedAt: null, mess: { status: { not: "SUSPENDED" } } } })) > 0;
         if ((await loadOwnerAccesses(tx, actor.userId)).length === 0 && !(await isStaff())) throw AppError.forbidden();
         const recent = await tx.whatsAppOwnerLinkCode.count({ where: { userId: actor.userId, createdAt: { gt: new Date(now.getTime() - 3_600_000) } } });
         if (recent >= WHATSAPP_OWNER_LINK_CODES_PER_HOUR) throw new AppError(429, "TOO_MANY_REQUESTS", "Too many link codes. Please try again later.");

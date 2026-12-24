@@ -1,0 +1,25 @@
+/** Fakes for the native modules the delivery code uses, so it runs in jest without a phone. */
+export const location = {
+  hasServicesEnabledAsync: jest.fn(async () => true),
+  getForegroundPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+  getBackgroundPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  requestForegroundPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+  requestBackgroundPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  hasStartedLocationUpdatesAsync: jest.fn(async () => false),
+  startLocationUpdatesAsync: jest.fn(async () => undefined),
+  stopLocationUpdatesAsync: jest.fn(async () => undefined),
+  watchPositionAsync: jest.fn(async () => ({ remove: jest.fn() })),
+  Accuracy: { High: 5 },
+};
+
+export function resetLocationMocks() {
+  location.hasServicesEnabledAsync.mockImplementation(async () => true);
+  location.getForegroundPermissionsAsync.mockImplementation(async () => ({ granted: true, canAskAgain: true }));
+  location.getBackgroundPermissionsAsync.mockImplementation(async () => ({ granted: true }));
+  location.requestForegroundPermissionsAsync.mockImplementation(async () => ({ granted: true, canAskAgain: true }));
+  location.requestBackgroundPermissionsAsync.mockImplementation(async () => ({ granted: true }));
+  location.hasStartedLocationUpdatesAsync.mockImplementation(async () => false);
+  location.startLocationUpdatesAsync.mockClear();
+  location.stopLocationUpdatesAsync.mockClear();
+  location.watchPositionAsync.mockClear();
+}

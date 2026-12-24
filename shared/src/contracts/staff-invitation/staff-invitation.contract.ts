@@ -14,7 +14,11 @@ export const STAFF_INVITATION = {
   maxOpen: 20,
 } as const;
 
-export const createStaffInvitationSchema = z.object({ name: studentNameSchema, phone: indianPhoneSchema });
+/** The two roles a one-time link can grant. Default KITCHEN_STAFF, so existing callers are unchanged. */
+export const STAFF_INVITATION_ROLES = ["KITCHEN_STAFF", "DELIVERY_PARTNER"] as const;
+export type StaffInvitationRole = (typeof STAFF_INVITATION_ROLES)[number];
+
+export const createStaffInvitationSchema = z.object({ name: studentNameSchema, phone: indianPhoneSchema, role: z.enum(STAFF_INVITATION_ROLES).default("KITCHEN_STAFF") });
 export type CreateStaffInvitationRequest = z.infer<typeof createStaffInvitationSchema>;
 
 export interface CreateStaffInvitationResponse {
@@ -28,6 +32,7 @@ export type StaffInvitationStatus = "PENDING" | "EXPIRED";
 
 export interface StaffInvitationResponse {
   id: string;
+  role: StaffInvitationRole;
   name: string;
   /** Masked: only the last two digits. */
   phoneMasked: string;
@@ -43,6 +48,7 @@ export interface StaffInvitationListResponse {
 /** What the invited person sees before accepting. Nothing about the mess beyond its name. */
 export interface PublicStaffInvitationResponse {
   messName: string;
+  role: StaffInvitationRole;
   inviteeName: string;
   expiresAt: string;
 }
@@ -50,5 +56,5 @@ export interface PublicStaffInvitationResponse {
 export interface AcceptStaffInvitationResponse {
   messId: string;
   messName: string;
-  role: "KITCHEN_STAFF";
+  role: StaffInvitationRole;
 }

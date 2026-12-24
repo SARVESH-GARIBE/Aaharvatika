@@ -39,6 +39,7 @@ describe("POST /api/v1/auth/register", () => {
     expect(res.status).toBe(201);
     expect(res.body).toEqual({
       user: { id: expect.any(String), email: "asha@example.com", name: "Asha" },
+      language: "en",
       memberships: [],
     });
     const cookie = sessionCookieFrom(res) ?? "";

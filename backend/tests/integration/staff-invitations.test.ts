@@ -81,7 +81,7 @@ describe("accepting", () => {
     const info = await preview(made.token);
     expect(info.status).toBe(200);
     expect(info.body).toMatchObject({ messName: "Annapurna Mess", inviteeName: "Sunita Rao" });
-    expect(Object.keys(info.body).sort()).toEqual(["expiresAt", "inviteeName", "messName"]);
+    expect(Object.keys(info.body).sort()).toEqual(["expiresAt", "inviteeName", "messName", "role"]);
 
     const staff = await newcomer();
     const res = await accept(made.token, staff);

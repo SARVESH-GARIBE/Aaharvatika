@@ -33,36 +33,37 @@ beforeEach(async () => {
 });
 
 describe("student access boundary (WhatsApp channel)", () => {
-  it("returns only ACTIVE messes where the phone is a STUDENT, with no session or password", async () => {
+  it("returns the messes that are not suspended (a legacy PENDING one counts as active) where the phone is a STUDENT, with no session or password", async () => {
     const result = await findStudentMemberships(prisma, RAVI);
     expect(result).toEqual([
       { userId, membershipId: expect.any(String), messId: active, messName: "Active Mess", displayName: "Ravi K" },
+      { userId, membershipId: expect.any(String), messId: pending, messName: "Pending Mess", displayName: "Ravi K" },
     ]);
   });
 
   it("spans several messes with one identity", async () => {
     const second = await mess("Second Mess", "ACTIVE");
     await prisma.messMember.create({ data: { messId: second, userId, role: "STUDENT", displayName: "R", whatsappConfirmedAt: new Date() } });
-    expect((await findStudentMemberships(prisma, RAVI)).map((m) => m.messId)).toEqual([active, second]);
+    expect((await findStudentMemberships(prisma, RAVI)).map((m) => m.messId)).toEqual([active, pending, second]);
   });
 
   it("gives no access to a membership the number holder has not confirmed", async () => {
     const other = await mess("Typo Mess", "ACTIVE");
     await prisma.messMember.create({ data: { messId: other, userId, role: "STUDENT", displayName: "Someone Else" } });
     const result = await findStudentMemberships(prisma, RAVI);
-    expect(result.map((m) => m.messId)).toEqual([active]);
+    expect(result.map((m) => m.messId)).toEqual([active, pending]);
     expect(JSON.stringify(result)).not.toContain("Someone Else");
   });
 
   it("gives no access through a deactivated membership, even if it was confirmed", async () => {
-    await prisma.messMember.updateMany({ where: { userId, messId: active }, data: { deactivatedAt: new Date() } });
+    await prisma.messMember.updateMany({ where: { userId, messId: { in: [active, pending] } }, data: { deactivatedAt: new Date() } });
     await expect(findStudentMemberships(prisma, RAVI)).resolves.toEqual([]);
   });
 
   it("ignores staff memberships of the same person", async () => {
     const other = await mess("Staff Mess", "ACTIVE");
     await prisma.messMember.create({ data: { messId: other, userId, role: "KITCHEN_STAFF" } });
-    expect((await findStudentMemberships(prisma, RAVI)).map((m) => m.messId)).toEqual([active]);
+    expect((await findStudentMemberships(prisma, RAVI)).map((m) => m.messId)).toEqual([active, pending]);
   });
 
   it("returns nothing for unknown or malformed numbers and disabled users", async () => {

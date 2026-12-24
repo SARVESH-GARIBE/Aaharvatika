@@ -1,0 +1,353 @@
+[
+ {
+  "who": "boss",
+  "kind": "http",
+  "status": 401,
+  "method": "GET",
+  "url": "/api/v1/auth/me"
+ },
+ {
+  "who": "boss",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+  "url": "/login"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "http",
+  "status": 400,
+  "method": "POST",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/trips"
+ },
+ {
+  "who": "boss",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "url": "/m/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/trips/01a2a405-4b29-7618-9710-fc0abe0f7a2e",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/trips/01a2a405-4b29-7618-9710-fc0abe0f7a2e/delays",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "student-Meera",
+  "kind": "http",
+  "status": 404,
+  "method": "GET",
+  "url": "/api/v1/public/delivery/address/<token>"
+ },
+ {
+  "who": "student-Meera",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "url": "/delivery-address/<token>"
+ },
+ {
+  "who": "anon",
+  "kind": "http",
+  "status": 404,
+  "method": "GET",
+  "url": "/api/v1/public/delivery/track/<token>"
+ },
+ {
+  "who": "anon",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "url": "/track/<token>"
+ },
+ {
+  "who": "anon",
+  "kind": "http",
+  "status": 404,
+  "method": "GET",
+  "url": "/api/v1/public/delivery/address/<token>"
+ },
+ {
+  "who": "anon",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "url": "/delivery-address/<token>"
+ },
+ {
+  "who": "anon",
+  "kind": "http",
+  "status": 404,
+  "method": "GET",
+  "url": "/api/v1/public/delivery/track/abc"
+ },
+ {
+  "who": "anon",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "url": "/track/abc"
+ },
+ {
+  "who": "anon",
+  "kind": "http",
+  "status": 404,
+  "method": "GET",
+  "url": "/api/v1/public/delivery/address/not-a-token"
+ },
+ {
+  "who": "anon",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "url": "/delivery-address/not-a-token"
+ },
+ {
+  "who": "anon",
+  "kind": "http",
+  "status": 410,
+  "method": "GET",
+  "url": "/api/v1/public/delivery/address/<token>"
+ },
+ {
+  "who": "anon",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 410 (Gone)",
+  "url": "/delivery-address/<token>"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/trips",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/trips",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/partners",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/trips/01a2a405-4b29-7618-9710-fc0abe0f7a2e/delays",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/students?status=active&sort=name&order=asc&limit=100&offset=0&q=Anil",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "anon",
+  "kind": "http",
+  "status": 404,
+  "method": "GET",
+  "url": "/api/v1/public/delivery/track/<token>"
+ },
+ {
+  "who": "anon",
+  "kind": "console.error",
+  "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "url": "/track/<token>"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/trips/01a2a5cd-d4d7-75ba-8513-ab74d3e943c1",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery/trips/01a2a5cd-d4d7-75ba-8513-ab74d3e943c1/delays",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-sse",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-sse",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-sse",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_FAILED"
+ },
+ {
+  "who": "boss-sse",
+  "kind": "console.error",
+  "text": "Failed to load resource: net::ERR_FAILED",
+  "url": "/m/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery"
+ },
+ {
+  "who": "boss-sse",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_FAILED"
+ },
+ {
+  "who": "boss-sse",
+  "kind": "console.error",
+  "text": "Failed to load resource: net::ERR_FAILED",
+  "url": "/m/01a2a404-30a1-764b-8d38-8b0be3a58058/delivery"
+ },
+ {
+  "who": "boss-sse",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-sse",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-mobile",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-mobile",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-mobile",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-mobile",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-mobile",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-mobile",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ },
+ {
+  "who": "boss-mobile",
+  "kind": "requestfailed",
+  "url": "/api/v1/messes/01a2a404-30a1-764b-8d38-8b0be3a58058/notifications/stream",
+  "why": "net::ERR_ABORTED"
+ }
+]

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2eee6"/><stop offset="1" stop-color="#cfc7ba"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b9b1a3"/></linearGradient>
+    <radialGradient id="dal" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#f7cf5d"/><stop offset="1" stop-color="#e0a22f"/></radialGradient>
+    <radialGradient id="sabzi" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#d9603f"/><stop offset="1" stop-color="#a73a28"/></radialGradient>
+    <radialGradient id="roti" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#f1c98c"/><stop offset="1" stop-color="#dba35f"/></radialGradient>
+  </defs>
+  <circle cx="120" cy="120" r="112" fill="#f6ead2"/>
+  <ellipse cx="124" cy="132" rx="92" ry="88" fill="#d9c9a8" opacity=".45"/>
+  <circle cx="120" cy="120" r="92" fill="url(#rim)"/>
+  <circle cx="120" cy="120" r="84" fill="url(#steel)"/>
+  <circle cx="120" cy="120" r="70" fill="none" stroke="#ffffff" stroke-width="2" opacity=".7"/>
+  <!-- dal katori -->
+  <circle cx="84" cy="88" r="25" fill="url(#rim)"/><circle cx="84" cy="88" r="21" fill="#d6cec1"/><circle cx="84" cy="88" r="18" fill="url(#dal)"/>
+  <path d="M72 88q6-8 12 0t12 0" stroke="#fff3c4" stroke-width="3" fill="none" stroke-linecap="round" opacity=".9"/>
+  <circle cx="90" cy="95" r="2.2" fill="#c0392b"/><circle cx="77" cy="82" r="1.8" fill="#5e9b63"/>
+  <!-- sabzi katori -->
+  <circle cx="156" cy="88" r="25" fill="url(#rim)"/><circle cx="156" cy="88" r="21" fill="#d6cec1"/><circle cx="156" cy="88" r="18" fill="url(#sabzi)"/>
+  <circle cx="150" cy="84" r="3.4" fill="#7fb36c"/><circle cx="160" cy="92" r="3.4" fill="#7fb36c"/><circle cx="162" cy="82" r="3" fill="#f3c34d"/><circle cx="150" cy="95" r="2.8" fill="#f3c34d"/>
+  <!-- rice -->
+  <circle cx="82" cy="152" r="27" fill="#fffdf8"/><circle cx="82" cy="152" r="27" fill="none" stroke="#e6dfd0" stroke-width="2"/>
+  <g stroke="#e4dccb" stroke-width="2" stroke-linecap="round"><path d="M68 146l5 2M76 140l4 3M88 143l5 1M72 158l5-2M84 160l4-3M94 152l4 2"/></g>
+  <circle cx="86" cy="150" r="2.4" fill="#5e9b63"/><circle cx="76" cy="156" r="2" fill="#5e9b63"/>
+  <!-- rotis -->
+  <circle cx="162" cy="146" r="29" fill="#d49a58" opacity=".55"/>
+  <circle cx="157" cy="152" r="29" fill="url(#roti)"/>
+  <g fill="#b9753a" opacity=".7"><circle cx="148" cy="144" r="3.4"/><circle cx="166" cy="158" r="4"/><circle cx="154" cy="165" r="2.6"/><circle cx="168" cy="143" r="2.4"/></g>
+  <!-- lemon + chilli -->
+  <path d="M118 176a16 16 0 0 1 32 0z" fill="#f4d94e" transform="translate(-8 4) rotate(-12 134 176)"/>
+  <path d="M122 176a12 12 0 0 1 24 0z" fill="#fbeb8a" transform="translate(-8 4) rotate(-12 134 176)"/>
+  <path d="M116 104q4 10 16 12" stroke="#5e9b63" stroke-width="5" fill="none" stroke-linecap="round" transform="translate(-4 28)"/>
+</svg>

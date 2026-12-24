@@ -61,7 +61,7 @@ export async function resolveSender(prisma: PrismaClient, input: { messId: strin
   }
 
   const member = await prisma.messMember.findFirst({
-    where: { messId, ...whatsAppEligibleWhere, user: { phone, status: "ACTIVE" }, mess: { status: "ACTIVE" } },
+    where: { messId, ...whatsAppEligibleWhere, user: { phone, status: "ACTIVE" }, mess: { status: { not: "SUSPENDED" } } },
     select: { id: true, userId: true },
   });
   const student: StudentPrincipal | null = member ? { role: "STUDENT", messId, userId: member.userId, membershipId: member.id } : null;

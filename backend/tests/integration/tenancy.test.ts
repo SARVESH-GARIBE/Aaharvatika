@@ -530,8 +530,8 @@ describe("deactivation and reactivation", () => {
     expect((await addStudent(boss, messA, RAVI, "Someone Else")).body.error.code).toBe("MEMBER_INACTIVE");
     expect((await as(boss).reactivate(url(student.body.id), "MESSWALA")).body.error.code).toBe("STUDENT_ROLE_FIXED");
 
-    await setMessStatus(prisma, messA, "PENDING");
-    expect((await as(boss).reactivate(url(student.body.id), "STUDENT")).body.error.code).toBe("MESS_NOT_ACTIVE");
+    await setMessStatus(prisma, messA, "SUSPENDED");
+    expect((await as(boss).reactivate(url(student.body.id), "STUDENT")).body.error.code).toBe("MESS_SUSPENDED");
     await setMessStatus(prisma, messA, "ACTIVE");
 
     const res = await as(boss).reactivate(url(student.body.id), "STUDENT");
@@ -779,22 +779,18 @@ describe("wrong phone number correction", () => {
 });
 
 describe("mess status", () => {
-  it("PENDING allows setup (view, staff) but not student enrolment", async () => {
+  it("a legacy PENDING mess works like an active one: there is no approval step", async () => {
     await setMessStatus(prisma, messA, "PENDING");
     expect((await as(boss).get(`/api/v1/messes/${messA}`)).status).toBe(200);
     expect((await as(boss).get(`/api/v1/messes/${messA}/members`)).status).toBe(200);
     await addStaff(boss, messA, partner, "KITCHEN_STAFF");
 
-    const res = await addStudent(boss, messA, RAVI, "Ravi");
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe("MESS_NOT_ACTIVE");
-    expect(await prisma.user.count({ where: { phone: RAVI } })).toBe(0);
-
-    await setMessStatus(prisma, messA, "ACTIVE");
     expect((await addStudent(boss, messA, RAVI, "Ravi")).status).toBe(201);
+    // Clients are told ACTIVE, never PENDING.
+    expect((await as(boss).get(`/api/v1/messes/${messA}`)).body.status).toBe("ACTIVE");
   });
 
-  it("routes are closed to PENDING messes unless they opt in (deny by default)", async () => {
+  it("operational routes are open to a legacy PENDING mess and closed to a SUSPENDED one", async () => {
     const app = express();
     app.use((req, _res, next) => {
       req.auth = { userId: boss.id, sessionId: "test" };
@@ -805,9 +801,11 @@ describe("mess status", () => {
 
     expect((await request(app).get(`/operational/${messA}`)).status).toBe(200);
     await setMessStatus(prisma, messA, "PENDING");
+    expect((await request(app).get(`/operational/${messA}`)).status).toBe(200);
+    await setMessStatus(prisma, messA, "SUSPENDED");
     const res = await request(app).get(`/operational/${messA}`);
     expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe("MESS_NOT_ACTIVE");
+    expect(res.body.error.code).toBe("MESS_SUSPENDED");
   });
 
   it("SUSPENDED blocks all its members, and only that mess", async () => {

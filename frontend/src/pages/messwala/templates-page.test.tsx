@@ -30,6 +30,7 @@ describe("menu templates list", () => {
     api.on("GET", TEMPLATES, () => new Promise((resolve) => (release = () => resolve(ok(templateList([summary({ isDefault: true, mealCount: 14, description: "Term time" }), summary({ id: T2, name: "Exams", mealCount: 1 })], T1))))));
     renderApp(templatesPage);
     expect(await screen.findByText("Loading templates…")).toBeTruthy();
+    await waitFor(() => expect(release).toBeDefined()); // the loading text can show before the request starts
     release?.();
     const list = await screen.findByRole("list");
     const rows = within(list).getAllByRole("listitem");
