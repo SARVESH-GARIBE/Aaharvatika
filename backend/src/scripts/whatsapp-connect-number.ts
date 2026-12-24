@@ -11,6 +11,7 @@ import { loadEnv } from "../config/env.js";
 import { createLogger } from "../config/logger.js";
 import { createTokenCipher } from "../modules/whatsapp/connection-cipher.js";
 import { createConnectionService } from "../modules/whatsapp/connection.service.js";
+import { findSoleMesswala } from "../modules/whatsapp/operator-connect.js";
 import { ROLE_PERMISSIONS } from "@aaharvatika/shared";
 
 const [email, wabaId, phoneNumberId] = process.argv.slice(2);
@@ -28,20 +29,16 @@ if (env.WHATSAPP_PROVIDER !== "meta" || !env.WHATSAPP_TOKEN_KEYS) fail("Set WHAT
 const prisma = createPrismaClient({ connectionString: env.DATABASE_URL, logger: createLogger({ level: "warn" }) });
 
 try {
-  const memberships = await prisma.messMember.findMany({
-    where: { role: "MESSWALA", deactivatedAt: null, user: { email: email!.toLowerCase() }, mess: { status: "ACTIVE" } },
-    select: { id: true, messId: true, userId: true, mess: { select: { name: true } } },
-  });
-  const [own, ...others] = memberships;
-  if (!own || !own.userId || others.length > 0) fail("That email must be the messwala of exactly one active mess");
+  const own = await findSoleMesswala(prisma, email!);
+  if (!own) fail("That email must be the messwala of exactly one active mess");
   const service = createConnectionService(prisma, {
     appSecret: env.WHATSAPP_APP_SECRET ?? "",
     graphVersion: env.WHATSAPP_GRAPH_API_VERSION,
     cipher: createTokenCipher(env.WHATSAPP_TOKEN_KEYS!),
   });
-  const tenant = { messId: own!.messId, membershipId: own!.id, role: "MESSWALA" as const, permissions: ROLE_PERMISSIONS.MESSWALA };
-  const result = await service.connectWithToken(tenant, { token: token!, wabaId: wabaId!, phoneNumberId: phoneNumberId! }, { userId: own!.userId!, ipAddress: undefined });
-  console.log(`${own!.mess.name}: connected ${result.connection?.displayPhoneNumber}`);
+  const tenant = { messId: own!.messId, membershipId: own!.membershipId, role: "MESSWALA" as const, permissions: ROLE_PERMISSIONS.MESSWALA };
+  const result = await service.connectWithToken(tenant, { token: token!, wabaId: wabaId!, phoneNumberId: phoneNumberId! }, { userId: own!.userId, ipAddress: undefined });
+  console.log(`${own!.messName}: connected ${result.connection?.displayPhoneNumber}`);
 } catch (err) {
   console.error(err instanceof Error ? err.message : err);
   process.exitCode = 1;
