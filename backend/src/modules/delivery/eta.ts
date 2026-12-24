@@ -9,8 +9,11 @@ export interface EtaInput {
   /** True only when this is the partner's next undelivered stop (else the straight line says nothing about the route). */
   isNextStop: boolean;
   now: Date;
+  /** Road distance (m) from a routing server, when one answered. Absent: straight line times the road factor. */
+  roadDistanceMeters?: number | null;
 }
-export type EtaResult = { minutes: number; approximate: true; reason: null } | { minutes: null; approximate: true; reason: EtaUnavailableReason };
+export type EtaMethod = "ROAD" | "STRAIGHT_LINE";
+export type EtaResult = { minutes: number; approximate: true; reason: null; method: EtaMethod } | { minutes: null; approximate: true; reason: EtaUnavailableReason };
 
 const R = 6_371_000;
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -23,7 +26,7 @@ export function distanceMeters(a: { latitude: number; longitude: number }, b: { 
 
 /**
  * Approximate minutes to a stop, or why there is none. Never guesses: it needs a fresh fix, a destination with
- * coordinates, this being the next stop, and a recent moving speed. Distance is straight-line times a road factor.
+ * coordinates, this being the next stop, and a recent moving speed. Distance is the road distance when a routing server gave one, else straight-line times a road factor; the speed is always the partner's own recent speed.
  */
 export function estimateEta(i: EtaInput): EtaResult {
   const no = (reason: EtaUnavailableReason): EtaResult => ({ minutes: null, approximate: true, reason });
@@ -38,8 +41,9 @@ export function estimateEta(i: EtaInput): EtaResult {
     .sort((a, b) => a - b);
   if (speeds.length === 0) return no("NO_RECENT_SPEED");
   const speed = speeds[Math.floor(speeds.length / 2)]!; // median: one burst does not move it
-  const meters = distanceMeters(i.last, i.destination) * DELIVERY.etaRoadFactor;
+  const road = i.roadDistanceMeters ?? null;
+  const meters = road !== null ? road : distanceMeters(i.last, i.destination) * DELIVERY.etaRoadFactor;
   const minutes = Math.max(1, Math.ceil(meters / speed / 60));
   if (minutes > DELIVERY.etaMaxMinutes) return no("TOO_FAR");
-  return { minutes, approximate: true, reason: null };
+  return { minutes, approximate: true, reason: null, method: road !== null ? "ROAD" : "STRAIGHT_LINE" };
 }

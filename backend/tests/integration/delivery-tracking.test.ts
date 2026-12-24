@@ -153,7 +153,7 @@ describe("what a student sees", () => {
     await gps(t, fix(1));
     const live = (await pub(`/track/${tok}`)).body;
     expect(live.partnerLocation).toMatchObject({ latitude: 18.5174, longitude: 73.8077 });
-    expect(live.eta).toEqual({ minutes: 5, approximate: true });
+    expect(live.eta).toEqual({ minutes: 5, approximate: true, method: "STRAIGHT_LINE" });
     expect(live.etaUnavailableReason).toBeNull();
     // The fix goes stale: no live position, no ETA, with the reason.
     await prisma.deliveryTrip.update({ where: { id: t.id }, data: { lastLocationAt: new Date(Date.now() - 5 * 60_000) } });
@@ -170,7 +170,7 @@ describe("what a student sees", () => {
     expect((await pub(`/track/${ravi}`)).body).toMatchObject({ eta: null, etaUnavailableReason: "NO_DESTINATION", stopsAhead: 0, destination: null });
     expect((await pub(`/track/${priya}`)).body).toMatchObject({ eta: null, etaUnavailableReason: "OTHER_STOPS_FIRST", stopsAhead: 1 });
     await deliver(t, 0);
-    expect((await pub(`/track/${priya}`)).body).toMatchObject({ eta: { minutes: 5, approximate: true }, etaUnavailableReason: null, stopsAhead: 0 });
+    expect((await pub(`/track/${priya}`)).body).toMatchObject({ eta: { minutes: 5, approximate: true, method: "STRAIGHT_LINE" }, etaUnavailableReason: null, stopsAhead: 0 });
   });
 
   it("an ETA also needs a moving vehicle", async () => {
@@ -400,4 +400,40 @@ describe("live dashboard events", () => {
       await new Promise((resolve) => server.close(resolve));
     }
   }, 40_000);
+});
+
+describe("road-based ETA (optional routing server)", () => {
+  const roadApp = (roadDistance: (a: unknown, b: unknown) => Promise<number | null>) =>
+    request(buildTestApp({ prisma, roadDistance: roadDistance as never }).app);
+
+  it("uses the road distance when a routing server answers, and falls back to straight line when it does not", async () => {
+    const t = await makeTrip();
+    const tok = await link(t, 0);
+    await start(t);
+    await gps(t, fix(1));
+    const calls: unknown[][] = [];
+    // 3000 m at 5 m/s = 10 minutes
+    const ok = roadApp(async (...a) => (calls.push(a), 3000));
+    const res = await ok.get(`/api/v1/public/delivery/track/${tok}`);
+    expect(res.body.eta).toEqual({ minutes: 10, approximate: true, method: "ROAD" });
+    expect(calls).toHaveLength(1);
+    // Only coordinates were sent to the routing function.
+    expect(JSON.stringify(calls[0])).not.toMatch(/Ravi|Flat 4B|Rose/);
+
+    for (const failing of [async () => null, async () => { throw new Error("down"); }]) {
+      const down = await roadApp(failing).get(`/api/v1/public/delivery/track/${tok}`);
+      expect(down.body.eta).toEqual({ minutes: 5, approximate: true, method: "STRAIGHT_LINE" });
+      expect(down.body.etaUnavailableReason).toBeNull();
+    }
+  });
+
+  it("does not ask the routing server when no honest ETA is possible", async () => {
+    const t = await makeTrip();
+    const tok = await link(t, 0);
+    await start(t); // no GPS fix yet
+    let asked = 0;
+    const res = await roadApp(async () => (asked++, 1000)).get(`/api/v1/public/delivery/track/${tok}`);
+    expect(res.body).toMatchObject({ eta: null, etaUnavailableReason: "NO_LOCATION" });
+    expect(asked).toBe(0);
+  });
 });

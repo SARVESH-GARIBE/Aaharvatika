@@ -48,6 +48,7 @@ export interface TestAppOptions {
   receiptVision?: import("../../src/modules/assistant/gemini.client.js").AssistantModel;
   upiCipher?: UpiCipher;
   razorpay?: { client: RazorpayClient; messIds: readonly string[] };
+  roadDistance?: import("../../src/modules/delivery/osrm.js").RoadDistance;
 }
 
 export function buildTestApp(options: TestAppOptions = {}): { app: Express; lines: () => Record<string, unknown>[]; raw: () => string } {
@@ -64,6 +65,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     ...(options.receiptVision ? { receiptVision: options.receiptVision } : {}),
     ...(options.upiCipher ? { upiCipher: options.upiCipher } : {}),
     ...(options.razorpay ? { razorpay: options.razorpay } : {}),
+    ...(options.roadDistance ? { roadDistance: options.roadDistance } : {}),
   });
   return { app, lines: capture.lines, raw: capture.raw };
 }

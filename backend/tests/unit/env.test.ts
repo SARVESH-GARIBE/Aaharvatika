@@ -17,6 +17,7 @@ describe("parseEnv", () => {
   it("applies defaults when only DATABASE_URL is provided", () => {
     expect(parseEnv({ DATABASE_URL: SECRET_URL })).toEqual({
       NODE_ENV: "development",
+      OSRM_TIMEOUT_MS: 2500,
       PORT: 4000,
       LOG_LEVEL: "info",
       DATABASE_URL: SECRET_URL,

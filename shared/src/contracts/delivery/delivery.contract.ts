@@ -236,7 +236,7 @@ export interface PublicTrackingView {
   partnerLocation: { latitude: number; longitude: number; ageSeconds: number } | null;
   destination: { latitude: number; longitude: number } | null;
   /** Always an estimate. Null (with a reason) whenever it could not be honest. */
-  eta: { minutes: number; approximate: true } | null;
+  eta: { minutes: number; approximate: true; /** How the distance was found. Absent in answers from older servers. */ method?: "ROAD" | "STRAIGHT_LINE" } | null;
   etaUnavailableReason: EtaUnavailableReason | null;
   canConfirm: boolean;
   confirmedAt: string | null;

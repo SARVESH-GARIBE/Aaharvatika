@@ -22,6 +22,7 @@ import { createConnectionService, type ConnectionConfig } from "./modules/whatsa
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
 import { createDeliveryService } from "./modules/delivery/delivery.service.js";
+import type { RoadDistance } from "./modules/delivery/osrm.js";
 import { createDeliveryLinksService } from "./modules/delivery/delivery-links.service.js";
 import { deliveryRouter, publicDeliveryRouter } from "./modules/delivery/delivery.routes.js";
 import { createStaffInvitationService } from "./modules/staff-invitations/staff-invitation.service.js";
@@ -140,6 +141,8 @@ export interface AppDependencies {
   emailSender?: EmailSender;
   /** The assistant's language model (Gemini). Absent: the assistant reports itself disabled. */
   assistantModel?: AssistantModel;
+  /** Road distance for student arrival estimates (OSRM). Absent: straight-line estimate only. */
+  roadDistance?: RoadDistance;
 }
 
 /** Largest JSON body accepted. Raise per-route only when a feature needs it. */
@@ -189,7 +192,7 @@ export function createApp(deps: AppDependencies): Express {
   const ownerService = createOwnerService(prisma, { deliveryEnabled });
   const staffInvitations = createStaffInvitationService(prisma);
   const delivery = createDeliveryService(prisma);
-  const deliveryLinks = createDeliveryLinksService(prisma);
+  const deliveryLinks = createDeliveryLinksService(prisma, deps.roadDistance ? { roadDistance: deps.roadDistance } : {});
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));

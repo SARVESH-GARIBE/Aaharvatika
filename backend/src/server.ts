@@ -10,6 +10,7 @@ import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
 import { createOutboxWorker } from "./modules/billing/outbox.js";
 import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
+import { createOsrmClient } from "./modules/delivery/osrm.js";
 import { createDeliveryService } from "./modules/delivery/delivery.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
@@ -87,6 +88,7 @@ const app = createApp({
       ? { emailSender: createConsoleSender(logger) }
       : {}),
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
+  ...(env.OSRM_BASE_URL ? { roadDistance: createOsrmClient({ baseUrl: env.OSRM_BASE_URL, timeoutMs: env.OSRM_TIMEOUT_MS }) } : {}),
   ...(upiCipher ? { upiCipher } : {}),
   ...(razorpayConfig.status === "on"
     ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }

@@ -16,6 +16,7 @@ import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
 import type { Actor } from "../mess/mess.service.js";
 import { estimateEta } from "./eta.js";
+import type { RoadDistance } from "./osrm.js";
 
 /**
  * Secret links for STUDENTS. The link is the only proof, so, exactly like staff invitations:
@@ -36,7 +37,7 @@ const STATE = (message: string) => AppError.conflict("DELIVERY_STATE", message);
 const num = (d: Prisma.Decimal | null): number | null => (d === null ? null : Number(d));
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
-export function createDeliveryLinksService(prisma: PrismaClient, options: { clock?: () => Date } = {}) {
+export function createDeliveryLinksService(prisma: PrismaClient, options: { clock?: () => Date; /** Road distance from a routing server (OSRM). Absent: straight-line estimate only. */ roadDistance?: RoadDistance } = {}) {
   const now = () => options.clock?.() ?? new Date();
 
   /** The live link behind a token, or the reason it cannot be used. */
@@ -135,9 +136,15 @@ export function createDeliveryLinksService(prisma: PrismaClient, options: { cloc
           orderBy: { recordedAt: "desc" },
           take: 20,
         });
-        const r = estimateEta({ last, destination, recent, isNextStop: stopsAhead === 0, now: at });
-        if (r.minutes !== null) eta = { minutes: r.minutes, approximate: true };
-        etaUnavailableReason = r.reason;
+        const input = { last, destination, recent, isNextStop: stopsAhead === 0, now: at };
+        let r = estimateEta(input);
+        // Only when an honest estimate is possible at all is the routing server asked, and only for this one question.
+        if (r.minutes !== null && options.roadDistance && last && destination) {
+          const road = await options.roadDistance(last, destination).catch(() => null);
+          if (road !== null) r = estimateEta({ ...input, roadDistanceMeters: road });
+        }
+        if (r.minutes !== null) eta = { minutes: r.minutes, approximate: true, method: r.method };
+        etaUnavailableReason = r.minutes === null ? r.reason : null;
       }
 
       return {

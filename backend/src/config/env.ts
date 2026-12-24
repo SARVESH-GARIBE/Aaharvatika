@@ -81,6 +81,12 @@ const envSchema = z.object({
   /** Assistant (optional). Without a key the chat button is hidden. The key never leaves the server. */
   GEMINI_API_KEY: z.string().min(20).optional(),
   GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]{3,64}$/, "must be a Gemini model id").default("gemini-3.5-flash-lite"),
+  /**
+   * OPTIONAL road routing for delivery arrival estimates: the base URL of an OSRM-compatible server (e.g. http://osrm:5000).
+   * Unset (default) = straight-line estimate only. The public demo servers forbid commercial use; run your own.
+   */
+  OSRM_BASE_URL: z.string().url("must be a URL such as http://osrm:5000").optional(),
+  OSRM_TIMEOUT_MS: z.coerce.number().int().min(200).max(10_000).default(2_500),
   WHATSAPP_TEMPLATE_LANGUAGE: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "must be a language code such as en or en_US").default("en"),
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === "production" && env.WHATSAPP_PROVIDER === "mock") {

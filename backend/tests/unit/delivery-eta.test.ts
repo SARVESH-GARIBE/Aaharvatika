@@ -17,7 +17,7 @@ describe("approximate ETA", () => {
 
   it("gives whole minutes from distance × road factor ÷ recent speed, and always says approximate", () => {
     const r = estimateEta(base);
-    expect(r).toEqual({ minutes: 5, approximate: true, reason: null }); // 1112 m × 1.3 ÷ 5 m/s ≈ 289 s
+    expect(r).toEqual({ minutes: 5, approximate: true, reason: null, method: "STRAIGHT_LINE" }); // 1112 m × 1.3 ÷ 5 m/s ≈ 289 s
   });
 
   it("uses the median speed, so one burst does not move it", () => {
@@ -56,5 +56,22 @@ describe("delivery event on the live hub", () => {
     hub.deliver(JSON.stringify({ messId: "mess-a", audience: "MESSWALA", id: "x", kind: "unknown-kind" }));
     expect(got).toEqual([["trip-1", "delivery"], ["x", undefined]]);
     expect(other).toEqual([]);
+  });
+});
+
+describe("road distance", () => {
+  it("uses the road distance instead of straight line × factor, still ÷ the recent speed", () => {
+    // 3000 m ÷ 5 m/s = 600 s = 10 min
+    expect(estimateEta({ ...base, roadDistanceMeters: 3000 })).toEqual({ minutes: 10, approximate: true, reason: null, method: "ROAD" });
+  });
+  it("ignores a missing road distance", () => {
+    expect(estimateEta({ ...base, roadDistanceMeters: null })).toMatchObject({ minutes: 5, method: "STRAIGHT_LINE" });
+  });
+  it("never invents an ETA the straight-line rules refuse", () => {
+    expect(estimateEta({ ...base, last: null, roadDistanceMeters: 100 })).toEqual({ minutes: null, approximate: true, reason: "NO_LOCATION" });
+    expect(estimateEta({ ...base, isNextStop: false, roadDistanceMeters: 100 })).toMatchObject({ minutes: null, reason: "OTHER_STOPS_FIRST" });
+  });
+  it("is too far when the road is very long", () => {
+    expect(estimateEta({ ...base, roadDistanceMeters: 500_000 })).toMatchObject({ minutes: null, reason: "TOO_FAR" });
   });
 });
