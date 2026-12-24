@@ -864,27 +864,22 @@ describe("authorization, mess status and tenant isolation", () => {
     expect(await publishedSnapshot()).toEqual(before);
   });
 
-  it("a PENDING mess may preview (setup), but every other route is 403 MESS_NOT_ACTIVE", async () => {
+  it("a legacy PENDING mess is not refused for being pending: every route is open to it", async () => {
     const pending = await createMess(boss, "Pending Mess", { active: false });
     const lunch = (await mealTypeIds(pending))["Lunch"]!;
     for (const route of routes(pending, lunch)) {
       const res = await route.call(boss);
-      if (route.name === "preview") {
-        expect(res.status, route.name).toBe(200);
-      } else {
-        expect(res.status, route.name).toBe(403);
-        expect(res.body.error.code, route.name).toBe("MESS_NOT_ACTIVE");
-      }
+      expect(res.body?.error?.code, route.name).not.toBe("MESS_NOT_ACTIVE");
     }
   });
 
-  it("inside the lock a PENDING mess cannot publish or withdraw, even if the gate was passed", async () => {
-    await setMessStatus(prisma, messA, "PENDING");
+  it("inside the lock a SUSPENDED mess cannot publish or withdraw, even if the gate was passed", async () => {
     const svc = createPublicationService(prisma);
     const req = { from: D, to: D, templateId: templateA, closedDays: "skip" as const };
     const { digest } = await svc.preview(tenantFor(messA), req);
-    await expect(svc.publish(tenantFor(messA), { ...req, digest }, actor(boss))).rejects.toMatchObject({ statusCode: 403, code: "MESS_NOT_ACTIVE" });
-    await expect(svc.withdraw(tenantFor(messA), { from: D, to: D }, actor(boss))).rejects.toMatchObject({ statusCode: 403, code: "MESS_NOT_ACTIVE" });
+    await setMessStatus(prisma, messA, "SUSPENDED");
+    await expect(svc.publish(tenantFor(messA), { ...req, digest }, actor(boss))).rejects.toMatchObject({ statusCode: 403, code: "MESS_SUSPENDED" });
+    await expect(svc.withdraw(tenantFor(messA), { from: D, to: D }, actor(boss))).rejects.toMatchObject({ statusCode: 403, code: "MESS_SUSPENDED" });
     expect(await prisma.publishedMeal.count()).toBe(0);
   });
 

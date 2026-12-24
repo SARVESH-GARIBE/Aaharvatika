@@ -50,7 +50,7 @@ export function createDeliveryLinksService(prisma: PrismaClient, options: { cloc
     if (!link || link.kind !== kind || link.revokedAt) throw INVALID();
     if (link.expiresAt.getTime() <= now().getTime()) throw EXPIRED();
     // A student who left the mess, or a suspended mess, ends the link's use at once.
-    if (link.member.deactivatedAt !== null || link.member.wrongNumberAt !== null || link.member.mess.status !== "ACTIVE") throw INVALID();
+    if (link.member.deactivatedAt !== null || link.member.wrongNumberAt !== null || link.member.mess.status === "SUSPENDED") throw INVALID();
     return link;
   }
 

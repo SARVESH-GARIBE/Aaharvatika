@@ -17,6 +17,7 @@ import {
 } from "../../components/ui/icons";
 import { can } from "../../features/auth/permissions";
 import { isDemo } from "../../features/demo/demo-mode";
+import { useT, type MessageKey } from "../../i18n";
 import { GuardedLink, GuardedNavLink } from "../../routes/unsaved-changes";
 
 /**
@@ -27,7 +28,8 @@ import { GuardedLink, GuardedNavLink } from "../../routes/unsaved-changes";
 interface Tab {
   /** Path under the mess, e.g. "billing/accounts". */
   path: string;
-  label: string;
+  /** The translation key of the name. */
+  label: MessageKey;
   show: boolean;
   /** Active only on exactly this path (not on the pages below it). */
   end?: boolean;
@@ -36,7 +38,7 @@ interface Tab {
 }
 
 interface Group {
-  label: string;
+  label: MessageKey;
   icon: (p: { className?: string }) => ReactNode;
   more?: boolean;
   tabs: Tab[];
@@ -52,72 +54,73 @@ function groups(role: MessRole, notifications: boolean): Group[] {
   const billing = can(role, PERMISSIONS.BILLING_VIEW);
   const inventory = can(role, PERMISSIONS.INVENTORY_MANAGE);
   const all: Group[] = [
-    { label: "Today", icon: HomeIcon, tabs: [{ path: "today", label: "Today", show: meals }] },
-    { label: "Students", icon: UsersIcon, tabs: [{ path: "students", label: "Students", show: students }] },
+    { label: "nav.today", icon: HomeIcon, tabs: [{ path: "today", label: "nav.today", show: meals }] },
+    { label: "nav.students", icon: UsersIcon, tabs: [{ path: "students", label: "nav.students", show: students }] },
     {
-      label: "Menus",
+      label: "nav.menus",
       icon: CalendarIcon,
       tabs: [
         // The calendar covers the day, publishing, sharing and history pages, but not the templates (their own tab).
-        { path: "menus", label: "Menu calendar", show: menus, end: true, also: (p) => p.startsWith("menus/") && !under(p, "menus/templates") },
-        { path: "menu", label: "Published menu", show: menus },
-        { path: "menus/templates", label: "Menu templates", show: menus },
-        { path: "closures", label: "Closures and holidays", show: menus },
+        { path: "menus", label: "nav.menuCalendar", show: menus, end: true, also: (p) => p.startsWith("menus/") && !under(p, "menus/templates") },
+        { path: "menu", label: "nav.publishedMenu", show: menus },
+        { path: "menus/templates", label: "nav.menuTemplates", show: menus },
+        { path: "closures", label: "nav.closures", show: menus },
       ],
     },
-    { label: "Meal collections", icon: CheckCircleIcon, tabs: [{ path: "collections", label: "Meal collections", show: meals }] },
+    { label: "nav.collections", icon: CheckCircleIcon, tabs: [{ path: "collections", label: "nav.collections", show: meals }] },
     {
-      label: "Billing",
+      label: "nav.billing",
       icon: WalletIcon,
       tabs: [
-        { path: "billing", label: "Billing overview", show: billing, end: true },
-        { path: "billing/accounts", label: "Student accounts", show: billing },
-        { path: "billing/subscriptions", label: "Subscriptions", show: billing },
-        { path: "billing/adjustments", label: "Meal adjustments", show: billing },
-        { path: "billing/cycles", label: "Billing cycles", show: billing, also: (p) => under(p, "billing/statements") },
-        { path: "billing/plans", label: "Plans & items", show: billing, also: (p) => under(p, "billing/items") },
-        { path: "billing/policy", label: "Billing policy", show: billing },
+        { path: "billing", label: "nav.billingOverview", show: billing, end: true },
+        { path: "fees", label: "nav.pendingFees", show: billing },
+        { path: "billing/accounts", label: "nav.studentAccounts", show: billing },
+        { path: "billing/subscriptions", label: "nav.subscriptions", show: billing },
+        { path: "billing/adjustments", label: "nav.mealAdjustments", show: billing },
+        { path: "billing/cycles", label: "nav.billingCycles", show: billing, also: (p) => under(p, "billing/statements") },
+        { path: "billing/plans", label: "nav.plansItems", show: billing, also: (p) => under(p, "billing/items") },
+        { path: "billing/policy", label: "nav.billingPolicy", show: billing },
       ],
     },
-    { label: "Expenses", icon: ReceiptIcon, tabs: [{ path: "expenses", label: "Expenses", show: can(role, PERMISSIONS.EXPENSES_MANAGE) }] },
+    { label: "nav.expenses", icon: ReceiptIcon, tabs: [{ path: "expenses", label: "nav.expenses", show: can(role, PERMISSIONS.EXPENSES_MANAGE) }] },
     {
-      label: "Inventory",
+      label: "nav.inventory",
       icon: BoxIcon,
       tabs: [
-        { path: "inventory", label: "Inventory", show: inventory },
-        { path: "shortages", label: "Shortages", show: can(role, PERMISSIONS.SHORTAGES_AUTHORIZE) },
+        { path: "inventory", label: "nav.inventory", show: inventory },
+        { path: "shortages", label: "nav.shortages", show: can(role, PERMISSIONS.SHORTAGES_AUTHORIZE) },
       ],
     },
     // Planning runs and following them live; the partner's phone app is separate. Not part of the demo (it has no server).
-    { label: "Delivery", icon: TruckIcon, tabs: [{ path: "delivery", label: "Delivery", show: can(role, PERMISSIONS.DELIVERY_MANAGE) && !isDemo() }] },
-    { label: "WhatsApp", icon: ChatIcon, more: true, tabs: [{ path: "whatsapp", label: "WhatsApp", show: students }] },
+    { label: "nav.delivery", icon: TruckIcon, tabs: [{ path: "delivery", label: "nav.delivery", show: can(role, PERMISSIONS.DELIVERY_MANAGE) && !isDemo() }] },
+    { label: "nav.whatsapp", icon: ChatIcon, more: true, tabs: [{ path: "whatsapp", label: "nav.whatsapp", show: students }] },
     {
-      label: "Staff & attendance",
+      label: "nav.staffAttendance",
       icon: UsersIcon,
       more: true,
       tabs: [
-        { path: "staff", label: "Staff", show: can(role, PERMISSIONS.MEMBERS_MANAGE) },
-        { path: "attendance", label: "Attendance", show: can(role, PERMISSIONS.ATTENDANCE_MANAGE) },
+        { path: "staff", label: "nav.staff", show: can(role, PERMISSIONS.MEMBERS_MANAGE) },
+        { path: "attendance", label: "nav.attendance", show: can(role, PERMISSIONS.ATTENDANCE_MANAGE) },
       ],
     },
     {
-      label: "Reports & analytics",
+      label: "nav.reportsAnalytics",
       icon: ChartIcon,
       more: true,
       tabs: [
-        { path: "analytics", label: "Analytics", show: billing },
-        { path: "reports", label: "Monthly report", show: billing },
+        { path: "analytics", label: "nav.analytics", show: billing },
+        { path: "reports", label: "nav.monthlyReport", show: billing },
       ],
     },
-    { label: "Activity log", icon: ActivityIcon, more: true, tabs: [{ path: "activity", label: "Activity log", show: can(role, PERMISSIONS.AUDIT_VIEW) }] },
+    { label: "nav.activityLog", icon: ActivityIcon, more: true, tabs: [{ path: "activity", label: "nav.activityLog", show: can(role, PERMISSIONS.AUDIT_VIEW) }] },
     {
-      label: "Settings",
+      label: "nav.settings",
       icon: SettingsIcon,
       more: true,
       tabs: [
-        { path: "setup", label: "Mess setup", show: menus },
-        { path: "profile", label: "Profile & Settings", show: true },
-        { path: "notifications", label: "Notifications", show: notifications },
+        { path: "setup", label: "nav.messSetup", show: menus },
+        { path: "profile", label: "nav.profile", show: true },
+        { path: "notifications", label: "nav.notifications", show: notifications },
       ],
     },
   ];
@@ -139,6 +142,7 @@ const groupClass = (active: boolean) =>
   }`;
 
 export function SidebarNav({ role, base, notifications }: { role: MessRole; base: string; notifications: boolean }) {
+  const t = useT();
   const page = usePage(base);
   const list = groups(role, notifications);
   const item = (g: Group) => {
@@ -146,16 +150,16 @@ export function SidebarNav({ role, base, notifications }: { role: MessRole; base
     return (
       <GuardedLink key={g.label} to={`${base}/${g.tabs[0]!.path}`} current={active} className={groupClass(active)}>
         <g.icon className="size-[1.2rem] shrink-0" />
-        {g.label}
+        {t(g.label)}
       </GuardedLink>
     );
   };
   const main = list.filter((g) => !g.more);
   const more = list.filter((g) => g.more);
   return (
-    <nav aria-label="Main" className="flex-1 space-y-0.5 overflow-y-auto px-3.5 pt-1 pb-4">
+    <nav aria-label={t("nav.main")} className="flex-1 space-y-0.5 overflow-y-auto px-3.5 pt-1 pb-4">
       {main.map(item)}
-      {more.length > 0 ? <p className="px-3.5 pt-4 pb-1 text-[0.6875rem] font-semibold tracking-wider text-stone-500 uppercase">More</p> : null}
+      {more.length > 0 ? <p className="px-3.5 pt-4 pb-1 text-[0.6875rem] font-semibold tracking-wider text-stone-500 uppercase">{t("nav.more")}</p> : null}
       {more.map(item)}
     </nav>
   );
@@ -163,25 +167,26 @@ export function SidebarNav({ role, base, notifications }: { role: MessRole; base
 
 /** The pages of the current group, as pill tabs above the page; nothing for a group with one page. */
 export function SectionTabs({ role, base, notifications }: { role: MessRole; base: string; notifications: boolean }) {
+  const t = useT();
   const page = usePage(base);
   const group = groups(role, notifications).find((g) => g.tabs.some((t) => tabActive(t, page)));
   if (!group || group.tabs.length < 2) return null;
   return (
-    <nav aria-label={group.label} className="-mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 pb-1">
-      {group.tabs.map((t) => (
+    <nav aria-label={t(group.label)} className="-mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 pb-1">
+      {group.tabs.map((tab) => (
         <GuardedNavLink
-          key={t.path}
-          to={`${base}/${t.path}`}
-          end={t.end ?? false}
+          key={tab.path}
+          to={`${base}/${tab.path}`}
+          end={tab.end ?? false}
           className={({ isActive }) =>
             `inline-flex min-h-9 shrink-0 items-center rounded-full px-4 text-sm whitespace-nowrap transition-colors duration-150 ${
-              isActive || tabActive(t, page)
+              isActive || tabActive(tab, page)
                 ? "bg-brand-50 font-semibold text-brand-700 ring-1 ring-brand-200 ring-inset"
                 : "font-medium text-stone-600 hover:bg-white hover:text-charcoal"
             }`
           }
         >
-          {t.label}
+          {t(tab.label)}
         </GuardedNavLink>
       ))}
     </nav>

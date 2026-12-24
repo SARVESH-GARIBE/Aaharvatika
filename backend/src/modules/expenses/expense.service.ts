@@ -137,9 +137,9 @@ export function createExpenseService(
 ) {
   const options = deps.clock ? { clock: deps.clock } : {};
 
-  async function check(messId: string, input: Input): Promise<void> {
+  async function check(messId: string, input: Input, allowFuture = false): Promise<void> {
     const { businessDate } = await readMessToday(prisma, messId, options);
-    if (input.spentOn > businessDate) throw new AppError(400, "EXPENSE_DATE_IN_FUTURE", "An expense cannot be dated in the future");
+    if (!allowFuture && input.spentOn > businessDate) throw new AppError(400, "EXPENSE_DATE_IN_FUTURE", "An expense cannot be dated in the future");
     if (input.spentOn < addDays(businessDate, -EXPENSE_LIMITS.maxDaysBack)) throw new AppError(400, "EXPENSE_DATE_TOO_OLD", "That date is more than two years old");
     if (input.taxPaise > input.totalPaise) throw AppError.badRequest("Tax cannot be more than the total", { field: "taxPaise" });
     if (input.lines.length && !input.acknowledgeTotalMismatch) {
@@ -361,8 +361,9 @@ export function createExpenseService(
       return { month: of, totalPaise: byCategory.reduce((a, c) => a + c.totalPaise, 0), count: byCategory.reduce((a, c) => a + c.count, 0), byCategory, foreign: foreignTotals(others) };
     },
 
-    async create(tenant: TenantContext, input: CreateExpenseRequest, actor: Actor): Promise<ExpenseDetailView> {
-      await check(tenant.messId, input);
+    /** `allowFuture` is for the demo-data import only (a demo month ahead of today); no route passes it. */
+    async create(tenant: TenantContext, input: CreateExpenseRequest, actor: Actor, allowFuture = false): Promise<ExpenseDetailView> {
+      await check(tenant.messId, input, allowFuture);
       const id = await prisma.$transaction(async (tx) => {
         // One at a time per mess, so two submissions of the same receipt cannot both pass the duplicate check.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`expense:${tenant.messId}`}, 0))`;

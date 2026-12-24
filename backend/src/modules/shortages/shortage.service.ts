@@ -206,7 +206,7 @@ export function createShortageService(prisma: PrismaClient, options: ShortageOpt
         await recordAudit(tx, { action: "shortage.dismissed", actorUserId: actor.userId, messId: tenant.messId, targetType: "meal_shortage", targetId: shortageId, ipAddress: actor.ipAddress });
         return;
       }
-      if (clock.status !== "ACTIVE") throw AppError.messNotActive();
+      if (clock.status === "SUSPENDED") throw AppError.messNotActive();
       await assertMealServable(tx, tenant.messId, date, found.mealTypeId, clock.now);
       const targets = await tx.$queryRaw<{ id: string }[]>`
         ${expectedNotCollected(tenant.messId, date, found.mealTypeId)}

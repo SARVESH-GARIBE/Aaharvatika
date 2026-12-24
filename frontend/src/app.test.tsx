@@ -36,6 +36,7 @@ describe("signing in", () => {
       { method: "GET", path: "/auth/me", respond: () => (signed ? ok(me()) : fail(401, "UNAUTHENTICATED")) },
       { method: "POST", path: "/auth/login", respond: () => ((signed = true), ok(me())) },
       { method: "GET", path: LIST_A, respond: () => ok(listOf([student({ name: "Ravi Kumar" })])) },
+      { method: "GET", path: `${LIST_A.replace("/students", "")}/demo-import/status`, respond: () => ok({ enabled: false, eligible: false }) },
     ]);
     const { user } = renderApp(`/m/${MESS_A}/students?status=all`);
 
@@ -162,6 +163,7 @@ describe("a failed refresh", () => {
     const api = mockApi([
       { method: "GET", path: "/auth/me", respond: () => (down ? Promise.reject(new TypeError("offline")) : ok(me([membership(), membership({ messId: MESS_B, messName: "Bhojan Mess" })]))) },
       { method: "GET", path: LIST_A, respond: () => ok(listOf([student({ name: "Ravi Kumar" })])) },
+      { method: "GET", path: `${LIST_A.replace("/students", "")}/demo-import/status`, respond: () => ok({ enabled: false, eligible: false }) },
     ]);
     const { user, client } = renderApp(`/m/${MESS_A}/students`);
     await screen.findByText("Ravi Kumar");

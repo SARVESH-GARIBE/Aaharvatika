@@ -20,6 +20,7 @@ import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
 import { createUpiCipher } from "./modules/upi/upi-cipher.js";
 import { createTokenCipher } from "./modules/whatsapp/connection-cipher.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
+import { generateFeeNotifications } from "./modules/fee-reminders/fee-notifications.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { singleSender, type WhatsAppSenders } from "./modules/whatsapp/senders.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
@@ -73,6 +74,7 @@ const signupConfig: ConnectionConfig | null =
         templates: {
           ...(env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED ? { COLLECTION_CONFIRMED: env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED } : {}),
           ...(env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE ? { SHORTAGE_NOTICE: env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE } : {}),
+          ...(env.WHATSAPP_TEMPLATE_FEE_REMINDER ? { FEE_REMINDER: env.WHATSAPP_TEMPLATE_FEE_REMINDER } : {}),
         },
       }
     : null;
@@ -90,6 +92,7 @@ const app = createApp({
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
   ...(env.OSRM_BASE_URL ? { roadDistance: createOsrmClient({ baseUrl: env.OSRM_BASE_URL, timeoutMs: env.OSRM_TIMEOUT_MS }) } : {}),
   ...(upiCipher ? { upiCipher } : {}),
+  demoImportMessIds: (env.DEMO_IMPORT_MESS_IDS ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean),
   ...(razorpayConfig.status === "on"
     ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
     : {}),
@@ -172,6 +175,7 @@ const HOUSEKEEPING_MS = 60 * 60_000;
 function housekeeping(): void {
   alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
+  generateFeeNotifications(prisma).catch((err: unknown) => logger.error({ err }, "Fee notification check failed"));
 }
 const housekeepingSweep = setInterval(housekeeping, HOUSEKEEPING_MS);
 housekeepingSweep.unref();

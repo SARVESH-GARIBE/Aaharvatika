@@ -1,3 +1,4 @@
+import { studentAuthRouter } from "./modules/student-login/student-login.routes.js";
 import express, { type Express } from "express";
 import helmet from "helmet";
 import type { Logger } from "pino";
@@ -7,7 +8,11 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { demoReadOnly } from "./middleware/demo-read-only.js";
+import { createStudentImportService } from "./modules/student-import/student-import.service.js";
+import { STUDENT_IMPORT_UPLOAD_PATH, studentImportRouter } from "./modules/student-import/student-import.routes.js";
+import { createDemoImportService } from "./modules/demo-import/demo-import.service.js";
 import { studentAttendanceRouter } from "./modules/student-attendance/student-attendance.routes.js";
+import { DEMO_IMPORT_UPLOAD_PATH, demoImportRouter } from "./modules/demo-import/demo-import.routes.js";
 import { expenseRouter, RECEIPT_UPLOAD_PATH } from "./modules/expenses/expense.routes.js";
 import { createExpenseService } from "./modules/expenses/expense.service.js";
 import { createTesseractOcr, type OcrEngine } from "./modules/expenses/receipt-ocr.js";
@@ -88,6 +93,8 @@ import { assistantRouter } from "./modules/assistant/assistant.routes.js";
 import { createAssistantService } from "./modules/assistant/assistant.service.js";
 import type { AssistantModel } from "./modules/assistant/gemini.client.js";
 import type { RateLimitRule } from "./modules/auth/rate-limits.js";
+import { feeReminderRouter } from "./modules/fee-reminders/fee-reminders.routes.js";
+import { createFeeReminderService } from "./modules/fee-reminders/fee-reminders.service.js";
 import { whatsappRouter } from "./modules/whatsapp/whatsapp.routes.js";
 import { createWhatsAppService } from "./modules/whatsapp/whatsapp.service.js";
 import { createStudentService } from "./modules/students/student.service.js";
@@ -134,6 +141,8 @@ export interface AppDependencies {
   upiCipher?: UpiCipher;
   /** Reads receipt photos; the local Tesseract engine unless a test injects a fake. */
   ocr?: OcrEngine;
+  /** Messes that may receive the demo PDF import (DEMO_IMPORT_MESS_IDS). Absent or empty = the import is off. */
+  demoImportMessIds?: readonly string[];
   /** Optional language model to lay out receipt TEXT when the rules cannot (EXPENSE_AI_STRUCTURING). */
   receiptStructurer?: AssistantModel;
   /** Reads receipt photos (EXPENSE_AI_VISION). */
@@ -213,7 +222,7 @@ export function createApp(deps: AppDependencies): Express {
   if (razorpay) app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter(razorpay.client, razorpay.service, deps.logger));
   app.use(requireJsonForMutations);
   const json = express.json({ limit: JSON_BODY_LIMIT });
-  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
+  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) || DEMO_IMPORT_UPLOAD_PATH.test(req.path) || STUDENT_IMPORT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
 
   // Public routes.
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
@@ -238,6 +247,7 @@ export function createApp(deps: AppDependencies): Express {
     config.emailVerification === false
       ? null
       : createEmailVerificationService(prisma, authService, deps.emailSender ?? null, { passwordHashing: config.passwordHashing });
+  app.use("/api/v1", studentAuthRouter(prisma, authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
   app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
@@ -250,6 +260,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
+  app.use("/api/v1/messes", feeReminderRouter(prisma, createFeeReminderService(prisma, { connected: deliveryEnabled, templateConfigured: Boolean(config.whatsappSignup?.templates?.FEE_REMINDER) })));
   app.use("/api/v1/messes", staffInvitationRouter(prisma, staffInvitations));
   app.use("/api/v1/messes", deliveryRouter(prisma, delivery, deliveryLinks));
   app.use("/api/v1/staff-invitations", staffInvitationAcceptRouter(staffInvitations));
@@ -264,8 +275,14 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));
-  const expenseService = createExpenseService(prisma, { ocr: deps.ocr ?? createTesseractOcr(), structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null, logger: deps.logger });
+  const ocrEngine = deps.ocr ?? createTesseractOcr();
+  const expenseService = createExpenseService(prisma, { ocr: ocrEngine, structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null, logger: deps.logger });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
+  app.use("/api/v1/messes", studentImportRouter(prisma, createStudentImportService(prisma, { students: studentService, ocr: ocrEngine, logger: deps.logger })));
+  app.use(
+    "/api/v1/messes",
+    demoImportRouter(prisma, createDemoImportService(prisma, { demoMessIds: deps.demoImportMessIds ?? [], students: studentService, ledger: ledgerService, expenses: expenseService, inventory: createInventoryService(prisma), mealTypes: mealTypeService, templates: templateService })),
+  );
   app.use("/api/v1/messes", studentAttendanceRouter(prisma));
   app.use("/api/v1/messes", attendanceRouter(prisma, createAttendanceService(prisma)));
   const assistantService = createAssistantService(prisma, deps.assistantModel ?? null, deps.logger);

@@ -16,6 +16,7 @@ export const KIND: Record<WhatsAppMessageKind, string> = {
   COLLECTION_CONFIRMED: "Collection confirmation",
   SHORTAGE_NOTICE: "Shortage notice",
   STUDENT_INFO: "Reply to a question",
+  FEE_REMINDER: "Fee reminder",
 };
 
 /** "Sent" means handed to WhatsApp, not delivered: only a delivery receipt says that. */

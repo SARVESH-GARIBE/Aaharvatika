@@ -17,6 +17,7 @@ import { recordAudit } from "../audit/audit.service.js";
 import { assertNoOpenSubscription } from "../billing/subscription.service.js";
 import { DEFAULT_MEAL_TYPES } from "../menus/default-meal-types.js";
 import { canAssignRole, canManageRole } from "./role-policy.js";
+import { effectiveMessStatus } from "./mess-status.js";
 
 /** Who is acting, and from where (for the audit log). */
 export interface Actor {
@@ -55,7 +56,7 @@ function toMemberResponse(m: Prisma.MessMemberGetPayload<{ select: typeof member
 }
 
 function toMessResponse(m: { id: string; name: string; status: MessResponse["status"]; timeZone: string; city: string | null; createdAt: Date }): MessResponse {
-  return { id: m.id, name: m.name, status: m.status, timeZone: m.timeZone, city: m.city, createdAt: m.createdAt.toISOString() };
+  return { id: m.id, name: m.name, status: effectiveMessStatus(m.status), timeZone: m.timeZone, city: m.city, createdAt: m.createdAt.toISOString() };
 }
 
 /** Neutral name for phone-only identities. */
@@ -258,7 +259,7 @@ export function createMessService(prisma: PrismaClient) {
           const { actorRole, messStatus } = await lockMess(tx, tenant.messId, actor.userId);
           if (!canAssignRole(actorRole, input.role)) throw AppError.forbidden();
           // Students are real operations (meals, money, messages): only approved messes.
-          if (input.role === "STUDENT" && messStatus !== "ACTIVE") throw AppError.messNotActive();
+          if (input.role === "STUDENT" && messStatus === "SUSPENDED") throw AppError.messNotActive();
 
           const userId =
             input.role === "STUDENT"
@@ -431,7 +432,7 @@ export function createMessService(prisma: PrismaClient) {
         if (isStudent !== (input.role === "STUDENT")) {
           throw AppError.conflict("STUDENT_ROLE_FIXED", "Student and staff memberships cannot be converted");
         }
-        if (isStudent && messStatus !== "ACTIVE") throw AppError.messNotActive();
+        if (isStudent && messStatus === "SUSPENDED") throw AppError.messNotActive();
         if (!isStudent && (member.user.status !== "ACTIVE" || member.user.passwordHash === null)) {
           throw new AppError(404, "USER_NOT_FOUND", "This person's account is not active");
         }

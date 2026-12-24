@@ -55,7 +55,7 @@ export function createMenuShareService(prisma: PrismaClient, published: Publishe
      */
     async read(token: string, from: string | undefined): Promise<PublicMenuResponse> {
       if (!MENU_SHARE.tokenPattern.test(token)) throw linkNotFound();
-      const mess = await prisma.mess.findFirst({ where: { menuShareToken: token, status: "ACTIVE" }, select: { id: true, timeZone: true } });
+      const mess = await prisma.mess.findFirst({ where: { menuShareToken: token, status: { not: "SUSPENDED" } }, select: { id: true, timeZone: true } });
       if (!mess) throw linkNotFound();
       const { businessDate } = await readClock(prisma, mess.timeZone, options);
       const earliest = addDays(businessDate, -MENU_SHARE.maxDaysBack);

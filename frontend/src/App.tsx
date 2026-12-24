@@ -19,6 +19,7 @@ import { RequireMess } from "./routes/RequireMess";
 
 // Screens off the first-load path are fetched when first opened (route-level code splitting).
 const StudentDetailPage = lazyPage(() => import("./pages/messwala/StudentDetailPage"), "StudentDetailPage");
+const FeesPage = lazyPage(() => import("./pages/messwala/FeesPage"), "FeesPage");
 const MenuDayPage = lazyPage(() => import("./pages/messwala/MenuDayPage"), "MenuDayPage");
 const MenuCalendarPage = lazyPage(() => import("./pages/messwala/MenuCalendarPage"), "MenuCalendarPage");
 const ClosuresPage = lazyPage(() => import("./pages/messwala/ClosuresPage"), "ClosuresPage");
@@ -43,6 +44,7 @@ const DeliveryPage = lazyPage(() => import("./pages/messwala/DeliveryPage"), "De
 const DeliveryTripPage = lazyPage(() => import("./pages/messwala/DeliveryTripPage"), "DeliveryTripPage");
 const BillPage = lazyPage(() => import("./pages/public/BillPage"), "BillPage");
 const KitchenCollectPage = lazyPage(() => import("./pages/kitchen/KitchenCollectPage"), "KitchenCollectPage");
+const DemoImportPage = lazyPage(() => import("./pages/messwala/DemoImportPage"), "DemoImportPage");
 const loadExpensePages = () => import("./pages/messwala/ExpensePages");
 const ExpensesPage = lazyPage(loadExpensePages, "ExpensesPage");
 const ExpenseDetailPage = lazyPage(loadExpensePages, "ExpenseDetailPage");
@@ -79,6 +81,8 @@ const loadMealAdjustmentsPage = () => import("./pages/messwala/billing/Operation
 const MealAdjustmentsPage = lazyPage(loadMealAdjustmentsPage, "MealAdjustmentsPage");
 const SubscriptionsPage = lazyPage(loadMealAdjustmentsPage, "SubscriptionsPage");
 
+const StudentSignInPage = lazyPage(() => import("./pages/student/StudentSignInPage"), "StudentSignInPage");
+const StudentHomePage = lazyPage(() => import("./pages/student/StudentHomePage"), "StudentHomePage");
 const DemoEntryPage = lazyPage(() => import("./pages/demo/DemoEntryPage"), "DemoEntryPage");
 const DemoStudentPage = lazyPage(() => import("./pages/demo/DemoStudentPage"), "DemoStudentPage");
 
@@ -96,6 +100,10 @@ export function AppRoutes() {
           <Route path="/demo" element={<DemoEntryPage />} />
         </Route>
         <Route path="/demo/student" element={<DemoStudentPage />} />
+        {/* Students: sign in with a one-time code from their own mess on WhatsApp. A student session opens no staff screen. */}
+        <Route path="/student/sign-in" element={<StudentSignInPage />} />
+        <Route path="/student" element={<StudentHomePage />} />
+        <Route path="/student/*" element={<Navigate to="/student" replace />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}
         <Route path="/menu/:token" element={<PublicMenuPage />} />
         {/* Kitchen staff: accepting an invitation from their messwala. Reading needs no account; joining does. */}
@@ -126,6 +134,7 @@ export function AppRoutes() {
               <Route path="students/:studentId" element={<StudentDetailPage />} />
               <Route path="setup" element={<MessSetupPage />} />
               <Route path="profile" element={<ProfilePage />} />
+              <Route path="demo-import" element={<DemoImportPage />} />
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="expenses/:expenseId" element={<ExpenseDetailPage />} />
               <Route path="staff" element={<StaffPage />} />
@@ -137,6 +146,7 @@ export function AppRoutes() {
               <Route path="attendance" element={<AttendancePage />} />
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="inventory/:itemId" element={<InventoryItemPage />} />
+              <Route path="fees" element={<FeesPage />} />
               <Route path="menus" element={<MenuCalendarPage />} />
               <Route path="menus/days/:date" element={<MenuDayPage />} />
               <Route path="menus/publish" element={<PublishPage />} />

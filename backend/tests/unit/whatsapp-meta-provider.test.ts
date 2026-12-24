@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseCommand } from "../../src/modules/whatsapp/domain.js";
 import { createMetaProvider, mapMetaError, passCaption, sessionText, type MetaProviderConfig } from "../../src/modules/whatsapp/meta-provider.js";
 import { WhatsAppSendError, type OutboundMessage } from "../../src/modules/whatsapp/provider.js";
 import { accepted as acceptedFor, fakeFetch, json, metaError, text, type FetchCall } from "../helpers/fake-fetch.js";
@@ -398,7 +399,6 @@ describe("secrets and numbers never leave through an error, a log or a request",
 
 describe("the message texts", () => {
   it.each([
-    [{ kind: "OPT_IN_CONFIRMED", to: TO, messName: "A" }, "A: your WhatsApp is connected. Send PASS during meal time to get your meal pass, or HELP to see what else you can ask. Send STOP to stop messages. Meals never depend on WhatsApp."],
     [{ kind: "PASS_UNAVAILABLE", to: TO, messName: "A", reason: "WINDOW_OVER" }, "A: no meal pass right now, because collection time is over. Ask at the mess if you need help."],
     [{ kind: "PASS_UNAVAILABLE", to: TO, messName: "A", reason: "NO_MEAL_OPEN" }, "A: no meal pass right now, because no meal is open for collection right now. Ask at the mess if you need help."],
     [{ kind: "PASS_UNAVAILABLE", to: TO, messName: "A", reason: "SOMETHING_NEW" }, "A: no meal pass right now, because a pass cannot be issued. Ask at the mess if you need help."],
@@ -410,7 +410,32 @@ describe("the message texts", () => {
     expect(sessionText(message as Exclude<OutboundMessage, { kind: "MEAL_PASS" }>)).toBe(expected);
   });
 
+  const welcome = () => sessionText({ kind: "OPT_IN_CONFIRMED", to: TO, messName: "Annapurna Mess" });
+
+  it("the opt-in confirmation greets the student, lists the commands and explains how to stop", () => {
+    expect(welcome()).toBe(
+      [
+        "Hi! 👋 Welcome to Annapurna Mess. Your WhatsApp is now connected.",
+        "",
+        "Send any of these:",
+        "MENU - see the menu",
+        "DUES - check your dues",
+        "PASS - get your meal pass (during meal time)",
+        "TIMINGS - see meal timings",
+        "HELP - see what else you can ask",
+        "",
+        "Send STOP to stop messages. Meals never depend on WhatsApp.",
+      ].join("\n"),
+    );
+  });
+
+  it("every command the welcome advertises is one the assistant understands", () => {
+    const advertised = [...welcome().matchAll(/^([A-Z]+) - /gm)].map((m) => m[1]!);
+    expect(advertised).toEqual(["MENU", "DUES", "PASS", "TIMINGS", "HELP"]);
+    for (const word of [...advertised, "STOP"]) expect(parseCommand(word).command).toBe(word);
+  });
+
   it("an opt-in confirmation names the mess only: no student, no amount, no history", () => {
-    expect(sessionText(OPT_IN as Exclude<OutboundMessage, { kind: "MEAL_PASS" }>)).not.toMatch(/₹|due|owe|balance/i);
+    expect(sessionText(OPT_IN as Exclude<OutboundMessage, { kind: "MEAL_PASS" }>)).not.toMatch(/₹|\d|\bowe|balance|your dues (are|is)/i);
   });
 });

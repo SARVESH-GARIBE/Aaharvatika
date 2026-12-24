@@ -5,6 +5,12 @@ import { recordAudit } from "../audit/audit.service.js";
 export const MESS_STATUSES = ["PENDING", "ACTIVE", "SUSPENDED"] as const satisfies readonly MessResponse["status"][];
 
 /**
+ * There is no approval step. A mess stored as PENDING (created before registration made messes ACTIVE at once) behaves,
+ * and is reported to clients, as ACTIVE; only SUSPENDED blocks anything. The stored value is never rewritten by the app.
+ */
+export const effectiveMessStatus = (status: MessResponse["status"]): MessResponse["status"] => (status === "PENDING" ? "ACTIVE" : status);
+
+/**
  * Approves, suspends or re-opens a mess. This is a PLATFORM OPERATOR action: there is no
  * platform admin user type, so no HTTP route calls it — only the `mess:status` command run
  * by someone with server access. Returns the previous status, or null if no such mess.

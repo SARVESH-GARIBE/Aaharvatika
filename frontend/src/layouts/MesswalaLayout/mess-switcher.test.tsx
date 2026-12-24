@@ -107,6 +107,7 @@ describe("mess switcher: switching", () => {
     expect(await screen.findByText("Loading students…")).toBeTruthy();
     expect(screen.queryByText("Ravi of Annapurna")).toBeNull();
     expect(within(screen.getByRole("group", { name: "Current mess" })).getByText("Bhojan Mess")).toBeTruthy(); // the header already says where you are
+    await waitFor(() => expect(release).toBeDefined()); // the loading text can show before the request starts
     release?.();
     expect(await screen.findByText("Sita of Bhojan")).toBeTruthy();
   });

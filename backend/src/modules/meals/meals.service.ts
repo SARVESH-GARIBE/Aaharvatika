@@ -235,7 +235,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
         async (tx) => {
           await lockMealSlot(tx, input.messId, input.date, input.mealTypeId, options.pause);
           const clock = await clockFor(tx, input.messId);
-          if (clock.status !== "ACTIVE") throw new PassRefusedError("MESS_NOT_ACTIVE");
+          if (clock.status === "SUSPENDED") throw new PassRefusedError("MESS_NOT_ACTIVE");
           const member = await tx.messMember.findFirst({
             where: { messId: input.messId, id: input.memberId },
             select: { role: true, deactivatedAt: true, wrongNumberAt: true, whatsappConfirmedAt: true, whatsappOptedOutAt: true },

@@ -84,7 +84,7 @@ export function createRazorpayService(
         payments: { where: { status: "RECORDED" }, select: { id: true } },
       },
     });
-    if (!order || !enabledFor(order.messId) || order.mess.status !== "ACTIVE") throw LINK_INVALID();
+    if (!order || !enabledFor(order.messId) || order.mess.status === "SUSPENDED") throw LINK_INVALID();
     return order;
   }
 

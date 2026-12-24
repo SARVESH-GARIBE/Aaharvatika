@@ -1,4 +1,5 @@
 import QRCode from "qrcode";
+import { monthLabel, safeName } from "../fee-reminders/text.js";
 import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
 
 /**
@@ -17,6 +18,7 @@ import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "
  * Template body parameters, in order (create the templates in WhatsApp Manager with exactly these):
  *   COLLECTION_CONFIRMED: {{1}} mess name · {{2}} meal · {{3}} date · {{4}} time collected
  *   SHORTAGE_NOTICE:      {{1}} mess name · {{2}} meal · {{3}} date · {{4}} what ran short
+ *   FEE_REMINDER:         {{1}} student name · {{2}} month and year · {{3}} the sentence with the amounts
  */
 
 export interface MetaProviderConfig {
@@ -25,7 +27,7 @@ export interface MetaProviderConfig {
   /** Graph API version, e.g. "v23.0". */
   apiVersion: string;
   templateLanguage: string;
-  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE", string>>;
+  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "FEE_REMINDER", string>>;
   timeoutMs?: number;
   /** Injected in tests; the global fetch otherwise. */
   fetch?: typeof fetch;
@@ -52,6 +54,10 @@ export const TEMPLATE_DEFINITIONS = {
     text: "Notice from {{1}}: {{2}} on {{3}} has run short ({{4}}). If you have not collected your meal yet, please check with the mess.",
     example: ["Annapurna Mess", "Lunch", "Sat, 19 Dec", "Dal"],
   },
+  FEE_REMINDER: {
+    text: "Hello {{1}}, this is a friendly reminder that your mess fee for {{2}} is still pending. {{3}} Please clear your pending balance. Thank you!",
+    example: ["Rahul Sharma", "December 2026", "Your total fee is ₹2,500, and the outstanding amount is ₹2,500."],
+  },
 } as const;
 
 const day = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
@@ -62,10 +68,23 @@ const shortOf = (items: string[]) => (items.length ? items.join(", ") : "some di
 export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>): string {
   switch (m.kind) {
     case "OPT_IN_CONFIRMED":
-      return `${m.messName}: your WhatsApp is connected. Send PASS during meal time to get your meal pass, or HELP to see what else you can ask. Send STOP to stop messages. Meals never depend on WhatsApp.`;
+      return [
+        `Hi! 👋 Welcome to ${m.messName}. Your WhatsApp is now connected.`,
+        "",
+        "Send any of these:",
+        "MENU - see the menu",
+        "DUES - check your dues",
+        "PASS - get your meal pass (during meal time)",
+        "TIMINGS - see meal timings",
+        "HELP - see what else you can ask",
+        "",
+        "Send STOP to stop messages. Meals never depend on WhatsApp.",
+      ].join("\n");
     case "STUDENT_INFO":
     case "OWNER_INFO":
       return m.text;
+    case "FEE_REMINDER":
+      return `Hello ${safeName(m.studentName)}, this is a friendly reminder that your mess fee for ${monthLabel(m.month)} is still pending. ${m.sentence} Please clear your pending balance. Thank you!`;
     case "PASS_UNAVAILABLE":
       return `${m.messName}: no meal pass right now, because ${REASONS[m.reason] ?? "a pass cannot be issued"}. Ask at the mess if you need help.`;
     case "COLLECTION_CONFIRMED":
@@ -151,6 +170,9 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
       }
       if (m.kind === "SHORTAGE_NOTICE" && config.templates.SHORTAGE_NOTICE) {
         return message(m.to, template(config.templates.SHORTAGE_NOTICE, [m.messName, m.mealName, day(m.date), shortOf(m.itemNames)]));
+      }
+      if (m.kind === "FEE_REMINDER" && config.templates.FEE_REMINDER) {
+        return message(m.to, template(config.templates.FEE_REMINDER, [safeName(m.studentName), monthLabel(m.month), m.sentence]));
       }
       return message(m.to, { type: "text", text: { body: sessionText(m), preview_url: false } });
     },

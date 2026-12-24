@@ -23,7 +23,6 @@ export function decideKitchenMess(rows: readonly KitchenMembershipRow[]): Kitche
   if (rows.length > 1) return { ok: false, error: "KITCHEN_MESS_AMBIGUOUS" };
   const [row] = rows as [KitchenMembershipRow];
   if (row.messStatus === "SUSPENDED") return { ok: false, error: "MESS_SUSPENDED" };
-  if (row.messStatus === "PENDING") return { ok: false, error: "MESS_NOT_ACTIVE" };
   return { ok: true, membershipId: row.id, messId: row.messId };
 }
 

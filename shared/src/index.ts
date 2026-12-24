@@ -11,10 +11,13 @@
  */
 export * from "./permissions.js";
 export * from "./contracts/auth/auth.contract.js";
+export * from "./contracts/auth/student-auth.contract.js";
 export * from "./contracts/mess/mess.contract.js";
 export * from "./contracts/student/student.contract.js";
 export * from "./contracts/staff-invitation/staff-invitation.contract.js";
 export * from "./contracts/delivery/delivery.contract.js";
+export * from "./contracts/demo-import/demo-import.contract.js";
+export * from "./contracts/student-import/student-import.contract.js";
 export * from "./contracts/menu/menu.contract.js";
 export * from "./contracts/menu/menu-share.contract.js";
 export * from "./contracts/meals/meals.contract.js";
@@ -35,4 +38,7 @@ export * from "./contracts/attendance/attendance.contract.js";
 export * from "./contracts/expenses/expenses.contract.js";
 export * from "./contracts/payments/razorpay.contract.js";
 export * from "./contracts/payments/upi.contract.js";
+export * from "./contracts/demo-import/demo-import.contract.js";
+export * from "./contracts/student-import/student-import.contract.js";
 export * from "./contracts/student-attendance/student-attendance.contract.js";
+export * from "./contracts/fee-reminders/fee-reminders.contract.js";

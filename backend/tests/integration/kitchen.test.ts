@@ -208,9 +208,9 @@ describe("who may use the kitchen routes", () => {
     expect((await as(kitchen).get(KITCHEN)).status).toBe(404);
   });
 
-  it("a pending mess → 403 MESS_NOT_ACTIVE; a suspended mess → 403 MESS_SUSPENDED", async () => {
+  it("a legacy pending mess is served like an active one; a suspended mess → 403 MESS_SUSPENDED", async () => {
     await setMessStatus(prisma, messA, "PENDING");
-    expect((await as(kitchen).get(KITCHEN)).body.error.code).toBe("MESS_NOT_ACTIVE");
+    expect((await as(kitchen).get(KITCHEN)).body.error?.code).not.toBe("MESS_NOT_ACTIVE");
     await setMessStatus(prisma, messA, "SUSPENDED");
     const res = await as(kitchen).get(KITCHEN);
     expect(res.status).toBe(403);

@@ -419,7 +419,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     const owner = await tx.messMember.findFirst({ where: { id: found.memberId }, select: { userId: true, mess: { select: { status: true } } } });
     // Identity match: the code was made for THIS number's membership. Anything else is the same "no match".
     if (!m || !inv || !owner || owner.userId !== userId || inv.used_at || inv.revoked_at || inv.expires_at.getTime() <= now.getTime()) return "JOIN_NO_MATCH";
-    if (!isMealEligible(m) || owner.mess.status !== "ACTIVE") return "JOIN_NO_MATCH";
+    if (!isMealEligible(m) || owner.mess.status === "SUSPENDED") return "JOIN_NO_MATCH";
 
     await tx.whatsAppInvite.update({ where: { id: found.id }, data: { usedAt: now } });
     const already = canReceiveWhatsApp(m);
@@ -482,7 +482,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   /** The sender's memberships that may be answered: opted in, meal-eligible, in an ACTIVE mess. */
   function answerableMemberships(tx: Tx, userId: string, scope?: string) {
     return tx.messMember.findMany({
-      where: { ...inMess(scope), userId, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } },
+      where: { ...inMess(scope), userId, ...whatsAppEligibleWhere, mess: { status: { not: "SUSPENDED" } } },
       orderBy: [{ messId: "asc" }],
       select: { id: true, messId: true, mess: { select: { timeZone: true } } },
     });
@@ -521,7 +521,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     const memberships = await answerableMemberships(tx, userId, scope);
     if (memberships.length === 0) return "INFO_NOT_ALLOWED";
     if (await infoRateLimited(tx, now, senderHash, scope)) return "INFO_RATE_LIMITED";
-    for (const m of cmd.command === "HELP" ? memberships.slice(0, 1) : memberships) {
+    for (const m of cmd.command === "HELP" || cmd.command === "LOGIN" ? memberships.slice(0, 1) : memberships) {
       let date: string | null = null;
       if (cmd.command === "MENU" || cmd.command === "TIMINGS") {
         const { businessDate } = await readClock(tx, m.mess.timeZone, options);
@@ -550,7 +550,7 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   async function requestPass(tx: Tx, now: Date, inboundId: string, userId: string | null, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "PASS_NOT_ALLOWED";
     const memberships = await tx.messMember.findMany({
-      where: { ...inMess(scope), userId, ...whatsAppEligibleWhere, mess: { status: "ACTIVE" } },
+      where: { ...inMess(scope), userId, ...whatsAppEligibleWhere, mess: { status: { not: "SUSPENDED" } } },
       orderBy: [{ messId: "asc" }],
       select: { id: true, messId: true, mess: { select: { timeZone: true } } },
     });

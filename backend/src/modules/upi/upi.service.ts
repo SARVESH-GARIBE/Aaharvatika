@@ -197,7 +197,7 @@ export function createUpiService(prisma: PrismaClient, ledger: Pick<LedgerServic
         where: { tokenHash: hashToken(token) },
         select: { messId: true, memberId: true, expiresAt: true, mess: { select: { status: true } }, member: { select: { wrongNumberAt: true } } },
       });
-      if (!link || link.expiresAt <= new Date() || link.mess.status !== "ACTIVE" || link.member.wrongNumberAt) throw LINK_INVALID();
+      if (!link || link.expiresAt <= new Date() || link.mess.status === "SUSPENDED" || link.member.wrongNumberAt) throw LINK_INVALID();
       try {
         return await bill({ messId: link.messId, membershipId: "bill-link", role: "STUDENT", permissions: [] }, link.memberId);
       } catch (err) {

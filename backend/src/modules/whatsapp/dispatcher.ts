@@ -8,6 +8,8 @@ import { fromDbDate, versionsOf, windowsOf } from "../menus/menu-read.js";
 import { assertClockSeamAllowed, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
 import { canReceiveWhatsApp } from "../students/eligibility.js";
 import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "./domain.js";
+import { readFees } from "../fee-reminders/fee-reminders.service.js";
+import { feeSentence } from "../fee-reminders/text.js";
 import { createNotifications } from "../notifications/notify.js";
 import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
 import { asSenders, type WhatsAppSenders } from "./senders.js";
@@ -40,7 +42,7 @@ interface ClaimedRow {
   id: string;
   mess_id: string;
   member_id: string;
-  kind: "OPT_IN_CONFIRMED" | "MEAL_PASS" | "PASS_UNAVAILABLE" | "COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "STUDENT_INFO";
+  kind: "OPT_IN_CONFIRMED" | "MEAL_PASS" | "PASS_UNAVAILABLE" | "COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "STUDENT_INFO" | "FEE_REMINDER";
   date: Date | null;
   meal_type_id: string | null;
   detail: string | null;
@@ -99,7 +101,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
         mess: { select: { name: true, status: true, timeZone: true } },
       },
     });
-    const allowed = member && canReceiveWhatsApp(member) && member.mess.status === "ACTIVE" && member.user.status === "ACTIVE" && member.user.phone;
+    const allowed = member && canReceiveWhatsApp(member) && member.mess.status !== "SUSPENDED" && member.user.status === "ACTIVE" && member.user.phone;
     if (!member || !allowed) {
       await finish(row.id, { status: "CANCELLED", cancelledAt: now, detail: member?.whatsappOptedOutAt ? "OPTED_OUT" : "NOT_ALLOWED" });
       result.cancelled += 1;
@@ -163,6 +165,17 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
       }
       const text = await info.render({ messId: row.mess_id, memberId: row.member_id, messName: member.mess.name, topic: row.info_topic, date: row.date ? fromDbDate(row.date) : null });
       message = { kind: "STUDENT_INFO", to, messName: member.mess.name, text };
+    } else if (row.kind === "FEE_REMINDER") {
+      // Built now from the live ledger: a student who has paid since the click is not reminded.
+      const month = fromDbDate(row.date as Date).slice(0, 7);
+      const [fee] = await readFees(prisma, row.mess_id, month, row.member_id);
+      if (!fee) {
+        await finish(row.id, { status: "CANCELLED", cancelledAt: now, detail: "NOT_DUE" });
+        result.cancelled += 1;
+        return;
+      }
+      const who = await prisma.messMember.findFirst({ where: { messId: row.mess_id, id: row.member_id }, select: { displayName: true } });
+      message = { kind: "FEE_REMINDER", to, messName: member.mess.name, studentName: who?.displayName ?? "", month, sentence: feeSentence(fee.charged > 0n ? Number(fee.charged) : null, Number(fee.balance)) };
     } else if (row.kind === "PASS_UNAVAILABLE") {
       message = { kind: "PASS_UNAVAILABLE", to, messName: member.mess.name, reason: row.detail ?? "UNAVAILABLE" };
     } else {

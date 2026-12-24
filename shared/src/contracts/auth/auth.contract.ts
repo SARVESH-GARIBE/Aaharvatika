@@ -87,11 +87,19 @@ export interface MembershipSummary {
   role: (typeof MESS_ROLES)[number];
 }
 
+/** Interface languages: English, Marathi, Hindi. */
+export const LANGUAGES = ["en", "mr", "hi"] as const;
+export type Language = (typeof LANGUAGES)[number];
+export const updateLanguageSchema = z.object({ language: z.enum(LANGUAGES) });
+export type UpdateLanguageRequest = z.infer<typeof updateLanguageSchema>;
+
 /** Body of GET /auth/me and of successful register/login responses. */
 export interface CurrentUserResponse {
   /** True for the shared, read-only demo account. */
   demo?: boolean;
   user: PublicUser;
+  /** The signed-in person's own interface language (never another user's). */
+  language: Language;
   memberships: MembershipSummary[];
 }
 

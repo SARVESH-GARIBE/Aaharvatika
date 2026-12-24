@@ -13,8 +13,8 @@ describe("decideKitchenMess (which mess a kitchen request is for)", () => {
   it("more than one → ambiguous, never a guess (the database allows only one; this is the defensive answer)", () => {
     expect(decideKitchenMess([row(), row({ id: "m2", messId: "b" })])).toEqual({ ok: false, error: "KITCHEN_MESS_AMBIGUOUS" });
   });
-  it("a suspended or pending mess is refused", () => {
+  it("a suspended mess is refused; a legacy pending one is served (there is no approval step)", () => {
     expect(decideKitchenMess([row({ messStatus: "SUSPENDED" })])).toEqual({ ok: false, error: "MESS_SUSPENDED" });
-    expect(decideKitchenMess([row({ messStatus: "PENDING" })])).toEqual({ ok: false, error: "MESS_NOT_ACTIVE" });
+    expect(decideKitchenMess([row({ messStatus: "PENDING" })])).toMatchObject({ ok: true });
   });
 });

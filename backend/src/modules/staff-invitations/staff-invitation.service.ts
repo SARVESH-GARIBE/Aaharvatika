@@ -106,7 +106,7 @@ export function createStaffInvitationService(prisma: PrismaClient, options: { cl
     async publicInfo(token: string): Promise<PublicStaffInvitationResponse> {
       const row = await byToken(token);
       check(row, now());
-      if (row!.mess.status !== "ACTIVE") throw INVALID();
+      if (row!.mess.status === "SUSPENDED") throw INVALID();
       return { messName: row!.mess.name, role: row!.role, inviteeName: row!.name, expiresAt: row!.expiresAt.toISOString() };
     },
 
@@ -123,7 +123,6 @@ export function createStaffInvitationService(prisma: PrismaClient, options: { cl
           check(invitation, at);
           await tx.$queryRaw`SELECT 1 FROM messes WHERE id = ${invitation.messId}::uuid FOR UPDATE`;
           if (invitation.mess.status === "SUSPENDED") throw new AppError(403, "MESS_SUSPENDED", "This mess has been suspended");
-          if (invitation.mess.status !== "ACTIVE") throw AppError.messNotActive();
 
           const user = await tx.user.findUnique({ where: { id: actor.userId }, select: { id: true, status: true, email: true, passwordHash: true } });
           // A dashboard account only: the public demo account and phone-only identities (students) can never be staff.

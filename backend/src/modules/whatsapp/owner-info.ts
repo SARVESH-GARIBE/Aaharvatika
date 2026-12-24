@@ -67,7 +67,7 @@ export interface OwnerAccess {
  */
 export async function loadOwnerAccesses(prisma: Pick<PrismaClient, "messMember">, userId: string): Promise<OwnerAccess[]> {
   const rows = await prisma.messMember.findMany({
-    where: { userId, role: "MESSWALA", deactivatedAt: null, wrongNumberAt: null, user: { status: "ACTIVE" }, mess: { status: "ACTIVE" } },
+    where: { userId, role: "MESSWALA", deactivatedAt: null, wrongNumberAt: null, user: { status: "ACTIVE" }, mess: { status: { not: "SUSPENDED" } } },
     select: { id: true, messId: true, role: true, mess: { select: { name: true } } },
     orderBy: [{ mess: { name: "asc" } }, { messId: "asc" }],
   });

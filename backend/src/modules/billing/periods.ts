@@ -102,8 +102,21 @@ export async function lockMealSlot(tx: Tx, messId: string, date: string, mealTyp
  * REFUSED with 409 NO_OPEN_CYCLE: the messwala opens the month first. Every ledger entry belongs to a cycle.
  * Takes L1 of the target month shared, re-reading until stable (a close may move the target forward: ascending).
  */
-export async function lockPostingCycle(tx: Tx, messId: string, businessDate: string): Promise<string> {
+export async function lockPostingCycle(tx: Tx, messId: string, businessDate: string, month?: string): Promise<string> {
   const held = new Set<string>();
+  if (month !== undefined) {
+    // Only the demo-data import names a month (its fees belong to the PDF's month, which may be ahead of today). The month must
+    // already be open and not before the business date; the database re-checks that the cycle is open and its lock is held.
+    for (;;) {
+      const target = (await readCycles(tx, messId)).find((c) => c.month === month);
+      if (!target || target.state !== "OPEN" || target.periodEnd < businessDate) {
+        throw new AppError(409, "BILLING_MONTH_NOT_OPEN", `The billing month ${month} is not open. Open it under Billing first`, { month });
+      }
+      if (held.has(target.month)) return target.id;
+      await lockPeriodShared(tx, messId, target.month);
+      held.add(target.month);
+    }
+  }
   for (;;) {
     const target = postingCycle(await readCycles(tx, messId), businessDate);
     if (!target) {

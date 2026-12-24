@@ -42,6 +42,8 @@ describe("viewing a day", () => {
     api.on("GET", DAY_API(), () => new Promise((resolve) => (release = () => resolve(ok(dayView())))));
     renderApp(dayPage());
     expect(await screen.findByText("Loading the day's menus…")).toBeTruthy();
+    // The loading text can show before the request has started; releasing before then would do nothing and the day would never load.
+    await waitFor(() => expect(release).toBeDefined());
     release?.();
 
     expect(await screen.findByRole("heading", { level: 1, name: /Tue.*8.*Dec.*2026/ })).toBeTruthy();

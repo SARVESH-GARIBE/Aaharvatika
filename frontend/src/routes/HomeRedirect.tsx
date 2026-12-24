@@ -2,15 +2,20 @@ import { Link, Navigate } from "react-router";
 import { Alert } from "../components/ui/Alert";
 import { buttonClass } from "../components/ui/styles";
 import { useMe } from "../features/auth/auth.hooks";
+import { useStudentMe } from "../features/student-auth/student-auth.hooks";
+import { ListSkeleton } from "../components/ui/Skeleton";
 
 /**
  * "/" → a messwala's first mess (its dashboard); kitchen staff go to the Kitchen Staff
- * Interface; an account with no mess yet can create one.
+ * Interface; a delivery partner is pointed to the app; a student (a session with no staff role but a student membership
+ * the SERVER confirms) goes to /student; an account with nothing yet can create a mess.
  */
 export function HomeRedirect() {
   const memberships = useMe().data?.memberships ?? [];
+  // Only asked when there is no staff role: the answer comes from the server, never from anything the browser holds.
+  const student = useStudentMe({ enabled: memberships.length === 0 });
   const messwala = memberships.find((m) => m.role === "MESSWALA");
-  if (messwala) return <Navigate to={`/m/${encodeURIComponent(messwala.messId)}/${messwala.messStatus === "PENDING" ? "setup" : "students"}`} replace />;
+  if (messwala) return <Navigate to={`/m/${encodeURIComponent(messwala.messId)}/students`} replace />;
   if (memberships.some((m) => m.role === "KITCHEN_STAFF")) return <Navigate to="/kitchen/menu" replace />;
   if (memberships.some((m) => m.role === "DELIVERY_PARTNER")) {
     return (
@@ -21,6 +26,8 @@ export function HomeRedirect() {
       </div>
     );
   }
+  if (memberships.length === 0 && student.isPending) return <div className="mx-auto max-w-md p-6"><ListSkeleton label="Loading your account" rows={2} /></div>;
+  if (student.data && student.data.memberships.length > 0) return <Navigate to="/student" replace />;
   return (
     <div className="mx-auto max-w-md p-6">
       <Alert tone="info" title="No mess yet">

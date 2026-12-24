@@ -8,6 +8,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useToast } from "../../components/ui/Toast";
 import { can } from "../../features/auth/permissions";
+import { useDemoImportStatus } from "../../features/demo-import/demo-import.api";
 import { EnrollStudentDialog } from "../../features/students/EnrollStudentDialog";
 import { hasActiveFilters, PAGE_SIZE, parseListState, toSearchParams, type ListState } from "../../features/students/list-state";
 import { Pagination } from "../../features/students/Pagination";
@@ -41,6 +42,7 @@ export function StudentsPage() {
   const canView = can(role, PERMISSIONS.STUDENTS_VIEW);
   const canManage = can(role, PERMISSIONS.STUDENTS_MANAGE);
   const active = messStatus === "ACTIVE";
+  const demoImport = useDemoImportStatus(messId).data;
   const students = useStudents(messId, state, canView && active);
 
   /** Any change except the page number goes back to page 1. */
@@ -74,6 +76,11 @@ export function StudentsPage() {
               <UploadIcon className="size-[1.0625rem]" />
               Import CSV
             </Link>
+            {demoImport?.enabled && demoImport.eligible ? (
+              <Link to={`/m/${encodeURIComponent(messId)}/demo-import`} className={buttonClass("secondary")}>
+                Import Full Dataset
+              </Link>
+            ) : null}
             <Button variant="primary" onClick={() => setAdding(true)}>
               <PlusIcon className="size-[1.0625rem]" strokeWidth="2.2" />
               Add student

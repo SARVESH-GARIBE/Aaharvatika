@@ -15,13 +15,23 @@ import { NotificationBell } from "../../features/notifications/NotificationBell"
 import { useMess } from "../../routes/mess-context";
 import { RouteFallback } from "../../routes/lazy-page";
 import { UnsavedChangesProvider } from "../../routes/unsaved-changes";
+import { I18nProvider, useT } from "../../i18n";
 import { MessSwitcher } from "./MessSwitcher";
 import { SectionTabs, SidebarNav } from "./SidebarNav";
 
-const ROLE_LABEL = { MESSWALA: "Messwala", KITCHEN_STAFF: "Kitchen staff", DELIVERY_PARTNER: "Delivery partner", STUDENT: "Student" } as const;
-
-/** The Messwala Panel frame: which mess, where to go, who is signed in. */
+/** The Messwala Panel frame, in the signed-in person's own language (from the server, never from another user). */
 export function MesswalaLayout() {
+  const me = useMe();
+  return (
+    <I18nProvider language={me.data?.language ?? "en"}>
+      <MesswalaFrame />
+    </I18nProvider>
+  );
+}
+
+/** Which mess, where to go, who is signed in. */
+function MesswalaFrame() {
+  const t = useT();
   const { membership } = useMess();
   const me = useMe();
   const navigate = useNavigate();
@@ -76,7 +86,7 @@ export function MesswalaLayout() {
   const signOut = () =>
     logout.mutate(undefined, {
       onSettled: () => void navigate("/login", { replace: true }),
-      onError: () => toast.show("error", "Could not reach the server. You may still be signed in on the server."),
+      onError: () => toast.show("error", t("layout.signOutFailed")),
     });
 
   // Kitchen staff never use the Messwala Panel: an /m/… address for a kitchen membership goes to the kitchen.
@@ -86,7 +96,7 @@ export function MesswalaLayout() {
     // Main navigation asks before leaving a screen with unsaved edits (e.g. the template editor).
     <UnsavedChangesProvider>
       <a href="#main-content" className="sr-only rounded-full bg-white text-sm font-medium text-charcoal shadow-raised focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[60] focus:px-5 focus:py-2.5">
-        Skip to content
+        {t("layout.skipToContent")}
       </a>
       <div className="min-h-[calc(100vh-var(--demo-space,0px))] bg-cream lg:pl-[16.5rem]">
         {navOpen ? <div aria-hidden="true" className="fixed inset-0 z-30 animate-fade-in bg-charcoal/40 lg:hidden" onClick={() => setNavOpen(false)} /> : null}
@@ -100,13 +110,13 @@ export function MesswalaLayout() {
           <div className="flex h-18 shrink-0 items-center gap-2.5 px-5">
             <LogoMark className="size-9.5" />
             <span className="font-display text-[1.3rem] font-semibold tracking-tight text-charcoal">Aaharvatika</span>
-            <button type="button" aria-label="Close menu" onClick={() => setNavOpen(false)} className="ml-auto grid size-9 place-items-center rounded-full text-slate-500 transition-colors hover:bg-charcoal/5 hover:text-charcoal lg:hidden">
+            <button type="button" aria-label={t("layout.closeMenu")} onClick={() => setNavOpen(false)} className="ml-auto grid size-9 place-items-center rounded-full text-slate-500 transition-colors hover:bg-charcoal/5 hover:text-charcoal lg:hidden">
               <CloseIcon />
             </button>
           </div>
 
           {/* Which mess is being managed: a card at the top of the sidebar. */}
-          <div role="group" aria-label="Current mess" className="mx-3.5 mb-3 shrink-0 rounded-[1.125rem] border border-[#efe6da] bg-cream p-2">
+          <div role="group" aria-label={t("layout.currentMess")} className="mx-3.5 mb-3 shrink-0 rounded-[1.125rem] border border-[#efe6da] bg-cream p-2">
             <MessSwitcher />
           </div>
 
@@ -116,19 +126,19 @@ export function MesswalaLayout() {
           {/* The signed-in account: compact, with sign-out beside it. */}
           <div className="shrink-0 border-t border-[#efe6da] p-3">
             <div className="flex items-center gap-2.5 rounded-xl px-2.5 py-2">
-              <Link to={`${base}/profile`} title="Profile & Settings" aria-label={`Profile & Settings for ${name}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg hover:opacity-80">
+              <Link to={`${base}/profile`} title={t("nav.profile")} aria-label={t("layout.profileFor", { name })} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg hover:opacity-80">
                 <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-600 text-sm font-semibold text-white">
                   {initials(name)}
                 </span>
                 <span className="min-w-0 flex-1 leading-tight">
                   <span className="block truncate text-sm font-medium text-charcoal">{name}</span>
-                  <span className="block truncate text-xs text-slate-500">{ROLE_LABEL[membership.role]}</span>
+                  <span className="block truncate text-xs text-slate-500">{t(`role.${membership.role}`)}</span>
                 </span>
               </Link>
               <button
                 type="button"
-                aria-label="Sign out"
-                title="Sign out"
+                aria-label={t("layout.signOut")}
+                title={t("layout.signOut")}
                 disabled={logout.isPending}
                 aria-busy={logout.isPending || undefined}
                 onClick={signOut}
@@ -144,7 +154,7 @@ export function MesswalaLayout() {
           <div className="mx-auto flex min-h-16 max-w-[77.5rem] items-center gap-x-2 px-3 py-2.5 sm:gap-x-3 sm:px-8">
             <button
               type="button"
-              aria-label="Open menu"
+              aria-label={t("layout.openMenu")}
               aria-controls="app-sidebar"
               aria-expanded={navOpen}
               onClick={() => setNavOpen(true)}
@@ -157,16 +167,16 @@ export function MesswalaLayout() {
             {can(membership.role, PERMISSIONS.STUDENTS_VIEW) && membership.messStatus === "ACTIVE" ? <HeaderSearch base={base} /> : null}
 
             <div className="ml-auto flex items-center gap-1.5">
-              {me.data?.demo ? <span className="rounded-full bg-warning-700 px-2.5 py-1 text-[0.6875rem] font-bold whitespace-nowrap text-white">DEMO · read-only</span> : null}
+              {me.data?.demo ? <span className="rounded-full bg-warning-700 px-2.5 py-1 text-[0.6875rem] font-bold whitespace-nowrap text-white">{t("layout.demoBadge")}</span> : null}
               {/* A suspended mess refuses every request, so there is nothing to show. */}
               {membership.messStatus === "SUSPENDED" ? null : (
                 <NotificationBell key={membership.messId} messId={membership.messId} centreHref={`/m/${membership.messId}/notifications`} />
               )}
               <Menu
-                label={`Account menu for ${name || "you"}`}
+                label={t("layout.accountMenuFor", { name: name || t("layout.you") })}
                 items={[
-                  { label: "Profile & Settings", onSelect: () => void navigate(`${base}/profile`) },
-                  { label: logout.isPending ? "Signing out…" : "Sign out", onSelect: signOut, disabled: logout.isPending, danger: true },
+                  { label: t("nav.profile"), onSelect: () => void navigate(`${base}/profile`) },
+                  { label: logout.isPending ? t("layout.signingOut") : t("layout.signOut"), onSelect: signOut, disabled: logout.isPending, danger: true },
                 ]}
               >
                 <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-brand-600 text-[0.6875rem] font-semibold text-white">

@@ -13,6 +13,7 @@ const lastQuery = (api: ReturnType<typeof signedIn>) => listCalls(api).at(-1)?.q
 function setup(items = [student()], extra?: Parameters<typeof listOf>[1]) {
   const api = signedIn();
   api.on("GET", LIST, ok(listOf(items, extra)));
+  api.on("GET", `/messes/${MESS_A}/demo-import/status`, ok({ enabled: false, eligible: false }));
   return api;
 }
 
@@ -27,6 +28,7 @@ describe("student list: showing students", () => {
     renderApp(PATH);
 
     expect(await screen.findByText("Loading students…")).toBeTruthy();
+    await waitFor(() => expect(release).toBeDefined()); // the loading text can show before the request starts
     release?.();
 
     const rows = await screen.findAllByRole("listitem");

@@ -12,10 +12,14 @@ import { cardClass, fieldErrorClass, hintClass, inputClass, labelClass, linkClas
 import { useToast } from "../../components/ui/Toast";
 import { changePassword, getProfile, updateProfile } from "../../features/auth/auth.api";
 import { useMe } from "../../features/auth/auth.hooks";
+import { useDemoImportStatus } from "../../features/demo-import/demo-import.api";
 import { UpiSettings } from "../../features/upi/UpiSettings";
 import { useMessProfile } from "../../features/mess/mess.queries";
 import { describeError } from "../../lib/errors";
 import { ME_KEY } from "../../lib/query-client";
+import { LANGUAGES, type Language } from "@aaharvatika/shared";
+import { useSetLanguage } from "../../features/language/language.hooks";
+import { translator, useI18n, useT } from "../../i18n";
 import { useMess } from "../../routes/mess-context";
 import { CityPicker } from "./SetupPages";
 
@@ -23,10 +27,12 @@ const PROFILE_KEY = ["profile"] as const;
 
 /** The messwala's own details, the mess's details and where each setting lives. Only server-supported fields are editable. */
 export function ProfilePage() {
+  const t = useT();
   const { membership } = useMess();
   const me = useMe().data;
   const demo = me?.demo === true;
   const base = `/m/${encodeURIComponent(membership.messId)}`;
+  const demoImport = useDemoImportStatus(membership.messId).data;
   const profile = useQuery({ queryKey: PROFILE_KEY, queryFn: () => getProfile() });
   const mess = useMessProfile(membership.messId);
   const suspended = membership.messStatus === "SUSPENDED";
@@ -34,7 +40,7 @@ export function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <PageHeader title="Profile & Settings" />
+      <PageHeader title={t("nav.profile")} />
 
       <div className={`${cardClass} overflow-hidden`}>
         <div aria-hidden="true" className="h-1.5 bg-brand-600" />
@@ -45,7 +51,7 @@ export function ProfilePage() {
           <div className="min-w-0">
             <p className="truncate text-lg font-semibold text-charcoal">{name}</p>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600">
-              <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">Messwala</span>
+              <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">{t("role.MESSWALA")}</span>
               <span className="min-w-0 break-words">{membership.messName}</span>
             </div>
           </div>
@@ -53,14 +59,16 @@ export function ProfilePage() {
       </div>
 
       {demo ? (
-        <Alert tone="info" title="Demo account">
-          This shared account is read-only: you can look at every setting, but nothing can be saved.
+        <Alert tone="info" title={t("profile.demoTitle")}>
+          {t("profile.demoText")}
         </Alert>
       ) : null}
 
-      <Section title="Personal details" icon={UsersIcon} description="Who you are in Aaharvatika.">
+      <LanguageSection demo={demo} />
+
+      <Section title={t("profile.personal")} icon={UsersIcon} description={t("profile.personalDesc")}>
         {profile.isPending ? (
-          <ListSkeleton label="Loading your details…" rows={2} />
+          <ListSkeleton label={t("profile.loadingDetails")} rows={2} />
         ) : profile.isError ? (
           <Failure error={profile.error} retry={() => void profile.refetch()} />
         ) : (
@@ -68,18 +76,18 @@ export function ProfilePage() {
             <NameForm saved={profile.data.name} disabled={demo} />
             <ReadOnly
               rows={[
-                ["Email", profile.data.email ?? "Not set"],
-                ["Phone", profile.data.phone ?? "Not set"],
+                [t("profile.email"), profile.data.email ?? t("common.notSet")],
+                [t("profile.phone"), profile.data.phone ?? t("common.notSet")],
               ]}
-              note="Your sign-in email and phone cannot be changed here. Profile photos are not supported yet."
+              note={t("profile.readOnlyNote")}
             />
           </>
         )}
       </Section>
 
-      <Section title="Mess details" icon={SettingsIcon} description="The mess you manage.">
+      <Section title={t("profile.mess")} icon={SettingsIcon} description={t("profile.messDesc")}>
         {mess.isPending ? (
-          <ListSkeleton label="Loading the mess details…" rows={2} />
+          <ListSkeleton label={t("profile.loadingMess")} rows={2} />
         ) : mess.isError ? (
           <Failure error={mess.error} retry={() => void mess.refetch()} />
         ) : (
@@ -87,39 +95,39 @@ export function ProfilePage() {
             {suspended || demo ? null : <CityPicker messId={membership.messId} />}
             <ReadOnly
               rows={[
-                ["Mess name", mess.data.name],
-                ["Status", mess.data.status.charAt(0) + mess.data.status.slice(1).toLowerCase()],
-                ["Time zone", mess.data.timeZone],
-                ...(suspended || demo ? [["City", mess.data.city ?? "Not set"] as [string, string]] : []),
+                [t("profile.messName"), mess.data.name],
+                [t("profile.status"), t(`profile.status${mess.data.status}`)],
+                [t("profile.timeZone"), mess.data.timeZone],
+                ...(suspended || demo ? [[t("profile.city"), mess.data.city ?? t("common.notSet")] as [string, string]] : []),
               ]}
-              note="A street address and contact number for the mess are not stored yet. The name cannot be changed here."
+              note={t("profile.messNote")}
             />
           </>
         )}
       </Section>
 
-      <Section title="UPI payments" icon={WalletIcon} description="Students scan a QR code and pay you directly. Aaharvatika never holds their money.">
-        {suspended ? <p className="text-sm text-slate-600">This mess is suspended.</p> : <UpiSettings messId={membership.messId} disabled={demo} />}
+      <Section title={t("profile.upi")} icon={WalletIcon} description={t("profile.upiDesc")}>
+        {suspended ? <p className="text-sm text-slate-600">{t("profile.suspended")}</p> : <UpiSettings messId={membership.messId} disabled={demo} />}
       </Section>
 
-      <Section title="Security" icon={ShieldIcon} description="Changing your password signs out your other devices.">
+      <Section title={t("profile.security")} icon={ShieldIcon} description={t("profile.securityDesc")}>
         <PasswordForm disabled={demo} />
       </Section>
 
-      <Section title="Notification preferences" icon={BellIcon} description="There are no notification settings yet: every notification for the mess is shown.">
+      <Section title={t("profile.notifPrefs")} icon={BellIcon} description={t("profile.notifPrefsDesc")}>
         <Link to={`${base}/notifications`} className={`${linkClass} inline-block text-sm`}>
-          Open notifications
+          {t("profile.openNotifications")}
         </Link>
       </Section>
 
-      <Section title="Account and operational preferences" icon={SlidersIcon} description="Each setting is edited on its own page.">
+      <Section title={t("profile.operational")} icon={SlidersIcon} description={t("profile.operationalDesc")}>
         <ul className="grid gap-2 sm:grid-cols-2">
           {[
-            ["setup", "Mess setup", "Meal types, service times and time zone"],
-            ["whatsapp", "WhatsApp", "Connect your mess's own WhatsApp number"],
-            ["menus/templates", "Menu templates", "Weekly menus and the default template"],
-            ["closures", "Closures and holidays", "Days and meals when the mess is closed"],
-            ["billing/policy", "Billing policy", "Skip and closure credits"],
+            ["setup", t("nav.messSetup"), t("profile.linkSetup")],
+            ["whatsapp", t("nav.whatsapp"), t("profile.linkWhatsapp")],
+            ["menus/templates", t("nav.menuTemplates"), t("profile.linkTemplates")],
+            ["closures", t("nav.closures"), t("profile.linkClosures")],
+            ["billing/policy", t("nav.billingPolicy"), t("profile.linkPolicy")],
           ].map(([path, label, what]) => (
             <li key={path}>
               <Link to={`${base}/${path}`} className="block h-full rounded-xl border border-line px-3.5 py-3 text-sm transition-colors hover:border-brand-600 hover:bg-brand-50">
@@ -130,6 +138,13 @@ export function ProfilePage() {
           ))}
         </ul>
       </Section>
+      {demoImport?.enabled && demoImport.eligible && !demo ? (
+        <Section title="Demo data" icon={SlidersIcon} description="Fill this demo mess from the fictional demo PDF. Nothing is sent to anyone.">
+          <Link to={`${base}/demo-import`} className="inline-flex min-h-11 items-center rounded-xl bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700">
+            Import Demo Data (PDF)
+          </Link>
+        </Section>
+      ) : null}
     </div>
   );
 }
@@ -158,9 +173,10 @@ function Section({ title, description, icon: Icon, children }: { title: string; 
 
 /** Values that cannot be edited here: a tinted, dashed panel, so they never look like form fields. */
 function ReadOnly({ rows, note }: { rows: [string, string][]; note: string }) {
+  const t = useT();
   return (
     <div className="rounded-xl border border-dashed border-line-strong bg-canvas p-3.5">
-      <p className="mb-2 text-[0.6875rem] font-semibold tracking-wider text-slate-500 uppercase">Read only</p>
+      <p className="mb-2 text-[0.6875rem] font-semibold tracking-wider text-slate-500 uppercase">{t("profile.readOnly")}</p>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         {rows.map(([term, value]) => (
           <div key={term} className="min-w-0">
@@ -175,15 +191,17 @@ function ReadOnly({ rows, note }: { rows: [string, string][]; note: string }) {
 }
 
 function Failure({ error, retry }: { error: unknown; retry: () => void }) {
+  const t = useT();
   return (
     <div className="space-y-2">
       <Alert tone="error">{describeError(error).message}</Alert>
-      <Button onClick={retry}>Try again</Button>
+      <Button onClick={retry}>{t("common.tryAgain")}</Button>
     </div>
   );
 }
 
 function NameForm({ saved, disabled }: { saved: string; disabled: boolean }) {
+  const t = useT();
   const client = useQueryClient();
   const toast = useToast();
   const [name, setName] = useState(saved);
@@ -194,14 +212,14 @@ function NameForm({ saved, disabled }: { saved: string; disabled: boolean }) {
       client.setQueryData(PROFILE_KEY, profile);
       setName(profile.name);
       void client.invalidateQueries({ queryKey: ME_KEY }); // the sidebar shows the name
-      toast.show("success", "Your name was saved.");
+      toast.show("success", t("profile.nameSaved"));
     },
   });
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const parsed = updateProfileSchema.safeParse({ name });
-    setInvalid(parsed.success ? null : (parsed.error.issues[0]?.message ?? "Enter your name"));
+    setInvalid(parsed.success ? null : t("profile.nameRequired"));
     if (parsed.success) save.mutate(parsed.data);
   }
 
@@ -210,19 +228,19 @@ function NameForm({ saved, disabled }: { saved: string; disabled: boolean }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-56 flex-1">
           <label htmlFor="profile-name" className={labelClass}>
-            Name
+            {t("profile.name")}
           </label>
           <input id="profile-name" autoComplete="name" value={name} disabled={disabled} onChange={(e) => setName(e.target.value)} aria-invalid={invalid ? true : undefined} className={inputClass} />
         </div>
         <Button type="submit" variant="primary" loading={save.isPending} disabled={disabled || name.trim() === saved} className="w-full sm:w-auto">
-          Save name
+          {t("profile.saveName")}
         </Button>
       </div>
       {invalid ? <p className={fieldErrorClass}>{invalid}</p> : null}
       {name.trim() !== saved && !save.isPending ? (
-        <p className="text-xs font-medium text-brand-700">Unsaved changes</p>
+        <p className="text-xs font-medium text-brand-700">{t("common.unsavedChanges")}</p>
       ) : save.isSuccess ? (
-        <p className="text-xs font-medium text-success-900">Saved</p>
+        <p className="text-xs font-medium text-success-900">{t("common.saved")}</p>
       ) : null}
       {save.isError ? <Alert tone="error">{describeError(save.error).message}</Alert> : null}
     </form>
@@ -232,6 +250,7 @@ function NameForm({ saved, disabled }: { saved: string; disabled: boolean }) {
 const EMPTY = { currentPassword: "", newPassword: "", confirm: "" };
 
 function PasswordForm({ disabled }: { disabled: boolean }) {
+  const t = useT();
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState<Partial<typeof EMPTY>>({});
   const save = useMutation({
@@ -244,7 +263,7 @@ function PasswordForm({ disabled }: { disabled: boolean }) {
     const parsed = changePasswordSchema.safeParse(values);
     const next: Partial<typeof EMPTY> = {};
     if (!parsed.success) for (const issue of parsed.error.issues) next[issue.path[0] as keyof typeof EMPTY] ??= issue.message;
-    if (values.newPassword !== values.confirm) next.confirm = "The two new passwords do not match";
+    if (values.newPassword !== values.confirm) next.confirm = t("profile.passwordMismatch");
     setErrors(next);
     if (parsed.success && !next.confirm) save.mutate(parsed.data);
   }
@@ -261,14 +280,45 @@ function PasswordForm({ disabled }: { disabled: boolean }) {
 
   return (
     <form noValidate onSubmit={submit} className="max-w-sm space-y-3">
-      {field("currentPassword", "Current password", "current-password")}
-      {field("newPassword", "New password", "new-password")}
-      {field("confirm", "Repeat new password", "new-password")}
+      {field("currentPassword", t("profile.currentPassword"), "current-password")}
+      {field("newPassword", t("profile.newPassword"), "new-password")}
+      {field("confirm", t("profile.repeatPassword"), "new-password")}
       {save.isError ? <Alert tone="error">{describeError(save.error).message}</Alert> : null}
-      {save.isSuccess ? <p className="text-sm font-medium text-success-900">Password changed. Other devices were signed out.</p> : null}
+      {save.isSuccess ? <p className="text-sm font-medium text-success-900">{t("profile.passwordChanged")}</p> : null}
       <Button type="submit" variant="primary" loading={save.isPending} disabled={disabled} className="w-full sm:w-auto">
-        Change password
+        {t("profile.changePassword")}
       </Button>
     </form>
+  );
+}
+
+/** Each person's own language: shown at once, kept on the server for their next sign-in on any device. */
+function LanguageSection({ demo }: { demo: boolean }) {
+  const t = useT();
+  const { language } = useI18n();
+  const toast = useToast();
+  const change = useSetLanguage((chosen) => (demo ? undefined : toast.show("error", translator(chosen)("language.saveFailed"))));
+  return (
+    <Section title={t("language.title")} icon={SlidersIcon} description={t("language.desc")}>
+      <div className="max-w-xs">
+        <label htmlFor="ui-language" className={labelClass}>
+          {t("language.label")}
+        </label>
+        <select
+          id="ui-language"
+          className={inputClass}
+          value={language}
+          onChange={(e) => change.mutate(e.target.value as Language, { onSuccess: (_r, chosen) => toast.show("success", translator(chosen)("language.saved")) })}
+        >
+          {LANGUAGES.map((code) => (
+            // Each language is named in itself, so a person can always find their own.
+            <option key={code} value={code} lang={code}>
+              {t(`language.${code}`)}
+            </option>
+          ))}
+        </select>
+        {demo ? <p className={hintClass}>{t("language.demoNote")}</p> : null}
+      </div>
+    </Section>
   );
 }

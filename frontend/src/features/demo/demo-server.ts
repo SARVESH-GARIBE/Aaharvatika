@@ -407,6 +407,7 @@ on("GET", "/auth/me", (): CurrentUserResponse => {
   const role = demoRole()!;
   return {
     user: { id: id(40, role === "MESSWALA" ? 1 : 2), email: "demo@demo.invalid", name: role === "MESSWALA" ? OWNER_NAME : `${STAFF_NAMES[0]} (demo)` },
+    language: "en",
     memberships: [{ messId: MESS_ID, messName: MESS_NAME, messStatus: "ACTIVE", role }],
   };
 });

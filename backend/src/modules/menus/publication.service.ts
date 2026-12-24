@@ -243,7 +243,7 @@ export function createPublicationService(prisma: PrismaClient, options: Publicat
   async function lockedForPublishing<T>(tenant: TenantContext, actor: Actor, work: (ctx: MenuTxContext) => Promise<T>): Promise<T> {
     return withMessLock(prisma, tenant, actor.userId, options, async (ctx) => {
       // withMessLock admits a PENDING mess (setup); publishing and withdrawing need an ACTIVE one.
-      if (ctx.messStatus !== "ACTIVE") throw MESS_NOT_ACTIVE();
+      if (ctx.messStatus === "SUSPENDED") throw MESS_NOT_ACTIVE();
       await ctx.tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`);
       return work(ctx);
     });

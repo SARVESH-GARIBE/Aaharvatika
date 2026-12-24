@@ -524,14 +524,13 @@ describe("billing access", () => {
     expect((await as(boss).get(`${billing()}/plans/not-a-uuid`)).status).toBe(404);
   });
 
-  it("billing setup works while the mess is PENDING; subscriptions need an ACTIVE mess", async () => {
+  it("a legacy PENDING mess is treated as active: setup and subscriptions both work", async () => {
     const messC = await createMess(boss, "Chulha Mess", false);
     expect((await as(boss).post(`${billing(messC)}/policy`, POLICY())).status).toBe(201);
     const lunchC = (await prisma.mealType.findFirstOrThrow({ where: { messId: messC, name: "Lunch" } })).id;
     expect((await as(boss).post(`${billing(messC)}/plans`, { ...P2(), meals: [{ mealTypeId: lunchC, ratePaise: 5_000, weekdays: EVERY_DAY }] })).status).toBe(201);
     const subs = await as(boss).get(`${billing(messC)}/subscriptions`);
-    expect(subs.status).toBe(403);
-    expect(subs.body.error.code).toBe("MESS_NOT_ACTIVE");
+    expect(subs.status).toBe(200);
   });
 });
 

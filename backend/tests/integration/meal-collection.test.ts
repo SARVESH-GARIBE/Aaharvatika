@@ -175,9 +175,9 @@ describe("issuing a meal pass", () => {
     expect(await prisma.mealPass.count()).toBe(2);
   });
 
-  it("is refused for a pending or suspended mess", async () => {
+  it("is refused for a suspended mess (a legacy PENDING one is treated as active)", async () => {
     await setMessStatus(prisma, messA, "PENDING");
-    expect(await refusalOf(issue())).toBe("MESS_NOT_ACTIVE");
+    expect(await refusalOf(issue())).not.toBe("MESS_NOT_ACTIVE");
     await setMessStatus(prisma, messA, "SUSPENDED");
     expect(await refusalOf(issue())).toBe("MESS_NOT_ACTIVE");
   });
@@ -640,8 +640,7 @@ describe("over HTTP", () => {
     expect((await as(boss).get(`${base()}/meal-collections?date=2026-02-30`)).status).toBe(400);
 
     await setMessStatus(prisma, messA, "PENDING");
-    expect((await as(kitchen).post(SCAN, { token: pass.token })).body.error.code).toBe("MESS_NOT_ACTIVE");
-    expect((await as(boss).get(`${base()}/meal-collections?date=${D}`)).body.error.code).toBe("MESS_NOT_ACTIVE");
+    expect((await as(boss).get(`${base()}/meal-collections?date=${D}`)).status).toBe(200);
     await setMessStatus(prisma, messA, "SUSPENDED");
     expect((await as(kitchen).post(SCAN, { token: pass.token })).body.error.code).toBe("MESS_SUSPENDED");
   });

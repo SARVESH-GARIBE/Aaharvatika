@@ -61,12 +61,12 @@ describe("student menu link", () => {
     expect(JSON.stringify(audit)).not.toContain(rotated);
   });
 
-  it("each link opens only its own, approved mess", async () => {
+  it("each link opens only its own, non-suspended mess", async () => {
     const a = (await manage(w, w.boss, w.messA, "post")).body.token as string;
     const b = (await manage(w, w.bossB, w.messB, "post")).body.token as string;
     expect((await pub(w)(a)).body.mess.name).toBe("Annapurna Mess");
     expect((await pub(w)(b)).body.mess.name).toBe("Bhojan Mess");
-    await prisma.mess.update({ where: { id: w.messB }, data: { status: "PENDING" } });
+    await prisma.mess.update({ where: { id: w.messB }, data: { status: "SUSPENDED" } });
     try {
       expect((await pub(w)(b)).status).toBe(404);
     } finally {

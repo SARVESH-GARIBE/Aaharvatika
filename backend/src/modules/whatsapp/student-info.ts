@@ -6,18 +6,19 @@ import { createSubscriptionService } from "../billing/subscription.service.js";
 import { createClosureLookup } from "../closures/closure-lookup.js";
 import { getPublishedMenus, singleDay } from "../menus/published-menu.service.js";
 import { toDbDate } from "../menus/menu-read.js";
+import { issueStudentLoginCode, loginCodeText } from "../student-login/student-login-code.js";
 import { duesText, helpText, menuText, planText, timingsText, type PlanFact } from "./info-text.js";
 
 /**
  * The read side of a student's WhatsApp questions (Phase 1). It answers from the SAME services the panel uses
  * (published menus, ledger, subscriptions), for ONE membership whose id and mess came from the sender's verified
- * number and the queue row, never from the message text. Read-only: nothing here writes.
+ * number and the queue row, never from the message text. Read-only, except LOGIN, which makes a one-time sign-in code.
  *
  * Only a narrow projection leaves this file: the ledger's entry list is dropped here, and the subscriptions' prices
  * and item changes are not used (see info-text.ts).
  */
 
-export const INFO_TOPICS = ["MENU", "TIMINGS", "DUES", "PLAN", "HELP"] as const;
+export const INFO_TOPICS = ["MENU", "TIMINGS", "DUES", "PLAN", "HELP", "LOGIN"] as const;
 export type InfoTopic = (typeof INFO_TOPICS)[number];
 export const isInfoTopic = (v: unknown): v is InfoTopic => typeof v === "string" && (INFO_TOPICS as readonly string[]).includes(v);
 
@@ -48,6 +49,12 @@ export function createStudentInfoReader(prisma: PrismaClient, options: BillingOp
       switch (r.topic) {
         case "HELP":
           return helpText(r.messName);
+        case "LOGIN": {
+          // The code is made now and exists in plain text only in this reply; a retry makes a fresh one.
+          const member = await prisma.messMember.findFirst({ where: { messId: r.messId, id: r.memberId }, select: { userId: true } });
+          if (!member) throw new Error("Membership not found");
+          return loginCodeText(r.messName, await issueStudentLoginCode(prisma, member.userId));
+        }
         case "MENU":
         case "TIMINGS": {
           if (!r.date) throw new Error("A MENU or TIMINGS message needs its date");

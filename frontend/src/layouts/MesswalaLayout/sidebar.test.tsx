@@ -31,7 +31,7 @@ describe("sidebar groups and section tabs", () => {
     expect(main.getByRole("link", { name: "Billing" }).getAttribute("aria-current")).toBe("page");
     expect(main.getByRole("link", { name: "Students" }).getAttribute("aria-current")).toBeNull();
     const tabs = within(await screen.findByRole("navigation", { name: "Billing" }));
-    expect(tabs.getAllByRole("link").map((l) => l.textContent)).toEqual(["Billing overview", "Student accounts", "Subscriptions", "Meal adjustments", "Billing cycles", "Plans & items", "Billing policy"]);
+    expect(tabs.getAllByRole("link").map((l) => l.textContent)).toEqual(["Billing overview", "Pending fees", "Student accounts", "Subscriptions", "Meal adjustments", "Billing cycles", "Plans & items", "Billing policy"]);
     expect(tabs.getByRole("link", { name: "Student accounts" }).className).toContain("bg-brand-50");
     expect(tabs.getByRole("link", { name: "Billing overview" }).className).not.toContain("bg-brand-50");
   });

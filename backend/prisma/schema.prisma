@@ -41,10 +41,13 @@ model User {
   /// (students). Never returned by the API or logged.
   passwordHash String?    @map("password_hash") @db.VarChar(255)
   status       UserStatus @default(ACTIVE)
+  /// Interface language: en | mr | hi (CHECK). Per person, so it follows the account to any device.
+  language     String     @default("en") @db.VarChar(2)
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   sessions                 Session[]
+  studentLoginCodes        StudentLoginCode[]
   memberships              MessMember[]
   auditLogs                AuditLog[]        @relation("AuditActor")
   staffInvitationsCreated  StaffInvitation[] @relation("StaffInvitationCreator")
@@ -118,6 +121,23 @@ model Session {
   @@index([userId])
   @@index([expiresAt])
   @@map("sessions")
+}
+
+/// A one-time code that lets a student sign in from a browser. Issued only inside the WhatsApp reply to the student's own
+/// LOGIN message; only a hash is stored. Five wrong tries or ten minutes end it; a new code ends the older ones.
+model StudentLoginCode {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  codeHash   String    @map("code_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  attempts   Int       @default(0)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("student_login_codes")
 }
 
 // ───────────────────────────── Tenancy ─────────────────────────────
@@ -1417,6 +1437,8 @@ enum WhatsAppMessageKind {
   /// A reply to a student's own question (MENU, TIMINGS, DUES, PLAN, HELP). The topic is in `info_topic`; the text is
   /// built from live data at send time and is never stored.
   STUDENT_INFO
+  /// A messwala-confirmed reminder of a pending fee balance. Text built from the live ledger at send time; `date` = the fee month (the 1st).
+  FEE_REMINDER
 
   @@map("whatsapp_message_kind")
 }
