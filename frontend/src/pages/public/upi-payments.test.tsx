@@ -45,7 +45,7 @@ describe("UPI accounts", () => {
     api.on("GET", "/auth/profile", ok({ name: "Asha", email: "asha@example.com", phone: null, createdAt: "2026-12-01T00:00:00.000Z" }));
     api.on("GET", `/messes/${MESS_A}`, ok({ id: MESS_A, name: "Annapurna Mess", status: "ACTIVE", timeZone: "Asia/Kolkata", city: "Pune", createdAt: "2026-12-01T00:00:00.000Z" }));
     api.on("GET", URL, ok(initial));
-    return { api, ...renderApp(`/m/${MESS_A}/profile`) };
+    return { api, ...renderApp(`/m/${MESS_A}/profile?tab=upi`) };
   };
   const section = async () => within(await screen.findByRole("region", { name: "UPI payments" }));
 

@@ -112,7 +112,7 @@ describe("plans, items and policy", () => {
     const api = billingApi();
     api.on("POST", `${B}/plans`, fail(422, "PLAN_RATES_EXCEED_PRICE"));
     const { user } = renderApp(page("/plans"));
-    expect((await screen.findByRole("list", { name: "Plans" })).textContent).toMatch(/Full tiffin.*₹3,000\.00 a month · v1 · 1 current subscriber/);
+    expect((await screen.findByRole("list", { name: "Plans" })).textContent).toMatch(/v1Full tiffin₹3,000\.00a month.*Lunch.*Every day.*₹50\.00 a meal.*1 current subscriber/);
     await user.click(screen.getByRole("button", { name: "New plan" }));
     const dialog = await screen.findByRole("dialog", { name: "New plan" });
     await user.click(within(dialog).getByRole("button", { name: "Create plan" }));
@@ -191,9 +191,56 @@ describe("subscriptions", () => {
     );
     const { user } = renderApp(page("/subscriptions"));
     const list = await screen.findByRole("list", { name: "Subscriptions" });
-    expect(list.textContent).toMatch(/Ravi Kumar.*Full tiffin.*Active.*Tue, 1 Dec → open-ended/);
-    await user.selectOptions(screen.getByLabelText("Show"), "all");
+    expect(list.textContent).toMatch(/Ravi Kumar.*Tue, 1 Dec → ongoing.*Full tiffin · ₹3,000\.00\/mo.*Active/);
+    await user.click(screen.getByRole("button", { name: "All history" }));
     await waitFor(() => expect(screen.getByRole("list", { name: "Subscriptions" }).textContent).toContain("Ended"));
     expect(api.callsTo("GET", `${B}/subscriptions`).at(-1)?.query).toEqual({ status: "all" });
+  });
+});
+
+describe("billing redesign: filters and shortcuts", () => {
+  it("subscriptions: the 'No plan today' tile lists students without a plan, each with Assign plan", async () => {
+    billingApi();
+    const { user } = renderApp(page("/subscriptions"));
+    const tiles = await screen.findByRole("group", { name: "Filter subscriptions" });
+    await waitFor(() => expect(within(tiles).getByRole("button", { name: /No plan today/ }).textContent).toContain("2"));
+    await user.click(within(tiles).getByRole("button", { name: /No plan today/ }));
+    await waitFor(() => expect(currentUrl()).toBe(`${page("/subscriptions")}?view=noplan`));
+    const list = screen.getByRole("list", { name: "Students without a plan" });
+    expect(list.textContent).toMatch(/Priya Sharma.*Kiran Patil/);
+    await user.click(within(list).getAllByRole("button", { name: "Assign plan" })[0] as HTMLElement);
+    expect(await screen.findByRole("dialog", { name: "Assign a plan — Priya Sharma" })).toBeTruthy();
+  });
+
+  it("meal adjustments: kind tiles count and filter, the month steps in the address", async () => {
+    const api = billingApi();
+    api.on("GET", `${B}/meal-adjustments`, ok({ timeZone: "Asia/Kolkata", from: "2026-12-01", to: "2026-12-31", items: [adjustment(), adjustment({ id: "a2", kind: "EXTRA_ITEM", itemName: "Roti", unitPricePaise: 800, quantity: 2 })] }));
+    const { user } = renderApp(page("/adjustments"));
+    const tiles = await screen.findByRole("group", { name: "Filter by kind" });
+    await waitFor(() => expect(within(tiles).getByRole("button", { name: /Extra item/ }).textContent).toMatch(/1₹16\.00 to charge/));
+    await user.click(within(tiles).getByRole("button", { name: /Extra item/ }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Meal adjustments" })).getAllByRole("listitem")).toHaveLength(1));
+    expect(screen.getByRole("list", { name: "Meal adjustments" }).textContent).toMatch(/Extra item.*\+₹16\.00/);
+    expect(currentUrl()).toContain("kind=EXTRA_ITEM");
+    await user.click(screen.getByRole("button", { name: "Previous month" }));
+    await waitFor(() => expect(currentUrl()).toContain("month=2026-11"));
+  });
+
+  it("plans and items share one screen with a switch", async () => {
+    billingApi();
+    const { user } = renderApp(page("/plans"));
+    await screen.findByRole("list", { name: "Plans" });
+    await user.click(screen.getByRole("button", { name: "Items" }));
+    await waitFor(() => expect(currentUrl()).toBe(page("/items")));
+    expect(await screen.findByRole("list", { name: "Items" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New item" })).toBeTruthy();
+  });
+
+  it("a plan card offers a new price without leaving the list", async () => {
+    billingApi();
+    const { user } = renderApp(page("/plans"));
+    const list = await screen.findByRole("list", { name: "Plans" });
+    await user.click(within(list).getByRole("button", { name: "New price…" }));
+    expect(await screen.findByRole("dialog", { name: "New price for “Full tiffin”" })).toBeTruthy();
   });
 });

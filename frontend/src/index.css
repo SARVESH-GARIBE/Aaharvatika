@@ -130,6 +130,20 @@
     @apply tracking-tight text-charcoal;
   }
 
+  /*
+   * A grid with no column sizes (the one-column phone layout of most pages) gets one column that may shrink.
+   * Without this its implicit column grows to its widest content (a one-line notice, a long name) and the
+   * page scrolls sideways on small phones. Any grid-cols-* utility still wins: utilities come after base.
+   */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Long words, emails and codes wrap instead of pushing the page wider than the screen. */
+  body {
+    overflow-wrap: break-word;
+  }
+
   /* One visible focus ring for every interactive element, keyboard only. */
   :focus-visible {
     outline: 2px solid var(--color-brand-600);
@@ -369,4 +383,13 @@ input[type="time"]::-webkit-calendar-picker-indicator:hover {
   .print-pass .no-print {
     display: none;
   }
+}
+
+/*
+ * Responsive safety net (unlayered, so it wins over the min-w-0 utility): in a row that is allowed to wrap, the main
+ * text block keeps room for a few words. Badges, amounts and buttons then move to the next line on a narrow phone
+ * instead of squeezing the text into a column one letter wide.
+ */
+.flex-wrap > .min-w-0.flex-1 {
+  min-width: min(9rem, 100%);
 }

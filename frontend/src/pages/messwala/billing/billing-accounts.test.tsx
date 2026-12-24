@@ -15,10 +15,16 @@ describe("billing overview", () => {
     await waitFor(() => expect(currentUrl()).toBe(page()));
 
     const totals = await screen.findByRole("region", { name: "Totals" });
-    await waitFor(() => expect(totals.textContent).toContain("Outstanding (posted)₹500.00"));
-    expect(totals.textContent).toContain("Credit held (posted)₹200.00");
-    await waitFor(() => expect(totals.textContent).toContain("₹2,500.00")); // payments received this month, from the server's summary
-    await waitFor(() => expect(totals.textContent).toMatch(/Pending settlementCharges ₹86\.00Credits −₹143\.25Not yet posted · December 2026 · 7 entries/));
+    await waitFor(() => expect(totals.textContent).toContain("Outstanding₹500.00"));
+    expect(totals.textContent).toContain("Credit held₹200.00");
+    await waitFor(() => expect(totals.textContent).toContain("Received today₹4,000.00"));
+    await waitFor(() => expect(totals.textContent).toMatch(/No plan today2/));
+    // The month: payments received of what was billed, from the server's summary.
+    const month = screen.getByRole("region", { name: "Current billing month" });
+    await waitFor(() => expect(month.textContent).toMatch(/₹2,500\.00of ₹3,000\.00 billed.*83% collected/));
+    // Pending settlement stays apart from what is posted.
+    const soFar = screen.getByRole("region", { name: "December so far" });
+    await waitFor(() => expect(soFar.textContent).toMatch(/Charges ₹86\.00Credits −₹143\.25Not yet posted · December 2026 · 7 entries/));
     expect(api.callsTo("POST", `${B}/cycles/${DEC}/preview-close`)).toHaveLength(1);
     expect(screen.getByRole("link", { name: "December 2026" })).toBeTruthy();
     const dues = screen.getByRole("region", { name: "Students with dues" });
@@ -62,13 +68,35 @@ describe("student accounts", () => {
     const api = billingApi();
     const { user } = renderApp(page("/accounts"));
     const list = await screen.findByRole("list", { name: "Student accounts" });
-    expect(list.textContent).toMatch(/Ravi Kumar₹500\.00Due/);
-    expect(list.textContent).toMatch(/Priya Sharma₹200\.00Credit/);
+    expect(list.textContent).toMatch(/Ravi Kumar.*Due ₹500\.00/);
+    expect(list.textContent).toMatch(/Priya Sharma.*Credit ₹200\.00/);
+    expect(within(screen.getByRole("group", { name: "Filter accounts" })).getByRole("button", { name: /With dues/ }).textContent).toContain("1");
     await user.type(screen.getByLabelText("Search students"), "pri");
     expect(within(screen.getByRole("list", { name: "Student accounts" })).queryByText("Ravi Kumar")).toBeNull();
-    await user.selectOptions(screen.getByLabelText("Show"), "due");
+    await user.click(screen.getByRole("button", { name: /With dues/ }));
     await waitFor(() => expect(currentUrl()).toBe(`${page("/accounts")}?status=due`));
     await waitFor(() => expect(api.callsTo("GET", `${B}/accounts`).at(-1)?.query).toEqual({ status: "due" }));
+  });
+});
+
+describe("recording a payment from a list", () => {
+  it("a student with dues has a Record payment button on the accounts list and the overview", async () => {
+    billingApi();
+    const { user } = renderApp(page("/accounts"));
+    const list = await screen.findByRole("list", { name: "Student accounts" });
+    expect(within(list).queryByRole("button", { name: "Record a payment from Priya Sharma" })).toBeNull();
+    await user.click(await within(list).findByRole("button", { name: "Record a payment from Ravi Kumar" }));
+    expect(await screen.findByRole("dialog", { name: "Record a payment — Ravi Kumar" })).toBeTruthy();
+  });
+
+  it("the overview's Record payment asks for the student first", async () => {
+    billingApi();
+    const { user } = renderApp(page());
+    await user.click(await screen.findByRole("button", { name: "Record payment" }));
+    const pick = await screen.findByRole("dialog", { name: "Record a payment" });
+    expect((within(pick).getByLabelText("Student") as HTMLSelectElement).value).toBe(RAVI);
+    await user.click(within(pick).getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("dialog", { name: "Record a payment — Ravi Kumar" })).toBeTruthy();
   });
 });
 

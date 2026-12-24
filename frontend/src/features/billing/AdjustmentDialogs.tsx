@@ -15,7 +15,7 @@ import { useBillingMutation } from "./billing.queries";
 import { formatPaise } from "./money";
 import { ADJUSTMENT_LABEL, ADJUSTMENT_RULE, FormDialog, Select, TextArea, TextInput, formatDay, formatInstantIn } from "./ui";
 
-const CHANNEL_LABEL: Record<AdjustmentRequestChannel, string> = {
+export const CHANNEL_LABEL: Record<AdjustmentRequestChannel, string> = {
   IN_PERSON: "In person",
   PHONE: "Phone call",
   WHATSAPP_MESSAGE: "WhatsApp message",

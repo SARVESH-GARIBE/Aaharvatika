@@ -10,8 +10,8 @@ export const todayKeys = {
   kitchen: ["kitchen", "today"] as const,
 };
 
-export const useMessToday = (messId: string) =>
-  useQuery({ queryKey: todayKeys.mess(messId), queryFn: ({ signal }) => getMessToday(messId, signal), refetchInterval: TODAY_REFRESH_MS });
+export const useMessToday = (messId: string, enabled = true) =>
+  useQuery({ queryKey: todayKeys.mess(messId), queryFn: ({ signal }) => getMessToday(messId, signal), refetchInterval: TODAY_REFRESH_MS, enabled });
 
 export const useKitchenToday = () => useQuery({ queryKey: todayKeys.kitchen, queryFn: ({ signal }) => getKitchenToday(signal), refetchInterval: TODAY_REFRESH_MS });
 

@@ -19,97 +19,138 @@ import { billingPaths } from "../../../features/billing/paths";
 import { AssignPlanDialog, ChangePlanDialog, EndSubscriptionDialog, ItemChangeDialog } from "../../../features/billing/SubscriptionDialogs";
 import { ADJUSTMENT_LABEL, Amount, Balance, BillingGate, ENTRY_LABEL, Failed, Section, StatCard, formatDay } from "../../../features/billing/ui";
 import { useAllMealTypes } from "../../../features/publishing/publishing.queries";
-import { ArrowLeftIcon } from "../../../components/ui/icons";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, UsersIcon } from "../../../components/ui/icons";
+import { Avatar, BillingHeader, FilterTile, Pill, SearchPill, Segmented, TileRow, listShell } from "../../../features/billing/look";
 
 const FILTERS = [
-  { value: "all", label: "All students" },
-  { value: "due", label: "With dues" },
-  { value: "credit", label: "In credit" },
-  { value: "settled", label: "Settled" },
+  { value: "all", label: "All students", hint: "Every account", icon: UsersIcon, tone: "stone" },
+  { value: "due", label: "With dues", hint: "Owe the mess", icon: ArrowUpIcon, tone: "brand" },
+  { value: "credit", label: "In credit", hint: "Paid in advance", icon: ArrowDownIcon, tone: "leaf" },
+  { value: "settled", label: "Settled", hint: "Nothing owed", icon: CheckIcon, tone: "amber" },
 ] as const;
 type Filter = (typeof FILTERS)[number]["value"];
 
 const MEMBER_LABEL = { ACTIVE: null, INACTIVE: "Deactivated", WRONG_NUMBER: "Wrong number" } as const;
 
+const inFilter = (f: Filter, balance: number) => (f === "all" ? true : f === "due" ? balance > 0 : f === "credit" ? balance < 0 : balance === 0);
+
 // ── List ───────────────────────────────────────────────────────────────────────────────────────────────
 
 export function AccountsPage() {
-  return <BillingGate>{({ messId }) => <Accounts messId={messId} />}</BillingGate>;
+  return <BillingGate>{({ messId, mayRecord }) => <Accounts messId={messId} mayRecord={mayRecord} />}</BillingGate>;
 }
 
-function Accounts({ messId }: { messId: string }) {
+function Accounts({ messId, mayRecord }: { messId: string; mayRecord: boolean }) {
   const [params, setParams] = useSearchParams();
   const asked = params.get("status");
   const status: Filter = FILTERS.some((f) => f.value === asked) ? (asked as Filter) : "all";
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"due" | "name">("due");
+  const [paying, setPaying] = useState<{ memberId: string; studentName: string } | null>(null);
   const list = useAccounts(messId, status);
-  const searchId = useId();
-  const filterId = useId();
+  const everyone = useAccounts(messId, "all");
+  const clock = useAllMealTypes(messId);
+  const toast = useToast();
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (list.data?.accounts ?? []).filter((a) => !q || a.studentName.toLowerCase().includes(q));
-  }, [list.data, search]);
+    const rows = (list.data?.accounts ?? []).filter((a) => !q || a.studentName.toLowerCase().includes(q));
+    return [...rows].sort((a, b) => (sort === "due" ? b.balancePaise - a.balancePaise : 0) || a.studentName.localeCompare(b.studentName));
+  }, [list.data, search, sort]);
+  const pick = (f: Filter) => {
+    const p = new URLSearchParams(params);
+    if (f === "all") p.delete("status");
+    else p.set("status", f);
+    setParams(p);
+  };
 
   return (
-    <div className="space-y-5">
-      <PageHeader eyebrow="Billing" title="Student accounts" description="Positive is due, negative is credit." />
-      <div className={`${cardClass} flex flex-wrap items-end gap-4 p-4`}>
-        <div className="min-w-56 flex-1">
-          <label htmlFor={searchId} className={labelClass}>
-            Search students
-          </label>
-          <input id={searchId} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name" className={inputClass} />
-        </div>
-        <div className="min-w-48">
-          <label htmlFor={filterId} className={labelClass}>
-            Show
-          </label>
-          <select
-            id={filterId}
-            value={status}
-            onChange={(e) => {
-              const p = new URLSearchParams(params);
-              if (e.target.value === "all") p.delete("status");
-              else p.set("status", e.target.value);
-              setParams(p);
-            }}
-            className={inputClass}
-          >
-            {FILTERS.map((f) => (
-              <option key={f.value} value={f.value}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        </div>
+    <div className="space-y-[1.375rem]">
+      <BillingHeader title="Student accounts" description="Every student's balance: what they owe, or what they paid in advance." />
+      <TileRow label="Filter accounts">
+        {FILTERS.map((f) => {
+          const count = everyone.data?.accounts.filter((a) => inFilter(f.value, a.balancePaise)).length;
+          const money = f.value === "due" ? everyone.data?.totals.duePaise : f.value === "credit" ? everyone.data?.totals.creditPaise : undefined;
+          return (
+            <FilterTile
+              key={f.value}
+              label={f.label}
+              value={count}
+              hint={money !== undefined ? `${formatPaise(money)} in all` : f.hint}
+              icon={f.icon}
+              tone={f.tone}
+              picked={status === f.value}
+              onPick={() => pick(f.value)}
+            />
+          );
+        })}
+      </TileRow>
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchPill label="Search students" value={search} onChange={setSearch} placeholder="Search by name" />
+        <Segmented
+          label="Sort accounts"
+          options={[
+            { value: "due", label: "Highest due" },
+            { value: "name", label: "Name" },
+          ]}
+          value={sort}
+          onChange={setSort}
+        />
       </div>
       {list.isPending ? (
         <ListSkeleton label="Loading student accounts…" rows={4} />
       ) : list.isError ? (
         <Failed title="Could not load student accounts" error={list.error} retry={() => void list.refetch()} />
+      ) : shown.length === 0 ? (
+        <EmptyState title={search ? "No student matches that search" : "No student accounts here"} />
       ) : (
         <>
-          <p className="text-sm text-slate-600">
-            Due <span className="font-semibold text-charcoal">{formatPaise(list.data.totals.duePaise)}</span> · Credit{" "}
+          <p className="-mt-2 text-sm text-[#5b524a]">
+            {shown.length} {shown.length === 1 ? "student" : "students"} · due <span className="font-semibold text-charcoal">{formatPaise(list.data.totals.duePaise)}</span> · credit{" "}
             <span className="font-semibold text-charcoal">{formatPaise(list.data.totals.creditPaise)}</span>
           </p>
-          {shown.length === 0 ? (
-            <EmptyState title={search ? "No student matches that search" : "No student accounts here"} />
-          ) : (
-            <ul aria-label="Student accounts" className={`divide-y divide-line rounded-xl border border-line bg-white shadow-card transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
-              {shown.map((a) => (
-                <li key={a.memberId} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-                  <Link to={billingPaths.account(messId, a.memberId)} className={`${linkClass} min-w-0 flex-1`}>
+          <ul aria-label="Student accounts" className={`${listShell} transition-opacity ${list.isPlaceholderData ? "opacity-60" : ""}`}>
+            {shown.map((a) => (
+              <li key={a.memberId} className="flex flex-wrap items-center gap-3 px-5 py-3.5 text-sm">
+                <Avatar id={a.memberId} name={a.studentName} />
+                <div className="min-w-0 flex-1">
+                  <Link to={billingPaths.account(messId, a.memberId)} className="block truncate font-semibold text-charcoal hover:text-brand-700">
                     {a.studentName}
                   </Link>
-                  {MEMBER_LABEL[a.memberStatus] ? <Badge tone="neutral">{MEMBER_LABEL[a.memberStatus]}</Badge> : null}
-                  <Balance paise={a.balancePaise} />
-                </li>
-              ))}
-            </ul>
-          )}
+                  {MEMBER_LABEL[a.memberStatus] ? <span className="text-xs text-[#6b6158]">{MEMBER_LABEL[a.memberStatus]}</span> : null}
+                </div>
+                {a.balancePaise > 0 ? (
+                  <Pill tone="due">Due {formatPaise(a.balancePaise)}</Pill>
+                ) : a.balancePaise < 0 ? (
+                  <Pill tone="credit">Credit {formatPaise(-a.balancePaise)}</Pill>
+                ) : (
+                  <Pill tone="stone">Settled</Pill>
+                )}
+                {mayRecord && a.balancePaise > 0 && clock.data ? (
+                  <Button size="xs" onClick={() => setPaying({ memberId: a.memberId, studentName: a.studentName })} aria-label={`Record a payment from ${a.studentName}`}>
+                    Record payment
+                  </Button>
+                ) : null}
+                <Link to={billingPaths.account(messId, a.memberId)} aria-label={`Open ${a.studentName}'s account`} className="grid size-8 place-items-center rounded-full text-[#9a8f84] hover:bg-cream hover:text-brand-700">
+                  <ChevronRightIcon className="size-4" />
+                </Link>
+              </li>
+            ))}
+          </ul>
         </>
       )}
+      {paying && clock.data ? (
+        <RecordPaymentDialog
+          messId={messId}
+          memberId={paying.memberId}
+          studentName={paying.studentName}
+          businessDate={clock.data.businessDate}
+          onClose={() => setPaying(null)}
+          onDone={(m) => {
+            setPaying(null);
+            toast.show("success", m);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

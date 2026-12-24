@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   createInventoryItem,
   getInventoryItem,
+  listBatches,
   listInventory,
   listStockMovements,
   recordStockMovement,
@@ -14,6 +15,7 @@ export const inventoryKeys = {
   list: (messId: string, archived: boolean) => [...root(messId), "items", { archived }] as const,
   item: (messId: string, itemId: string) => [...root(messId), "item", itemId] as const,
   movements: (messId: string, itemId: string | undefined) => [...root(messId), "movements", itemId ?? "all"] as const,
+  batches: (messId: string) => [...root(messId), "batches"] as const,
 };
 
 export const useInventory = (messId: string, archived: boolean, enabled = true) =>
@@ -21,6 +23,9 @@ export const useInventory = (messId: string, archived: boolean, enabled = true) 
 
 export const useInventoryItem = (messId: string, itemId: string) =>
   useQuery({ queryKey: inventoryKeys.item(messId, itemId), queryFn: ({ signal }) => getInventoryItem(messId, itemId, signal) });
+
+/** Purchases with an expiry date that are not yet used up or discarded, soonest first. */
+export const useBatches = (messId: string) => useQuery({ queryKey: inventoryKeys.batches(messId), queryFn: ({ signal }) => listBatches(messId, signal) });
 
 export const useStockMovements = (messId: string, itemId?: string) =>
   useInfiniteQuery({

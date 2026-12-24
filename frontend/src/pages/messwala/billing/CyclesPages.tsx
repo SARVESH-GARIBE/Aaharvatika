@@ -1,5 +1,5 @@
 import { IMAGES } from "../../../lib/images";
-import { dismissUncoveredRequestSchema, type OpenCyclePreviewResponse, type UncoveredCollectionView } from "@aaharvatika/shared";
+import { dismissUncoveredRequestSchema, type BillingCycleView, type OpenCyclePreviewResponse, type UncoveredCollectionView } from "@aaharvatika/shared";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Alert } from "../../../components/ui/Alert";
@@ -19,7 +19,8 @@ import { formatPaise } from "../../../features/billing/money";
 import { billingPaths } from "../../../features/billing/paths";
 import { Amount, BillingGate, ENTRY_LABEL, ErrorNote, Failed, FormDialog, Section, StatCard, TextArea, formatDay, formatMonth } from "../../../features/billing/ui";
 import { cycleBadge } from "./BillingOverviewPage";
-import { ArrowLeftIcon } from "../../../components/ui/icons";
+import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, CloseIcon, PlusIcon } from "../../../components/ui/icons";
+import { BillingHeader, Panel, daysBetween } from "../../../features/billing/look";
 
 const BLOCKERS: Record<string, string> = {
   CYCLE_ALREADY_CLOSED: "This month is already closed.",
@@ -39,52 +40,64 @@ function Cycles({ messId, mayManage }: { messId: string; mayManage: boolean }) {
   const cycles = useCycles(messId);
   const [opening, setOpening] = useState<string | null>(null);
   const toast = useToast();
+  const data = cycles.data;
+  const current = data ? (data.cycles.find((c) => c.state === "OPEN" && c.periodStart <= data.businessDate && data.businessDate <= c.periodEnd) ?? data.cycles.find((c) => c.state === "OPEN") ?? null) : null;
+  const oldestOpen = data?.cycles.find((c) => c.state === "OPEN") ?? null;
+  const next = data?.nextMonthToOpen ?? null;
   return (
-    <div className="space-y-5">
-      <PageHeader
-        eyebrow="Billing"
-        title="Billing cycles"
-        actions={
-          mayManage && cycles.data?.nextMonthToOpen ? (
-            <Button variant="primary" onClick={() => setOpening(cycles.data.nextMonthToOpen)}>
-              Open {formatMonth(cycles.data.nextMonthToOpen)}…
-            </Button>
-          ) : null
-        }
-      />
+    <div className="space-y-[1.375rem]">
+      <BillingHeader title="Billing cycles" description="Each month opens with its plan fees, runs, and closes with a statement for every student." />
       {cycles.isPending ? (
         <ListSkeleton label="Loading billing cycles…" rows={3} />
       ) : cycles.isError ? (
         <Failed title="Could not load billing cycles" error={cycles.error} retry={() => void cycles.refetch()} />
       ) : cycles.data.cycles.length === 0 ? (
-        <EmptyState title="No billing month opened yet" image={IMAGES.emptyStates.emptyPlate}>
-          {cycles.data.nextMonthToOpen ? (
-            <>Open {formatMonth(cycles.data.nextMonthToOpen)} to start billing.</>
-          ) : (
-            <>
-              Billing needs a policy in effect.{" "}
-              <Link to={billingPaths.policy(messId)} className={linkClass}>
-                Set the billing policy
-              </Link>
-              .
-            </>
-          )}
-        </EmptyState>
+        <>
+          <EmptyState title="No billing month opened yet" image={IMAGES.emptyStates.emptyPlate}>
+            {next ? (
+              <>Open {formatMonth(next)} to start billing.</>
+            ) : (
+              <>
+                Billing needs a policy in effect.{" "}
+                <Link to={billingPaths.policy(messId)} className={linkClass}>
+                  Set the billing policy
+                </Link>
+                .
+              </>
+            )}
+          </EmptyState>
+          {mayManage && next ? <NextMonth month={next} onOpen={() => setOpening(next)} /> : null}
+        </>
       ) : (
-        <ul aria-label="Billing cycles" className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
-          {[...cycles.data.cycles].reverse().map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
-              <Link to={billingPaths.cycle(messId, c.id)} className={`${linkClass} font-semibold`}>
-                {formatMonth(c.month)}
-              </Link>
-              {cycleBadge(c)}
-              <span className="text-slate-600">
-                Opened by {c.openedByName}
-                {c.closedByName ? ` · closed by ${c.closedByName}` : ""}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="grid gap-[1.375rem] lg:grid-cols-[1.35fr_1fr]">
+            {current ? <CurrentMonth messId={messId} cycle={current} businessDate={cycles.data.businessDate} /> : null}
+            {oldestOpen ? <BeforeClose messId={messId} cycleId={oldestOpen.id} month={oldestOpen.month} mayManage={mayManage} /> : null}
+          </div>
+          {mayManage && next ? <NextMonth month={next} onOpen={() => setOpening(next)} /> : null}
+          <Panel title="Every month" bodyClass="pb-2">
+            <ul aria-label="Billing cycles" className="relative">
+              {[...cycles.data.cycles].reverse().map((c, i, all) => (
+                <li key={c.id} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-3 pr-5 pl-12 text-sm">
+                  {i < all.length - 1 ? <span aria-hidden="true" className="absolute top-7 bottom-[-0.75rem] left-[1.6875rem] w-px bg-[#efe6da]" /> : null}
+                  <span aria-hidden="true" className={`absolute top-[1.0625rem] left-5 grid size-4 place-items-center rounded-full ring-4 ring-white ${c.state === "OPEN" ? "bg-leaf" : "bg-[#d9cbb8]"}`} />
+                  <Link to={billingPaths.cycle(messId, c.id)} className="font-display text-base font-semibold text-charcoal hover:text-brand-700">
+                    {formatMonth(c.month)}
+                  </Link>
+                  {cycleBadge(c)}
+                  {c.id === current?.id ? <Badge tone="brand">Current</Badge> : null}
+                  <span className="w-full text-xs text-[#6b6158] sm:w-auto">
+                    Opened by {c.openedByName}
+                    {c.closedByName ? ` · closed by ${c.closedByName}` : ""}
+                  </span>
+                  <Link to={billingPaths.cycle(messId, c.id)} className="ml-auto text-[0.8125rem] font-semibold text-brand-700 hover:underline">
+                    {c.state === "CLOSED" ? "Statements" : "See the month"}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </>
       )}
       {opening ? (
         <OpenCycleDialog
@@ -98,6 +111,115 @@ function Cycles({ messId, mayManage }: { messId: string; mayManage: boolean }) {
         />
       ) : null}
     </div>
+  );
+}
+
+function CurrentMonth({ messId, cycle, businessDate }: { messId: string; cycle: BillingCycleView; businessDate: string }) {
+  const total = daysBetween(cycle.periodStart, cycle.periodEnd) + 1;
+  const day = Math.min(total, Math.max(0, daysBetween(cycle.periodStart, businessDate) + 1));
+  const over = businessDate > cycle.periodEnd;
+  const steps: Array<{ label: string; note: string; state: "done" | "now" | "todo" }> = [
+    { label: "Opened", note: `by ${cycle.openedByName}`, state: "done" },
+    { label: "Plan fees posted", note: "When the month opened", state: "done" },
+    { label: "Month running", note: over ? `All ${total} days done` : `Day ${day} of ${total}`, state: over ? "done" : "now" },
+    { label: "Close & statements", note: over ? "Ready when nothing blocks it" : `After ${formatDay(cycle.periodEnd, "short")}`, state: over ? "now" : "todo" },
+  ];
+  return (
+    <section aria-label="Current billing month" className="flex flex-col gap-5 rounded-[1.75rem] bg-leaf px-6 py-5 text-white">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[0.8125rem] font-semibold text-[#e3efe0]">This month</p>
+          <h2 className="font-display text-[1.75rem] leading-tight font-semibold">{formatMonth(cycle.month)}</h2>
+          <p className="text-[0.8125rem] text-[#e3efe0]">
+            {formatDay(cycle.periodStart, "short")} – {formatDay(cycle.periodEnd, "short")}
+          </p>
+        </div>
+        <Link to={billingPaths.cycle(messId, cycle.id)} className="inline-flex items-center gap-1.5 rounded-full bg-cream px-4 py-2 text-[0.8125rem] font-semibold text-leaf-dark hover:bg-white">
+          See the month
+          <ChevronRightIcon className="size-4" />
+        </Link>
+      </div>
+      <ol aria-label="Month progress" className="grid gap-3 sm:grid-cols-4">
+        {steps.map((s, i) => (
+          <li key={s.label} className="flex gap-2.5 sm:flex-col">
+            <span className="flex items-center gap-2">
+              <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold ${s.state === "done" ? "bg-cream text-leaf-dark" : s.state === "now" ? "bg-white/20 text-white ring-2 ring-cream" : "bg-white/10 text-white/60"}`}>
+                {s.state === "done" ? <CheckIcon className="size-3.5" /> : i + 1}
+              </span>
+              {i < steps.length - 1 ? <span aria-hidden="true" className={`hidden h-0.5 flex-1 rounded-full sm:block ${s.state === "done" ? "bg-cream/70" : "bg-white/15"}`} /> : null}
+            </span>
+            <span>
+              <span className={`block text-[0.8125rem] font-semibold ${s.state === "todo" ? "text-white/70" : ""}`}>{s.label}</span>
+              <span className="block text-xs text-[#e3efe0]">{s.note}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function BeforeClose({ messId, cycleId, month, mayManage }: { messId: string; cycleId: string; month: string; mayManage: boolean }) {
+  const preview = useClosePreview(messId, cycleId, mayManage);
+  const recon = useReconciliation(messId, cycleId);
+  const checks: Array<{ ok: boolean | null; label: string }> = [];
+  if (preview.data) {
+    if (preview.data.blockers.length === 0) checks.push({ ok: true, label: "Nothing blocks closing" });
+    for (const b of preview.data.blockers) checks.push({ ok: false, label: BLOCKERS[b] ?? b });
+    checks.push({ ok: preview.data.pendingEvents === 0, label: preview.data.pendingEvents === 0 ? "No late events waiting" : `${preview.data.pendingEvents} late events waiting to settle` });
+    checks.push({ ok: preview.data.failedEvents === 0, label: preview.data.failedEvents === 0 ? "No failed events" : `${preview.data.failedEvents} failed events to retry` });
+  }
+  if (recon.data) checks.push({ ok: recon.data.balanced, label: recon.data.balanced ? "Ledger balanced" : "Ledger does not balance" });
+  return (
+    <Panel
+      title="Before you can close"
+      actions={
+        <Link to={billingPaths.cycle(messId, cycleId)} className={linkClass}>
+          {formatMonth(month)}
+        </Link>
+      }
+    >
+      {!mayManage ? (
+        <p className="text-sm text-[#6b6158]">Only a messwala who manages billing can see what blocks closing.</p>
+      ) : preview.isPending ? (
+        <p className="text-sm text-[#6b6158]">Checking…</p>
+      ) : preview.isError ? (
+        <Failed title="Could not check the month" error={preview.error} retry={() => void preview.refetch()} />
+      ) : (
+        <ul aria-label="Close checklist" className="space-y-2.5 text-sm">
+          {checks.map((c) => (
+            <li key={c.label} className="flex items-start gap-2.5">
+              <span aria-hidden="true" className={`mt-px grid size-5 shrink-0 place-items-center rounded-full ${c.ok ? "bg-[#e3efe0] text-leaf-dark" : "bg-brand-50 text-brand-700"}`}>
+                {c.ok ? <CheckIcon className="size-3" /> : <CloseIcon className="size-3" />}
+              </span>
+              <span className={c.ok ? "text-[#5b524a]" : "font-medium text-charcoal"}>{c.label}</span>
+            </li>
+          ))}
+          {preview.data ? (
+            <li className="mt-3 rounded-2xl border border-dashed border-[#d9cbb8] bg-cream px-3.5 py-2.5 text-xs text-[#5b524a]">
+              Closing would post {preview.data.toPost.count} entries: charges {formatPaise(preview.data.toPost.chargesPaise)}, credits {formatPaise(preview.data.toPost.creditsPaise)}.
+            </li>
+          ) : null}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function NextMonth({ month, onOpen }: { month: string; onOpen: () => void }) {
+  return (
+    <section aria-label="Next month" className="flex flex-wrap items-center gap-4 rounded-3xl border-2 border-dashed border-[#e2d5c3] bg-white/60 px-5 py-4">
+      <span aria-hidden="true" className="grid size-10 place-items-center rounded-xl bg-[#e3efe0] text-leaf-dark">
+        <PlusIcon className="size-5" />
+      </span>
+      <div className="mr-auto">
+        <h2 className="font-display text-lg font-semibold text-charcoal">{formatMonth(month)} can be opened</h2>
+        <p className="text-sm text-[#6b6158]">You will see every plan fee before anything is posted.</p>
+      </div>
+      <Button variant="primary" onClick={onOpen}>
+        Open {formatMonth(month)}…
+      </Button>
+    </section>
   );
 }
 

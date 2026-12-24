@@ -1,12 +1,12 @@
 import { createStaffInvitationSchema } from "@aaharvatika/shared";
 import { useState } from "react";
-import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Modal } from "../../components/ui/Modal";
 import { useToast } from "../../components/ui/Toast";
 import { formatDateTime } from "../../lib/format";
-import { ErrorNote, FormDialog, Section, TextInput } from "../billing/ui";
+import { Panel, Pill } from "../billing/look";
+import { ErrorNote, FormDialog, TextInput } from "../billing/ui";
 import { staffInvitationUrl } from "./staff-invitation.api";
 import { useStaffInvitationActions, useStaffInvitations } from "./staff-invitation.queries";
 
@@ -93,16 +93,21 @@ export function PendingStaffInvitations({ messId }: { messId: string }) {
   const items = q.data?.items ?? [];
   if (!q.isError && items.length === 0) return null;
   return (
-    <Section title="Pending invitations">
+    <Panel title="Pending invitations">
+      <p className="-mt-1 mb-3 text-[0.8125rem] leading-relaxed text-[#6b6158]">They get a one-time link on WhatsApp. It stops working once it is used or it expires.</p>
       {q.isError ? <ErrorNote error={q.error} /> : null}
-      <ul aria-label="Pending invitations" className="divide-y divide-line text-sm">
+      <ul aria-label="Pending invitations" className="space-y-2.5 text-sm">
         {items.map((i) => (
-          <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
-            <span className="font-semibold">{i.name}</span>
-            <span className="font-mono text-xs text-slate-600">{i.phoneMasked}</span>
-            <Badge tone={i.status === "PENDING" ? "info" : "neutral"}>{i.status === "PENDING" ? "Waiting" : "Expired"}</Badge>
-            <span className="text-xs text-slate-600">{i.status === "PENDING" ? `until ${formatDateTime(i.expiresAt)}` : `ended ${formatDateTime(i.expiresAt)}`}</span>
-            <Button size="xs" variant="ghost" className="ml-auto" onClick={() => (revoke.reset(), setCancelling({ id: i.id, name: i.name }))}>
+          <li key={i.id} className={`space-y-1.5 rounded-[1.125rem] px-4 py-3.5 ${i.status === "PENDING" ? "bg-cream" : "border border-dashed border-[#e6ddd1]"}`}>
+            <div className="flex items-center gap-2">
+              <span className="flex-1 truncate font-semibold">{i.name}</span>
+              <Pill tone={i.status === "PENDING" ? "amber" : "stone"}>{i.status === "PENDING" ? "Waiting" : "Expired"}</Pill>
+            </div>
+            <p className="text-[0.8125rem] text-[#5b524a]">
+              <span className="font-mono text-xs">{i.phoneMasked}</span>
+              {` · ${i.status === "PENDING" ? `works until ${formatDateTime(i.expiresAt)}` : `ended ${formatDateTime(i.expiresAt)}`}`}
+            </p>
+            <Button size="xs" variant="ghost" className="-ml-2 text-brand-700" onClick={() => (revoke.reset(), setCancelling({ id: i.id, name: i.name }))}>
               Cancel
             </Button>
           </li>
@@ -128,6 +133,6 @@ export function PendingStaffInvitations({ messId }: { messId: string }) {
           <p>The link stops working at once. You can invite them again with a new link.</p>
         </ConfirmDialog>
       ) : null}
-    </Section>
+    </Panel>
   );
 }

@@ -1,15 +1,17 @@
-import { MAX_SHORTAGE_ITEMS, type ShortageView, type TodayMealView } from "@aaharvatika/shared";
+import { MAX_SHORTAGE_ITEMS, type ShortageStatus, type ShortageView, type TodayMealView } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Badge } from "../../components/ui/Badge";
-import { Button } from "../../components/ui/Button";
+import { WarningIcon } from "../../components/ui/icons";
 import { useToast } from "../../components/ui/Toast";
 import { describeError } from "../../lib/errors";
+import { Pill, type PillTone } from "../billing/look";
 import { FormDialog } from "../billing/ui";
+import { formatTimeIn } from "../menu-days/day-state";
 import { listKitchenShortages, reportShortage } from "./shortages.api";
 import { SHORTAGE_STATUS } from "./labels";
 
 const KEY = ["kitchen", "shortages"] as const;
+const STATUS_TONE: Record<ShortageStatus, PillTone> = { REPORTED: "amber", AUTHORIZED: "leaf", DISMISSED: "stone" };
 
 /**
  * The kitchen reports that a meal, or some of its published items, ran short (D13). Nothing is sent to students
@@ -24,29 +26,33 @@ export function KitchenShortages({ meals }: { meals: TodayMealView[] }) {
   const reportable = meals.filter((m) => m.menu && !m.closure && m.service && m.service.phase !== "ENDED");
 
   return (
-    <section aria-labelledby="shortage-heading" className="rounded-xl border border-line bg-white shadow-card p-4 sm:p-5">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="shortage-heading" className="text-base font-semibold">
-          Shortages
-        </h2>
-        <Button
-          variant="primary"
-          disabled={reportable.length === 0}
-          onClick={() => {
-            report.reset();
-            setOpen(true);
-          }}
-        >
-          Report shortage
-        </Button>
-      </div>
-      {list.isError ? <p className="mt-2 text-sm text-red-800">{describeError(list.error).message}</p> : null}
+    <section aria-labelledby="shortage-heading" className="flex flex-col gap-3 rounded-[1.75rem] border border-[#efe6da] bg-white px-5.5 py-5">
+      <h2 id="shortage-heading" className="font-display text-[1.375rem] font-semibold text-charcoal">
+        Shortages
+      </h2>
+      <button
+        type="button"
+        disabled={reportable.length === 0}
+        onClick={() => {
+          report.reset();
+          setOpen(true);
+        }}
+        className="inline-flex min-h-[3.25rem] items-center justify-center gap-2.5 rounded-[1.125rem] bg-brand-600 px-4 text-base font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <WarningIcon className="size-5" />
+        Something ran out
+      </button>
+      <p className="text-xs text-[#6b6158]">{reportable.length === 0 ? "No meal is open to report right now." : "The messwala is told straight away. Nothing is sent to students yet."}</p>
+      {list.isError ? <p className="text-sm text-red-800">{describeError(list.error).message}</p> : null}
       {list.data && list.data.items.length > 0 ? (
-        <ul aria-label="Reported today" className="mt-3 divide-y divide-line">
+        <ul aria-label="Reported today" className="flex flex-col gap-2">
           {list.data.items.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-              <span className="flex-1">{describeShortage(s)}</span>
-              <Badge tone={SHORTAGE_STATUS[s.status].tone}>{SHORTAGE_STATUS[s.status].label}</Badge>
+            <li key={s.id} className="flex items-center gap-2.5 rounded-2xl bg-cream px-3.5 py-2.5 text-sm">
+              <span className="min-w-0 flex-1">
+                <strong className="block text-charcoal">{describeShortage(s)}</strong>
+                <span className="text-xs text-[#6b6158]">{`${formatTimeIn(s.reportedAt, list.data.timeZone)} · ${s.reportedByName}`}</span>
+              </span>
+              <Pill tone={STATUS_TONE[s.status]}>{SHORTAGE_STATUS[s.status].label}</Pill>
             </li>
           ))}
         </ul>

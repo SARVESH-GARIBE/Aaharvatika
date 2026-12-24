@@ -14,8 +14,8 @@ const REFRESH_MS = 30_000;
 export const useStudentWhatsApp = (messId: string, studentId: string) =>
   useQuery({ queryKey: whatsappKeys.student(messId, studentId), queryFn: ({ signal }) => getStudentWhatsApp(messId, studentId, signal), refetchInterval: REFRESH_MS });
 
-export const useWhatsAppMessages = (messId: string, status: string | undefined) =>
-  useQuery({ queryKey: whatsappKeys.messages(messId, status), queryFn: ({ signal }) => listWhatsAppMessages(messId, status, signal), refetchInterval: REFRESH_MS });
+export const useWhatsAppMessages = (messId: string, status: string | undefined, enabled = true) =>
+  useQuery({ queryKey: whatsappKeys.messages(messId, status), queryFn: ({ signal }) => listWhatsAppMessages(messId, status, signal), refetchInterval: REFRESH_MS, enabled });
 
 export function useWhatsAppActions(messId: string, studentId: string) {
   const qc = useQueryClient();

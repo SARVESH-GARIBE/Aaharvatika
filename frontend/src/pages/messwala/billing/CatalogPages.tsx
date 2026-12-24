@@ -4,11 +4,12 @@ import {
   createPlanRequestSchema,
   type BillingItemView,
   type BillingPlanDetail,
+  type BillingPlanView,
   type BillingPolicyView,
   type PlanVersionView,
 } from "@aaharvatika/shared";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { Alert } from "../../../components/ui/Alert";
 import { Badge } from "../../../components/ui/Badge";
 import { Button } from "../../../components/ui/Button";
@@ -24,78 +25,156 @@ import { billingPaths } from "../../../features/billing/paths";
 import { BillingGate, ErrorNote, Failed, Field, FormDialog, Section, Select, TextInput, WEEKDAY_NAMES, formatDay, formatMonth, weekdaysLabel } from "../../../features/billing/ui";
 import { useAllMealTypes } from "../../../features/publishing/publishing.queries";
 import { DateInput } from "../../../components/ui/DateInput";
-import { ArrowLeftIcon } from "../../../components/ui/icons";
+import { AlertIcon, ArrowLeftIcon, BoxIcon, CalendarIcon, ChevronRightIcon, ClockIcon, CloseIcon, LayersIcon, PlusIcon, UsersIcon, WalletIcon } from "../../../components/ui/icons";
+import { BillingHeader, Panel, Pill, Segmented, listShell } from "../../../features/billing/look";
+import { mealPhoto } from "../../../lib/images";
 
 type MealRow = { mealTypeId: string; name: string; included: boolean; rate: string; weekdays: number[] };
 
 // ── Plans ──────────────────────────────────────────────────────────────────────────────────────────────
 
 export function PlansPage() {
-  return <BillingGate allowPending>{({ messId, mayManage }) => <Plans messId={messId} mayManage={mayManage} />}</BillingGate>;
+  return <BillingGate allowPending>{({ messId, mayManage }) => <Catalog messId={messId} mayManage={mayManage} view="plans" />}</BillingGate>;
 }
 
-function Plans({ messId, mayManage }: { messId: string; mayManage: boolean }) {
+/** Plans and items share one screen with a switch; each keeps its own address (/billing/plans, /billing/items). */
+function Catalog({ messId, mayManage, view }: { messId: string; mayManage: boolean; view: "plans" | "items" }) {
+  const navigate = useNavigate();
   const [archived, setArchived] = useState<"exclude" | "include">("exclude");
-  const plans = usePlans(messId, archived);
   const [creating, setCreating] = useState(false);
-  const toast = useToast();
   return (
-    <div className="space-y-5">
-      <PageHeader
-        eyebrow="Billing"
+    <div className="space-y-[1.375rem]">
+      <BillingHeader
         title="Plans & items"
+        description={view === "plans" ? "Monthly plans students subscribe to. A new price is a new version; existing subscribers keep theirs." : "Extra portions and meals, charged per unit when recorded as a meal adjustment."}
         actions={
-          <>
-            <Link to={billingPaths.items(messId)} className={linkClass}>
-              Items
-            </Link>
-            {mayManage ? (
-              <Button variant="primary" onClick={() => setCreating(true)}>
-                New plan
-              </Button>
-            ) : null}
-          </>
+          mayManage ? (
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              <PlusIcon className="size-[1.0625rem]" strokeWidth="2.2" />
+              {view === "plans" ? "New plan" : "New item"}
+            </Button>
+          ) : null
         }
       />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={archived === "include"} onChange={(e) => setArchived(e.target.checked ? "include" : "exclude")} />
-        Show archived plans
-      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented
+          label="Plans or items"
+          options={[
+            { value: "plans", label: "Plans" },
+            { value: "items", label: "Items" },
+          ]}
+          value={view}
+          onChange={(v) => navigate(v === "plans" ? billingPaths.plans(messId) : billingPaths.items(messId))}
+        />
+        <label className="ml-auto flex items-center gap-2 text-sm text-[#5b524a]">
+          <input type="checkbox" className="accent-leaf" checked={archived === "include"} onChange={(e) => setArchived(e.target.checked ? "include" : "exclude")} />
+          {view === "plans" ? "Show archived plans" : "Show archived items"}
+        </label>
+      </div>
+      {view === "plans" ? (
+        <Plans messId={messId} mayManage={mayManage} archived={archived} creating={creating} setCreating={setCreating} />
+      ) : (
+        <Items messId={messId} mayManage={mayManage} archived={archived} creating={creating} setCreating={setCreating} />
+      )}
+    </div>
+  );
+}
+
+type CatalogProps = { messId: string; mayManage: boolean; archived: "exclude" | "include"; creating: boolean; setCreating: (v: boolean) => void };
+
+function Plans({ messId, mayManage, archived, creating, setCreating }: CatalogProps) {
+  const plans = usePlans(messId, archived);
+  const [pricing, setPricing] = useState<BillingPlanView | null>(null);
+  const toast = useToast();
+  const done = (m: string) => {
+    setCreating(false);
+    setPricing(null);
+    toast.show("success", m);
+  };
+  return (
+    <>
       {plans.isPending ? (
         <ListSkeleton label="Loading plans…" rows={3} />
       ) : plans.isError ? (
         <Failed title="Could not load plans" error={plans.error} retry={() => void plans.refetch()} />
-      ) : plans.data.plans.length === 0 ? (
+      ) : plans.data.plans.length === 0 && !mayManage ? (
         <EmptyState title="No plans yet" />
       ) : (
-        <ul aria-label="Plans" className="grid gap-3 md:grid-cols-2">
+        <ul aria-label="Plans" className="grid gap-[1.125rem] md:grid-cols-2 xl:grid-cols-3">
           {plans.data.plans.map((p) => (
-            <li key={p.id} className="rounded-xl border border-line bg-white p-4 shadow-card">
-              <div className="flex flex-wrap items-center gap-2">
-                <Link to={billingPaths.plan(messId, p.id)} className={`${linkClass} text-base`}>
-                  {p.name}
-                </Link>
-                {p.archivedAt ? <Badge tone="neutral">Archived</Badge> : null}
+            <li key={p.id} className={`flex flex-col rounded-3xl border border-[#efe6da] bg-white p-5 ${p.archivedAt ? "opacity-70" : ""}`}>
+              <div className="flex items-start justify-between gap-3">
+                <span aria-hidden="true" className="flex -space-x-2.5">
+                  {p.currentVersion.meals.slice(0, 3).map((m) => {
+                    const photo = mealPhoto(m.mealName);
+                    return photo ? (
+                      <img key={m.mealTypeId} src={photo} alt="" className="size-11 rounded-full object-cover ring-[3px] ring-white" />
+                    ) : (
+                      <span key={m.mealTypeId} className="grid size-11 place-items-center rounded-full bg-cream text-brand-700 ring-[3px] ring-white">
+                        <CalendarIcon className="size-4" />
+                      </span>
+                    );
+                  })}
+                </span>
+                <span className="flex gap-1.5">
+                  {p.archivedAt ? <Pill tone="stone">Archived</Pill> : null}
+                  <Pill tone="amber">v{p.currentVersion.version}</Pill>
+                </span>
               </div>
-              <p className="mt-1 text-sm">
-                <span className="font-semibold">{formatPaise(p.currentVersion.pricePaise)}</span> a month · v{p.currentVersion.version} · {p.currentSubscriptions} current subscriber{p.currentSubscriptions === 1 ? "" : "s"}
+              <Link to={billingPaths.plan(messId, p.id)} className="mt-3 font-display text-xl font-semibold text-charcoal hover:text-brand-700">
+                {p.name}
+              </Link>
+              <p className="mt-1">
+                <span className="font-display text-[1.75rem] font-semibold tabular-nums">{formatPaise(p.currentVersion.pricePaise)}</span>
+                <span className="ml-1.5 text-sm text-[#6b6158]">a month</span>
               </p>
-              <VersionMeals version={p.currentVersion} />
+              <ul className="mt-3 divide-y divide-[#f3ece2] border-t border-[#f3ece2] text-sm">
+                {p.currentVersion.meals.map((m) => (
+                  <li key={m.mealTypeId} className="flex items-center justify-between gap-2 py-2">
+                    <span>
+                      <span className="font-semibold text-charcoal">{m.mealName}</span> <span className="text-xs text-[#6b6158]">· {weekdaysLabel(m.weekdays)}</span>
+                    </span>
+                    <span className="text-xs text-[#5b524a] tabular-nums">{formatPaise(m.ratePaise)} a meal</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+                <span className="mr-auto flex items-center gap-1.5 text-xs text-[#5b524a]">
+                  <UsersIcon className="size-3.5" />
+                  {p.currentSubscriptions} current subscriber{p.currentSubscriptions === 1 ? "" : "s"}
+                </span>
+                {mayManage && !p.archivedAt ? (
+                  <Button size="xs" onClick={() => setPricing(p)}>
+                    New price…
+                  </Button>
+                ) : null}
+                <Link to={billingPaths.plan(messId, p.id)} aria-label={`Open ${p.name}`} className="grid size-8 place-items-center rounded-full text-[#9a8f84] hover:bg-cream hover:text-brand-700">
+                  <ChevronRightIcon className="size-4" />
+                </Link>
+              </div>
             </li>
           ))}
+          {mayManage ? (
+            <li className="flex">
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                className="flex min-h-56 w-full flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-[#e2d5c3] text-[#5b524a] transition-colors hover:border-brand-600 hover:text-brand-700"
+              >
+                <span aria-hidden="true" className="grid size-11 place-items-center rounded-full bg-cream">
+                  <PlusIcon className="size-5" />
+                </span>
+                <span className="font-display text-lg font-semibold">Create a plan</span>
+                <span className="text-xs">Price, meals and their days</span>
+              </button>
+            </li>
+          ) : null}
         </ul>
       )}
-      {creating ? (
-        <PlanFormDialog
-          messId={messId}
-          onClose={() => setCreating(false)}
-          onDone={(m) => {
-            setCreating(false);
-            toast.show("success", m);
-          }}
-        />
-      ) : null}
-    </div>
+      {archived === "exclude" ? <p className="text-xs text-[#6b6158]">Archived plans are hidden; students already on them keep them until they change plan.</p> : null}
+      {creating ? <PlanFormDialog messId={messId} onClose={() => setCreating(false)} onDone={done} /> : null}
+      {pricing ? <PlanFormDialog messId={messId} plan={pricing} onClose={() => setPricing(null)} onDone={done} /> : null}
+    </>
   );
 }
 
@@ -112,7 +191,7 @@ function VersionMeals({ version }: { version: PlanVersionView }) {
 }
 
 /** Create a plan, or (with `plan`) a new price version of it. The server checks the rates fit the price every month. */
-function PlanFormDialog({ messId, plan, onClose, onDone }: { messId: string; plan?: BillingPlanDetail; onClose: () => void; onDone: (message: string) => void }) {
+function PlanFormDialog({ messId, plan, onClose, onDone }: { messId: string; plan?: BillingPlanView; onClose: () => void; onDone: (message: string) => void }) {
   const types = useAllMealTypes(messId);
   const [name, setName] = useState(plan?.name ?? "");
   const [price, setPrice] = useState(plan ? paiseToInput(plan.currentVersion.pricePaise) : "");
@@ -297,37 +376,16 @@ function PlanDetail({ messId, planId, mayManage }: { messId: string; planId: str
 // ── Items ──────────────────────────────────────────────────────────────────────────────────────────────
 
 export function ItemsPage() {
-  return <BillingGate allowPending>{({ messId, mayManage }) => <Items messId={messId} mayManage={mayManage} />}</BillingGate>;
+  return <BillingGate allowPending>{({ messId, mayManage }) => <Catalog messId={messId} mayManage={mayManage} view="items" />}</BillingGate>;
 }
 
-function Items({ messId, mayManage }: { messId: string; mayManage: boolean }) {
-  const [archived, setArchived] = useState<"exclude" | "include">("exclude");
+function Items({ messId, mayManage, archived, creating, setCreating }: CatalogProps) {
   const items = useItems(messId, archived);
-  const [editing, setEditing] = useState<BillingItemView | "new" | null>(null);
+  const [editing, setEditing] = useState<BillingItemView | null>(null);
   const archive = useBillingMutation(messId, (v: { id: string; archived: boolean }) => billingApi.setItemArchived(messId, v.id, v.archived));
   const toast = useToast();
   return (
-    <div className="space-y-5">
-      <nav aria-label="Billing" className="text-sm">
-        <Link to={billingPaths.plans(messId)} className={backLinkClass} aria-label="Back to Plans" title="Back to Plans">
-          <ArrowLeftIcon className="size-4" />
-        </Link>
-      </nav>
-      <PageHeader
-        eyebrow="Billing"
-        title="Items"
-        actions={
-          mayManage ? (
-            <Button variant="primary" onClick={() => setEditing("new")}>
-              New item
-            </Button>
-          ) : null
-        }
-      />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={archived === "include"} onChange={(e) => setArchived(e.target.checked ? "include" : "exclude")} />
-        Show archived items
-      </label>
+    <>
       <ErrorNote error={archive.error} />
       {items.isPending ? (
         <ListSkeleton label="Loading items…" rows={3} />
@@ -336,19 +394,26 @@ function Items({ messId, mayManage }: { messId: string; mayManage: boolean }) {
       ) : items.data.items.length === 0 ? (
         <EmptyState title="No items yet" />
       ) : (
-        <ul aria-label="Items" className="divide-y divide-line rounded-xl border border-line bg-white shadow-card">
+        <ul aria-label="Items" className={listShell}>
           {items.data.items.map((i) => (
-            <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm">
-              <span className="font-semibold">{i.name}</span>
-              <Badge tone="info">{i.kind === "PORTION" ? "Portion" : "Meal"}</Badge>
-              {i.archivedAt ? <Badge tone="neutral">Archived</Badge> : null}
-              <span>
-                {formatPaise(i.currentVersion.unitPricePaise)} per unit
-                {i.currentVersion.reductionCreditPaise !== null ? ` · credit ${formatPaise(i.currentVersion.reductionCreditPaise)} per unit less` : ""}
+            <li key={i.id} className={`flex flex-wrap items-center gap-3 px-5 py-3.5 text-sm ${i.archivedAt ? "opacity-70" : ""}`}>
+              <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-xl ${i.kind === "PORTION" ? "bg-[#fbf0d9] text-[#8a5a12]" : "bg-brand-50 text-brand-700"}`}>
+                {i.kind === "PORTION" ? <BoxIcon className="size-[1.0625rem]" /> : <LayersIcon className="size-[1.0625rem]" />}
               </span>
-              <span className="text-xs text-slate-600">{i.currentVersion.mealTypes.map((m) => m.mealName).join(", ")}</span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-charcoal">{i.name}</span>
+                  <Pill tone={i.kind === "PORTION" ? "amber" : "due"}>{i.kind === "PORTION" ? "Portion" : "Meal"}</Pill>
+                  {i.archivedAt ? <Pill tone="stone">Archived</Pill> : null}
+                </p>
+                <p className="text-xs text-[#5b524a]">
+                  {formatPaise(i.currentVersion.unitPricePaise)} per unit
+                  {i.currentVersion.reductionCreditPaise !== null ? ` · credit ${formatPaise(i.currentVersion.reductionCreditPaise)} per unit less` : ""}
+                </p>
+                <p className="text-xs text-[#9a8f84]">{i.currentVersion.mealTypes.map((m) => m.mealName).join(", ")}</p>
+              </div>
               {mayManage ? (
-                <span className="ml-auto flex gap-2">
+                <span className="flex gap-2">
                   {!i.archivedAt ? (
                     <Button size="xs" onClick={() => setEditing(i)}>
                       New price…
@@ -363,18 +428,22 @@ function Items({ messId, mayManage }: { messId: string; mayManage: boolean }) {
           ))}
         </ul>
       )}
-      {editing ? (
+      {creating || editing ? (
         <ItemFormDialog
           messId={messId}
-          item={editing === "new" ? undefined : editing}
-          onClose={() => setEditing(null)}
+          item={editing ?? undefined}
+          onClose={() => {
+            setEditing(null);
+            setCreating(false);
+          }}
           onDone={(m) => {
             setEditing(null);
+            setCreating(false);
             toast.show("success", m);
           }}
         />
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -468,10 +537,10 @@ function Policy({ messId, mayManage }: { messId: string; mayManage: boolean }) {
   if (policy.isError) return <Failed title="Could not load the billing policy" error={policy.error} retry={() => void policy.refetch()} />;
   const p = policy.data;
   return (
-    <div className="space-y-5">
-      <PageHeader
-        eyebrow="Billing"
+    <div className="space-y-[1.375rem]">
+      <BillingHeader
         title="Billing policy"
+        description="The rules every month is billed by. A change starts from a later month; past months keep their rules."
         actions={
           mayManage ? (
             <Button variant="primary" onClick={() => setEditing(true)}>
@@ -481,36 +550,68 @@ function Policy({ messId, mayManage }: { messId: string; mayManage: boolean }) {
         }
       />
       {p.current ? (
-        <Section title="In effect today">
-          <PolicyFields policy={p.current} />
-        </Section>
+        <Panel title="In effect today" actions={<span className="text-xs text-[#6b6158]">Since {formatDay(p.current.effectiveFrom, "short")} · by {p.current.createdByName}</span>}>
+          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {policyRules(p.current).map((r) => (
+              <div key={r.label} className="flex flex-col gap-1.5 rounded-2xl bg-cream p-4">
+                <span aria-hidden="true" className={`grid size-8 place-items-center rounded-xl ${r.tone}`}>
+                  <r.icon className="size-4" />
+                </span>
+                <dt className="text-[0.8125rem] font-semibold text-[#5b524a]">{r.label}</dt>
+                <dd className="font-display text-lg leading-snug font-semibold text-charcoal">{r.value}</dd>
+                <dd className="text-xs text-[#6b6158]">{r.example}</dd>
+              </div>
+            ))}
+          </dl>
+        </Panel>
       ) : (
         <Alert tone="info" title="Billing is not enabled yet">
           Without a policy, meal passes follow the earlier rule and no billing month can be opened.
         </Alert>
       )}
-      {p.upcoming.length > 0 ? (
-        <Section title="Upcoming">
-          <div className="space-y-4">
-            {p.upcoming.map((u) => (
-              <div key={u.id}>
-                <p className="mb-1 text-sm font-semibold">From {formatDay(u.effectiveFrom)}</p>
-                <PolicyFields policy={u} />
-              </div>
-            ))}
-          </div>
-        </Section>
-      ) : null}
+      {p.upcoming.map((u) => (
+        <section key={u.id} aria-label="Upcoming" className="rounded-[1.75rem] bg-leaf px-6 py-5 text-white">
+          <p className="text-[0.8125rem] font-semibold text-[#e3efe0]">Upcoming change</p>
+          <h2 className="font-display text-2xl font-semibold">From {formatDay(u.effectiveFrom)}</h2>
+          <dl className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {policyRules(u).slice(0, 4).map((r, i) => {
+              const before = p.current ? policyRules(p.current)[i]?.value : null;
+              const same = before === r.value;
+              return (
+                <div key={r.label} className="rounded-2xl bg-white/12 px-4 py-3">
+                  <dt className="text-xs text-[#e3efe0]">{r.label}</dt>
+                  <dd className="mt-0.5 text-sm font-semibold">
+                    {before && !same ? (
+                      <>
+                        <span className="text-white/60 line-through">{before}</span> → {r.value}
+                      </>
+                    ) : (
+                      <>
+                        {r.value}
+                        {same ? <span className="ml-1.5 text-xs font-normal text-[#e3efe0]">same</span> : null}
+                      </>
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </section>
+      ))}
       {p.history.length > 0 ? (
-        <Section title="History">
-          <ul className="divide-y divide-line text-sm">
+        <Panel title="History" bodyClass="pb-2">
+          <ul className="divide-y divide-[#f3ece2] text-sm">
             {p.history.map((h) => (
-              <li key={h.id} className="py-2">
-                From {formatDay(h.effectiveFrom, "short")} · skip credit {formatBps(h.skipCreditBps)} · closure credit {formatBps(h.closureCreditBps)} · cutoff {h.skipCutoffMinutes} min · by {h.createdByName}
+              <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
+                <span className="font-semibold text-charcoal">From {formatDay(h.effectiveFrom, "short")}</span>
+                <span className="text-[#5b524a]">
+                  skip credit {formatBps(h.skipCreditBps)} · closure credit {formatBps(h.closureCreditBps)} · cutoff {h.skipCutoffMinutes} min
+                </span>
+                <span className="ml-auto text-xs text-[#9a8f84]">by {h.createdByName}</span>
               </li>
             ))}
           </ul>
-        </Section>
+        </Panel>
       ) : null}
       {editing ? (
         <PolicyFormDialog
@@ -528,15 +629,23 @@ function Policy({ messId, mayManage }: { messId: string; mayManage: boolean }) {
   );
 }
 
-function PolicyFields({ policy }: { policy: BillingPolicyView }) {
-  return (
-    <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-      <Field label="Skip credit">{formatBps(policy.skipCreditBps)} of the meal rate</Field>
-      <Field label="Closure credit">{formatBps(policy.closureCreditBps)} of the meal rate</Field>
-      <Field label="Skip cutoff">{policy.skipCutoffMinutes} minutes before service</Field>
-      <Field label="Uncovered collections">{policy.uncoveredCollections === "FLAG" ? "Listed for review" : "Ignored"}</Field>
-    </dl>
-  );
+const EXAMPLE_RATE = 5_000;
+const clockLabel = (minutes: number) => {
+  const m = ((minutes % 1440) + 1440) % 1440;
+  const h = Math.floor(m / 60);
+  return `${((h + 11) % 12) + 1}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+};
+
+/** Each rule with a worked example in rupees (a ₹50 meal, lunch at 12:30). */
+function policyRules(policy: BillingPolicyView) {
+  const lunch = 12 * 60 + 30;
+  return [
+    { label: "Skip credit", value: `${formatBps(policy.skipCreditBps)} of the meal rate`, example: `A ₹50 meal skipped in time: ${formatPaise(Math.round((EXAMPLE_RATE * policy.skipCreditBps) / 10_000))} back`, icon: CloseIcon, tone: "bg-[#f3ece2] text-[#5b524a]" },
+    { label: "Closure credit", value: `${formatBps(policy.closureCreditBps)} of the meal rate`, example: `Mess closed for a ₹50 meal: ${formatPaise(Math.round((EXAMPLE_RATE * policy.closureCreditBps) / 10_000))} back`, icon: CalendarIcon, tone: "bg-[#e3efe0] text-leaf-dark" },
+    { label: "Skip cutoff", value: `${policy.skipCutoffMinutes} minutes before service`, example: `Lunch at 12:30 pm: tell the mess by ${clockLabel(lunch - policy.skipCutoffMinutes)}`, icon: ClockIcon, tone: "bg-[#fbf0d9] text-[#8a5a12]" },
+    { label: "Uncovered collections", value: policy.uncoveredCollections === "FLAG" ? "Listed for review" : "Ignored", example: policy.uncoveredCollections === "FLAG" ? "Meals taken without a plan are listed when the month closes" : "Meals taken without a plan are not listed", icon: AlertIcon, tone: "bg-brand-50 text-brand-700" },
+    { label: "Plan fees", value: "Paid in advance", example: "A month's fee is posted when the month opens", icon: WalletIcon, tone: "bg-[#e3efe0] text-leaf-dark" },
+  ];
 }
 
 function PolicyFormDialog({

@@ -2,7 +2,6 @@ import { upiIdSchema, type UpiAccountView, type UpiSettingsResponse } from "@aah
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { Alert } from "../../components/ui/Alert";
-import { Badge } from "../../components/ui/Badge";
 import { Button, CancelButton } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { PlusIcon } from "../../components/ui/icons";
@@ -14,11 +13,14 @@ import { QrCode } from "../meals/QrCode";
 import { addUpiAccount, editUpiAccount, getUpiSettings, removeUpiAccount, setPrimaryUpiAccount } from "./upi.api";
 
 const key = (messId: string) => ["mess", messId, "upi"] as const;
+
+/** The mess's UPI accounts and the QR they pay (shared with the profile summary, so both read one cache entry). */
+export const useUpiSettings = (messId: string, enabled = true) => useQuery({ queryKey: key(messId), queryFn: ({ signal }) => getUpiSettings(messId, signal), enabled });
 const nameOf = (account: UpiAccountView) => account.upiId ?? "Unreadable UPI ID";
 
 /** The mess's UPI accounts. Students' QR codes pay the primary one; the server only ever sends the IDs masked. */
 export function UpiSettings({ messId, disabled }: { messId: string; disabled: boolean }) {
-  const settings = useQuery({ queryKey: key(messId), queryFn: ({ signal }) => getUpiSettings(messId, signal) });
+  const settings = useUpiSettings(messId);
   if (settings.isPending) return <ListSkeleton label="Loading UPI details…" rows={1} />;
   if (settings.isError) {
     return (
@@ -53,11 +55,12 @@ function Accounts({ messId, disabled, saved }: { messId: string; disabled: boole
   const primary = accounts.find((a) => a.primary);
 
   return (
-    <>
-      {accounts.length === 0 ? <p className="text-sm text-slate-600">No UPI ID added yet.</p> : null}
+    <div className="flex flex-wrap items-start gap-5">
+      <div className="min-w-0 flex-[1_1_18rem] space-y-3">
+      {accounts.length === 0 ? <p className="text-sm text-[#6b6158]">No UPI ID added yet.</p> : null}
       {primary && primary.upiId === null ? <Alert tone="warning">Your primary UPI ID cannot be read any more, so students see no QR code. Edit it and enter it again.</Alert> : null}
       {accounts.length > 0 ? (
-        <ul aria-label="UPI accounts" className="space-y-2">
+        <ul aria-label="UPI accounts" className="space-y-2.5">
           {accounts.map((account) =>
             open?.kind === "edit" && open.account.id === account.id ? (
               <li key={account.id}>
@@ -71,10 +74,10 @@ function Accounts({ messId, disabled, saved }: { messId: string; disabled: boole
                 />
               </li>
             ) : (
-              <li key={account.id} aria-label={nameOf(account)} className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border p-3 ${account.primary ? "border-brand-600 bg-brand-50/60" : "border-line bg-white"}`}>
+              <li key={account.id} aria-label={nameOf(account)} className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[1.125rem] border px-4 py-3.5 ${account.primary ? "border-[#efc0b3] bg-brand-50" : "border-[#efe6da] bg-white"}`}>
                 <div className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-2">
-                  <span className="min-w-0 text-sm font-medium break-all text-charcoal">{nameOf(account)}</span>
-                  {account.primary ? <Badge tone="brand">Primary</Badge> : null}
+                  <span className="min-w-0 text-[0.9375rem] font-semibold break-all text-charcoal">{nameOf(account)}</span>
+                  {account.primary ? <span className="rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">Primary</span> : null}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {!account.primary && account.upiId !== null ? (
@@ -103,13 +106,14 @@ function Accounts({ messId, disabled, saved }: { messId: string; disabled: boole
           {accounts.length === 0 ? "Add UPI ID" : "Add another UPI ID"}
         </Button>
       )}
+      </div>
 
       {saved.payment ? (
-        <div className="flex flex-col items-center gap-2 rounded-xl border border-line bg-canvas p-4 text-center">
-          <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">Students pay this account</p>
+        <div className="flex flex-[0_1_15rem] flex-col items-center gap-2 rounded-[1.375rem] border border-[#f3ece2] bg-cream p-4 text-center">
+          <p className="text-xs font-semibold tracking-[0.04em] text-brand-700 uppercase">Students pay this account</p>
           <QrCode rows={saved.payment.qr.rows} label={`UPI QR code for ${saved.payment.upiId}`} className="size-48 rounded-lg" />
           <p className="text-sm font-medium break-all text-charcoal">{saved.payment.upiId}</p>
-          <p className="text-xs text-slate-600">Scan it once with your own UPI app and confirm it shows your name.</p>
+          <p className="text-xs text-[#6b6158]">Scan it once with your own UPI app and confirm it shows your name.</p>
         </div>
       ) : null}
 
@@ -128,7 +132,7 @@ function Accounts({ messId, disabled, saved }: { messId: string; disabled: boole
           </p>
         </ConfirmDialog>
       ) : null}
-    </>
+    </div>
   );
 }
 

@@ -11,6 +11,7 @@ import type {
   MealAdjustmentView,
   PaymentView,
   ReconciliationResponse,
+  RenewalsResponse,
   StatementTotals,
   SubscriptionView,
 } from "@aaharvatika/shared";
@@ -219,6 +220,15 @@ export const adjustment = (o: Partial<MealAdjustmentView> = {}): MealAdjustmentV
   ...o,
 });
 
+export const renewals = (o: Partial<RenewalsResponse> = {}): RenewalsResponse => ({
+  businessDate: TODAY,
+  windowDays: 7,
+  summary: { activeStudents: 3, activeSubscriptions: 1, withoutSubscription: 2, withoutSubscriptionSample: [{ memberId: PRIYA, studentName: "Priya Sharma" }, { memberId: "0190dddd-0000-7000-8000-0000000000a3", studentName: "Kiran Patil" }] },
+  endingSoon: [],
+  endedRecently: [],
+  ...o,
+});
+
 /** A signed-in messwala of mess A with every billing read answered. Tests override what they need. */
 export function billingApi(): FakeApi {
   const api = signedIn();
@@ -234,5 +244,7 @@ export function billingApi(): FakeApi {
   api.on("GET", `${B}/plans`, ok({ plans: [plan()] }));
   api.on("GET", `${B}/items`, ok({ items: [item(), item({ id: THALI, name: "Guest thali", kind: "MEAL", currentVersion: { ...item().currentVersion, id: "0190cccc-3333-7000-8000-0000000000a2", unitPricePaise: 7_000, reductionCreditPaise: null } })] }));
   api.on("GET", `${B}/meal-adjustments`, ok({ timeZone: "Asia/Kolkata", from: "2026-11-01", to: "2027-01-31", items: [] }));
+  api.on("GET", `${B}/payments/today`, ok({ businessDate: TODAY, timeZone: "Asia/Kolkata", payments: { count: 2, amountPaise: 400_000 }, refunds: { count: 0, amountPaise: 0 } }));
+  api.on("GET", `${B}/renewals`, ok(renewals()));
   return api;
 }

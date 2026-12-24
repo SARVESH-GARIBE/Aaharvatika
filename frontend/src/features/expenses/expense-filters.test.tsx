@@ -7,7 +7,7 @@ describe("ExpenseFilters", () => {
   it("sends the vendor once after a pause, trimmed, not once per keystroke", async () => {
     const onChange = vi.fn();
     render(<ExpenseFilters values={{}} onChange={onChange} onClear={() => {}} />);
-    await userEvent.type(screen.getByLabelText("Vendor"), " Ganesh ");
+    await userEvent.type(screen.getByLabelText("Search by shop"), " Ganesh ");
     expect(onChange).not.toHaveBeenCalled();
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("vendor", "Ganesh"));
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -16,7 +16,7 @@ describe("ExpenseFilters", () => {
   it("reports category and date changes straight away", async () => {
     const onChange = vi.fn();
     render(<ExpenseFilters values={{}} onChange={onChange} onClear={() => {}} />);
-    await userEvent.selectOptions(screen.getByLabelText("Category"), "DAIRY");
+    await userEvent.click(screen.getByRole("button", { name: "Dairy" }));
     expect(onChange).toHaveBeenCalledWith("category", "DAIRY");
     await userEvent.type(screen.getByLabelText("From"), "2026-12-01");
     expect(onChange).toHaveBeenCalledWith("from", "2026-12-01");
@@ -33,8 +33,8 @@ describe("ExpenseFilters", () => {
 
   it("follows the address when the vendor is cleared from outside", async () => {
     const { rerender } = render(<ExpenseFilters values={{ vendor: "Ganesh" }} onChange={() => {}} onClear={() => {}} />);
-    expect((screen.getByLabelText("Vendor") as HTMLInputElement).value).toBe("Ganesh");
+    expect((screen.getByLabelText("Search by shop") as HTMLInputElement).value).toBe("Ganesh");
     rerender(<ExpenseFilters values={{}} onChange={() => {}} onClear={() => {}} />);
-    expect((screen.getByLabelText("Vendor") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Search by shop") as HTMLInputElement).value).toBe("");
   });
 });

@@ -67,7 +67,7 @@ describe("the Kitchen Staff Interface: published menus", () => {
     const api = setup();
     renderApp("/");
     await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
-    expect(await screen.findByRole("heading", { name: "Menus", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Published menus", level: 1 })).toBeTruthy();
     expect(screen.getByText("Kitchen Mess")).toBeTruthy();
     const paths = api.calls.map((c) => c.path);
     expect(new Set(paths)).toEqual(new Set(["/auth/me", KITCHEN_API, "/kitchen/notifications", "/kitchen/assistant"]));
@@ -77,31 +77,38 @@ describe("the Kitchen Staff Interface: published menus", () => {
 
   it("shows each published meal with its items and its service status in the mess's time zone; may-change menus are flagged (D2)", async () => {
     setup();
-    renderApp("/kitchen/menu");
+    const { user } = renderApp("/kitchen/menu");
     await screen.findByRole("heading", { name: /Mon, 7 Dec/ });
     expect(screen.getByRole("heading", { name: /Mon, 7 Dec/ }).closest("section")?.textContent).toContain("Today");
+    expect(within(screen.getByRole("group", { name: "Day" })).getByRole("button", { name: /Mon, 7 Dec/ }).getAttribute("aria-pressed")).toBe("true");
     expect(card(/^Breakfast, Mon, 7 Dec/).textContent).toContain("Service ended · served 07:30–09:30");
     const lunchToday = card(/^Lunch, Mon, 7 Dec/);
     expect(lunchToday.textContent).toContain("Serving now · until 14:30");
-    expect(within(lunchToday).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Dal — Yellow lentils", "Rice (Contains nothing)"]);
+    expect(within(lunchToday).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["DalYellow lentils", "RiceContains nothing"]);
+    expect(lunchToday.textContent).toContain("Serving now");
     expect(lunchToday.textContent).toContain("Note: Extra rice on request");
+    await user.click(within(screen.getByRole("group", { name: "Day" })).getByRole("button", { name: /Tue, 8 Dec/ }));
     // Lunch on the 8th is closed (a holiday after it was published): the kitchen sees it closed, not its service status.
     expect(card(/^Lunch, Tue, 8 Dec/).textContent).toContain("Closed — no service");
     expect(card(/^Lunch, Tue, 8 Dec/).textContent).not.toContain("Final · serves");
     expect(card(/^Dinner, Tue, 8 Dec/).textContent).toContain("May still change until 11:30");
+    expect(card(/^Dinner, Tue, 8 Dec/).textContent).toContain("Can change");
   });
 
   it("shows the live closure beside the published menu, and says so when a day has nothing published", async () => {
     setup();
-    renderApp("/kitchen/menu");
+    const { user } = renderApp("/kitchen/menu");
+    const days = await screen.findByRole("group", { name: "Day" });
+    await user.click(within(days).getByRole("button", { name: /Tue, 8 Dec/ }));
     expect(await screen.findByText("Holiday: The mess is closed for some meals (Guru Nanak Jayanti).")).toBeTruthy();
+    await user.click(within(days).getByRole("button", { name: /Wed, 9 Dec/ }));
     expect(screen.getByRole("heading", { name: /Wed, 9 Dec/ }).closest("section")?.textContent).toContain("Nothing has been published for this day yet.");
   });
 
   it("has no mess switcher, no management navigation and no link into the Messwala Panel", async () => {
     setup();
     renderApp("/kitchen/menu");
-    await screen.findByRole("heading", { name: "Menus", level: 1 });
+    await screen.findByRole("heading", { name: "Published menus", level: 1 });
     expect(screen.queryByRole("combobox", { name: "Mess" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
     expect(screen.queryAllByRole("link").filter((a) => (a.getAttribute("href") ?? "").startsWith("/m/"))).toEqual([]);
@@ -111,7 +118,7 @@ describe("the Kitchen Staff Interface: published menus", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const api = setup();
     renderApp("/kitchen/menu");
-    await screen.findByRole("heading", { name: "Menus", level: 1 });
+    await screen.findByRole("heading", { name: "Published menus", level: 1 });
     expect(api.callsTo("GET", KITCHEN_API)).toHaveLength(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(KITCHEN_REFRESH_MS);
@@ -150,14 +157,14 @@ describe("the Kitchen Staff Interface: published menus", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Could not load menus");
     api.on("GET", KITCHEN_API, ok(menus()));
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { name: "Menus", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Published menus", level: 1 })).toBeTruthy();
   });
 
   it("signing out leaves for the sign-in page and forgets the kitchen's data", async () => {
     const api = setup();
     api.on("POST", "/auth/logout", { status: 204 });
     const { user, client } = renderApp("/kitchen/menu");
-    await screen.findByRole("heading", { name: "Menus", level: 1 });
+    await screen.findByRole("heading", { name: "Published menus", level: 1 });
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(currentUrl()).toBe("/login"));
     expect(client.getQueryData(["kitchen", "published-menus"])).toBeUndefined();

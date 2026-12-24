@@ -84,7 +84,7 @@ export function Modal({ title, onClose, busy = false, variant = "dialog", childr
         className={
           drawer
             ? "h-full w-full animate-dialog-in overflow-y-auto bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-dialog outline-none sm:max-w-md sm:rounded-l-2xl sm:p-6"
-            : "max-h-[92vh] w-full animate-dialog-in overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-dialog outline-none sm:max-w-lg sm:rounded-2xl sm:p-6"
+            : "max-h-[92dvh] w-full animate-dialog-in overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-dialog outline-none sm:max-w-lg sm:rounded-2xl sm:p-6"
         }
       >
         <div className="flex items-start gap-3">

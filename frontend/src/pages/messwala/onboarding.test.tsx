@@ -200,7 +200,8 @@ describe("mess setup", () => {
     const list = await screen.findByRole("list", { name: "Meal types" });
     expect(list.textContent).toMatch(/Lunch12:00–14:30/);
     expect(list.textContent).toMatch(/BreakfastNo service time/);
-    expect(list.textContent).toMatch(/Dinner.*Archived/);
+    expect(list.textContent).not.toContain("Dinner");
+    expect(screen.getByRole("list", { name: "Archived meals" }).textContent).toMatch(/Dinner.*Archived/);
     expect(screen.queryByLabelText(/time zone/i)).toBeNull(); // the city replaces the time zone
     expect(screen.getByText(/Set the service times of Breakfast/)).toBeTruthy();
 
@@ -278,7 +279,7 @@ describe("staff", () => {
     expect(list.textContent).not.toMatch(/Ravi|\+91/);
     expect(api.callsTo("GET", `/messes/${MESS_A}/members`)[0]?.query).toEqual({ includeInactive: "true" });
 
-    await user.click(screen.getByRole("button", { name: "Add staff" }));
+    await user.click(screen.getByRole("button", { name: "Add by email" }));
     const add = await screen.findByRole("dialog", { name: "Add staff" });
     await user.type(within(add).getByLabelText("Email"), "Cook@Example.com");
     await user.click(within(add).getByRole("button", { name: "Add" }));
