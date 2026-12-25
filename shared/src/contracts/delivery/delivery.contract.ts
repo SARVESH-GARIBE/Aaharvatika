@@ -243,6 +243,11 @@ export interface PublicTrackingView {
   expiresAt: string;
 }
 
+/** GET /student/messes/:messId/delivery: the signed-in student's own current delivery, or null when none is planned. */
+export interface StudentDeliveryResponse {
+  delivery: (Omit<PublicTrackingView, "expiresAt"> & { stopId: string }) | null;
+}
+
 export interface ConfirmReceiptResponse {
   confirmed: true;
   /** True when it was already confirmed: nothing changed. */

@@ -192,6 +192,11 @@ export function createUpiService(prisma: PrismaClient, ledger: Pick<LedgerServic
     },
 
     /** PUBLIC, by link token: that student's bill as it stands now. */
+    /** The signed-in student's own bill (the caller has proved which membership is theirs). */
+    async studentBill(messId: string, memberId: string): Promise<StudentBillResponse> {
+      return bill({ messId, membershipId: memberId, role: "STUDENT", permissions: [] }, memberId);
+    },
+
     async publicBill(token: string): Promise<StudentBillResponse> {
       const link = await prisma.studentBillLink.findUnique({
         where: { tokenHash: hashToken(token) },

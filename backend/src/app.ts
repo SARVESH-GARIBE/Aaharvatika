@@ -1,3 +1,4 @@
+import { studentPortalRouter } from "./modules/student-portal/student-portal.routes.js";
 import { studentAuthRouter } from "./modules/student-login/student-login.routes.js";
 import express, { type Express } from "express";
 import helmet from "helmet";
@@ -274,7 +275,10 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
   app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, todayService, shortageService, config.scanRateLimits));
-  app.use("/api/v1/messes", mealsRouter(prisma, mealsService, createManualPassService(prisma, mealsService)));
+  const manualPassService = createManualPassService(prisma, mealsService);
+  app.use("/api/v1/messes", mealsRouter(prisma, mealsService, manualPassService));
+  // The signed-in student's own routes (the Android app): the student is the caller's own membership of :messId.
+  app.use("/api/v1/student/messes", studentPortalRouter(prisma, { published: publishedMenuService, subscriptions: subscriptionService, upi: upiService, passes: manualPassService, delivery: deliveryLinks }));
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
   if (razorpay) app.use("/api/v1/messes", razorpayMessRouter(prisma, razorpay.service));
   app.use("/api/v1/messes", upiRouter(prisma, upiService));

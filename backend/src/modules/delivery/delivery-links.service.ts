@@ -3,6 +3,7 @@ import {
   DELIVERY,
   DELIVERY_LINKS,
   type ConfirmReceiptResponse,
+  type StudentDeliveryResponse,
   type DeliveryAddressInput,
   type DeliveryPublicStatus,
   type IssuedLinkResponse,
@@ -78,6 +79,87 @@ export function createDeliveryLinksService(prisma: PrismaClient, options: { cloc
     });
   }
 
+  /** The tracking view of ONE stop of ONE student. The caller has already proved who the student is (a link or a session). */
+  async function trackStop(ctx: { messId: string; memberId: string; stopId: string; messName: string; studentName: string }): Promise<Omit<PublicTrackingView, "expiresAt">> {
+    const at = now();
+    const stop = await prisma.deliveryStop.findUnique({ where: { id: ctx.stopId }, include: { trip: true } });
+    if (!stop || stop.messId !== ctx.messId || stop.memberId !== ctx.memberId) throw INVALID();
+    const { trip } = stop;
+
+    let status: DeliveryPublicStatus;
+    if (stop.status === "CANCELLED" || trip.status === "CANCELLED") status = "CANCELLED";
+    else if (stop.status === "CONFIRMED") status = "CONFIRMED";
+    else if (stop.status === "DELIVERED") status = "DELIVERED";
+    else if (trip.status === "PLANNED") status = "NOT_STARTED";
+    else if (trip.status === "ACTIVE") status = "ON_THE_WAY";
+    else status = "ENDED_WITHOUT_DELIVERY";
+
+    const destination = stop.destLat !== null && stop.destLng !== null ? { latitude: Number(stop.destLat), longitude: Number(stop.destLng) } : null;
+    let stopsAhead: number | null = null;
+    let partnerLocation: PublicTrackingView["partnerLocation"] = null;
+    let eta: PublicTrackingView["eta"] = null;
+    let etaUnavailableReason: PublicTrackingView["etaUnavailableReason"] = status === "ON_THE_WAY" ? null : "NOT_ON_THE_WAY";
+
+    if (status === "ON_THE_WAY") {
+      stopsAhead = await prisma.deliveryStop.count({ where: { tripId: trip.id, messId: trip.messId, status: "ASSIGNED", sequence: { lt: stop.sequence } } });
+      const last = trip.lastLatitude !== null && trip.lastLongitude !== null && trip.lastLocationAt !== null ? { latitude: Number(trip.lastLatitude), longitude: Number(trip.lastLongitude), at: trip.lastLocationAt } : null;
+      const ageSeconds = last ? Math.max(0, Math.round((at.getTime() - last.at.getTime()) / 1000)) : null;
+      // A position older than the freshness window is not shown as live, and never feeds an ETA.
+      if (last && ageSeconds !== null && ageSeconds <= DELIVERY.freshLocationSeconds) partnerLocation = { latitude: last.latitude, longitude: last.longitude, ageSeconds };
+      const recent = await prisma.deliveryLocationPoint.findMany({
+        where: { tripId: trip.id, messId: trip.messId, recordedAt: { gte: new Date(at.getTime() - DELIVERY.etaSpeedWindowSeconds * 1000) } },
+        select: { speedMps: true, recordedAt: true },
+        orderBy: { recordedAt: "desc" },
+        take: 20,
+      });
+      const input = { last, destination, recent, isNextStop: stopsAhead === 0, now: at };
+      let r = estimateEta(input);
+      // Only when an honest estimate is possible at all is the routing server asked, and only for this one question.
+      if (r.minutes !== null && options.roadDistance && last && destination) {
+        const road = await options.roadDistance(last, destination).catch(() => null);
+        if (road !== null) r = estimateEta({ ...input, roadDistanceMeters: road });
+      }
+      if (r.minutes !== null) eta = { minutes: r.minutes, approximate: true, method: r.method };
+      etaUnavailableReason = r.minutes === null ? r.reason : null;
+    }
+
+    return {
+      messName: ctx.messName,
+      studentFirstName: firstName(ctx.studentName),
+      serviceDate: stop.trip.serviceDate.toISOString().slice(0, 10),
+      status,
+      stopsAhead,
+      partnerLocation,
+      destination: status === "ON_THE_WAY" || status === "NOT_STARTED" ? destination : null,
+      eta,
+      etaUnavailableReason,
+      canConfirm: status === "DELIVERED",
+      confirmedAt: stop.confirmedAt?.toISOString() ?? null,
+    };
+  }
+
+  async function confirmStop(messId: string, memberId: string, stopId: string): Promise<ConfirmReceiptResponse> {
+      const at = now();
+    return prisma.$transaction(async (tx) => {
+      const r = await tx.deliveryStop.updateMany({
+        where: { id: stopId, messId: messId, memberId: memberId, status: "DELIVERED" },
+        data: { status: "CONFIRMED", confirmedAt: at, confirmedBy: "STUDENT" },
+      });
+      const stop = await tx.deliveryStop.findFirst({ where: { id: stopId, messId: messId, memberId: memberId } });
+      if (!stop) throw INVALID();
+      if (r.count === 0) {
+        if (stop.status === "CONFIRMED" && stop.confirmedAt) return { confirmed: true as const, alreadyConfirmed: true, confirmedAt: stop.confirmedAt.toISOString() };
+        if (stop.status === "ASSIGNED") throw STATE("Your delivery has not been marked as delivered yet");
+        throw STATE("This delivery was cancelled");
+      }
+      await recordAudit(tx, { action: "delivery_stop.confirmed", actorUserId: null, messId: messId, targetType: "delivery_stop", targetId: stopId, metadata: { by: "STUDENT" } });
+      // Every stop confirmed: the run is over (no-op if the trip already ended some other way).
+      const open = await tx.deliveryStop.count({ where: { messId: messId, tripId: stop.tripId, status: { in: ["ASSIGNED", "DELIVERED"] } } });
+      if (open === 0) await tx.deliveryTrip.updateMany({ where: { id: stop.tripId, messId: messId, status: "ACTIVE" }, data: { status: "COMPLETED", endedAt: at, completionReason: "ALL_CONFIRMED" } });
+      return { confirmed: true as const, alreadyConfirmed: false, confirmedAt: at.toISOString() };
+    });
+  }
+
   return {
     // ── Messwala side ───────────────────────────────────────────────────────────────────────────────────────────
     async issueTrackingLink(tenant: TenantContext, tripId: string, stopId: string, actor: Actor): Promise<IssuedLinkResponse> {
@@ -102,90 +184,38 @@ export function createDeliveryLinksService(prisma: PrismaClient, options: { cloc
       await revoke(tenant, "ADDRESS", { memberId: studentId }, actor);
     },
 
+    // ── Student side: signed-in student (the app) ───────────────────────────────────────────────────────────────
+    /**
+     * The signed-in student's own current delivery: the newest stop that is not cancelled, planned for yesterday or later.
+     * The student is the membership the caller proved; nothing in the request names a stop.
+     */
+    async trackForMember(messId: string, memberId: string): Promise<StudentDeliveryResponse> {
+      const since = new Date(now().getTime() - 24 * HOUR);
+      const stop = await prisma.deliveryStop.findFirst({
+        where: { messId, memberId, status: { not: "CANCELLED" }, trip: { status: { not: "CANCELLED" }, serviceDate: { gte: new Date(since.toISOString().slice(0, 10)) } } },
+        orderBy: [{ trip: { serviceDate: "desc" } }, { createdAt: "desc" }],
+        select: { id: true, member: { select: { displayName: true, user: { select: { name: true } }, mess: { select: { name: true } } } } },
+      });
+      if (!stop) return { delivery: null };
+      const view = await trackStop({ messId, memberId, stopId: stop.id, messName: stop.member.mess.name, studentName: stop.member.displayName ?? stop.member.user.name });
+      return { delivery: { stopId: stop.id, ...view } };
+    },
+
+    async confirmForMember(messId: string, memberId: string, stopId: string): Promise<ConfirmReceiptResponse> {
+      return confirmStop(messId, memberId, stopId);
+    },
+
     // ── Student side: tracking ──────────────────────────────────────────────────────────────────────────────────
     async track(token: string): Promise<PublicTrackingView> {
       const link = await resolve("TRACK", token);
-      const at = now();
-      const stop = await prisma.deliveryStop.findUnique({ where: { id: link.stopId! }, include: { trip: true } });
-      if (!stop || stop.messId !== link.messId || stop.memberId !== link.memberId) throw INVALID();
-      const { trip } = stop;
-
-      let status: DeliveryPublicStatus;
-      if (stop.status === "CANCELLED" || trip.status === "CANCELLED") status = "CANCELLED";
-      else if (stop.status === "CONFIRMED") status = "CONFIRMED";
-      else if (stop.status === "DELIVERED") status = "DELIVERED";
-      else if (trip.status === "PLANNED") status = "NOT_STARTED";
-      else if (trip.status === "ACTIVE") status = "ON_THE_WAY";
-      else status = "ENDED_WITHOUT_DELIVERY";
-
-      const destination = stop.destLat !== null && stop.destLng !== null ? { latitude: Number(stop.destLat), longitude: Number(stop.destLng) } : null;
-      let stopsAhead: number | null = null;
-      let partnerLocation: PublicTrackingView["partnerLocation"] = null;
-      let eta: PublicTrackingView["eta"] = null;
-      let etaUnavailableReason: PublicTrackingView["etaUnavailableReason"] = status === "ON_THE_WAY" ? null : "NOT_ON_THE_WAY";
-
-      if (status === "ON_THE_WAY") {
-        stopsAhead = await prisma.deliveryStop.count({ where: { tripId: trip.id, messId: trip.messId, status: "ASSIGNED", sequence: { lt: stop.sequence } } });
-        const last = trip.lastLatitude !== null && trip.lastLongitude !== null && trip.lastLocationAt !== null ? { latitude: Number(trip.lastLatitude), longitude: Number(trip.lastLongitude), at: trip.lastLocationAt } : null;
-        const ageSeconds = last ? Math.max(0, Math.round((at.getTime() - last.at.getTime()) / 1000)) : null;
-        // A position older than the freshness window is not shown as live, and never feeds an ETA.
-        if (last && ageSeconds !== null && ageSeconds <= DELIVERY.freshLocationSeconds) partnerLocation = { latitude: last.latitude, longitude: last.longitude, ageSeconds };
-        const recent = await prisma.deliveryLocationPoint.findMany({
-          where: { tripId: trip.id, messId: trip.messId, recordedAt: { gte: new Date(at.getTime() - DELIVERY.etaSpeedWindowSeconds * 1000) } },
-          select: { speedMps: true, recordedAt: true },
-          orderBy: { recordedAt: "desc" },
-          take: 20,
-        });
-        const input = { last, destination, recent, isNextStop: stopsAhead === 0, now: at };
-        let r = estimateEta(input);
-        // Only when an honest estimate is possible at all is the routing server asked, and only for this one question.
-        if (r.minutes !== null && options.roadDistance && last && destination) {
-          const road = await options.roadDistance(last, destination).catch(() => null);
-          if (road !== null) r = estimateEta({ ...input, roadDistanceMeters: road });
-        }
-        if (r.minutes !== null) eta = { minutes: r.minutes, approximate: true, method: r.method };
-        etaUnavailableReason = r.minutes === null ? r.reason : null;
-      }
-
-      return {
-        messName: link.member.mess.name,
-        studentFirstName: firstName(link.member.displayName ?? link.member.user.name),
-        serviceDate: stop.trip.serviceDate.toISOString().slice(0, 10),
-        status,
-        stopsAhead,
-        partnerLocation,
-        destination: status === "ON_THE_WAY" || status === "NOT_STARTED" ? destination : null,
-        eta,
-        etaUnavailableReason,
-        canConfirm: status === "DELIVERED",
-        confirmedAt: stop.confirmedAt?.toISOString() ?? null,
-        expiresAt: link.expiresAt.toISOString(),
-      };
+      const view = await trackStop({ messId: link.messId, memberId: link.memberId, stopId: link.stopId!, messName: link.member.mess.name, studentName: link.member.displayName ?? link.member.user.name });
+      return { ...view, expiresAt: link.expiresAt.toISOString() };
     },
 
     /** "Yes, received". Only the student's own stop, only after the partner marked it delivered, and only once. */
     async confirmReceipt(token: string): Promise<ConfirmReceiptResponse> {
       const link = await resolve("TRACK", token);
-      const at = now();
-      const stopId = link.stopId!;
-      return prisma.$transaction(async (tx) => {
-        const r = await tx.deliveryStop.updateMany({
-          where: { id: stopId, messId: link.messId, memberId: link.memberId, status: "DELIVERED" },
-          data: { status: "CONFIRMED", confirmedAt: at, confirmedBy: "STUDENT" },
-        });
-        const stop = await tx.deliveryStop.findFirst({ where: { id: stopId, messId: link.messId, memberId: link.memberId } });
-        if (!stop) throw INVALID();
-        if (r.count === 0) {
-          if (stop.status === "CONFIRMED" && stop.confirmedAt) return { confirmed: true as const, alreadyConfirmed: true, confirmedAt: stop.confirmedAt.toISOString() };
-          if (stop.status === "ASSIGNED") throw STATE("Your delivery has not been marked as delivered yet");
-          throw STATE("This delivery was cancelled");
-        }
-        await recordAudit(tx, { action: "delivery_stop.confirmed", actorUserId: null, messId: link.messId, targetType: "delivery_stop", targetId: stopId, metadata: { by: "STUDENT" } });
-        // Every stop confirmed: the run is over (no-op if the trip already ended some other way).
-        const open = await tx.deliveryStop.count({ where: { messId: link.messId, tripId: stop.tripId, status: { in: ["ASSIGNED", "DELIVERED"] } } });
-        if (open === 0) await tx.deliveryTrip.updateMany({ where: { id: stop.tripId, messId: link.messId, status: "ACTIVE" }, data: { status: "COMPLETED", endedAt: at, completionReason: "ALL_CONFIRMED" } });
-        return { confirmed: true as const, alreadyConfirmed: false, confirmedAt: at.toISOString() };
-      });
+      return confirmStop(link.messId, link.memberId, link.stopId!);
     },
 
     // ── Student side: address (separate link, separate routes) ─────────────────────────────────────────────────
