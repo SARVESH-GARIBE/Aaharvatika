@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { qrMatrix } from "../../src/modules/meals/manual-pass.service.js";
+import { qrMatrix } from "../../src/modules/meals/qr-matrix.js";
 import { createUpiCipher } from "../../src/modules/upi/upi-cipher.js";
 import { buildTestApp } from "../helpers/app.js";
 import { as, buildWorld, type World } from "../helpers/billing-engine.js";

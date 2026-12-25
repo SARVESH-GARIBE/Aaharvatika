@@ -210,6 +210,17 @@ student): the new student is linked both ways (`replacesStudentId`, `replacedByS
 Every change is written to the audit log in the same transaction (`member.added`,
 `member.deactivated`, `member.reactivated`, `member.marked_wrong_number`), without phone numbers.
 
+### Student QR codes
+
+Messwala only (`students:manage`), ACTIVE messes. Responses are `no-store`.
+
+| Route | Result |
+|---|---|
+| `GET /api/v1/messes/:messId/students/:studentId/qr` | `StudentQrResponse` (name, token, QR modules); created if the student has none |
+| `POST …/students/:studentId/qr/reissue` | `201`, a new code; the old one stops working |
+
+Errors: `404` (not a student of this mess), `409 STUDENT_INACTIVE`, `503 QR_NOT_CONFIGURED` (no encryption key).
+
 ## Kitchen (Step 7)
 
 The Kitchen Staff Interface API. **No route takes a mess id**: `requireKitchenMess` derives the mess from

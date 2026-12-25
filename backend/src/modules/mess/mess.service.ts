@@ -183,7 +183,12 @@ async function withKitchenRule<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createMessService(prisma: PrismaClient) {
+export interface MessServiceHooks {
+  /** Runs inside the enrolment transaction, after a STUDENT membership is created (their QR code). */
+  onStudentAdded?: (tx: Prisma.TransactionClient, student: { messId: string; memberId: string; actor: Actor }) => Promise<void>;
+}
+
+export function createMessService(prisma: PrismaClient, hooks: MessServiceHooks = {}) {
   return {
     /** Creates a mess and makes the creator its MESSWALA — atomically, with an audit record. */
     async createMess(input: CreateMessRequest, actor: Actor): Promise<MessResponse> {
@@ -302,6 +307,7 @@ export function createMessService(prisma: PrismaClient) {
             },
             ipAddress: actor.ipAddress,
           });
+          if (input.role === "STUDENT") await hooks.onStudentAdded?.(tx, { messId: tenant.messId, memberId: member.id, actor });
           return toMemberResponse(member);
         });
       } catch (err) {

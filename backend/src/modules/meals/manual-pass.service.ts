@@ -1,5 +1,4 @@
 import type { ManualPassOptionsResponse, ManualPassResponse } from "@aaharvatika/shared";
-import QRCode from "qrcode";
 import type { PrismaClient } from "../../config/database.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
@@ -9,6 +8,7 @@ import type { Actor } from "../mess/mess.service.js";
 import { isMealEligible } from "../students/eligibility.js";
 import { PassRefusedError, type MealsService, type PassRefusal } from "./meals.service.js";
 import { openMealsAt } from "./open-meals.js";
+import { qrMatrix } from "./qr-matrix.js";
 
 /**
  * The manual meal pass: the fallback for students without WhatsApp (or whose phone is not at hand). A messwala
@@ -34,18 +34,6 @@ const REFUSALS: Record<PassRefusal, { status: number; message: string }> = {
   ALREADY_COLLECTED: { status: 409, message: "The student has already collected this meal" },
   PASS_ALREADY_ISSUED: { status: 409, message: "The student already has a pass that works for this meal. Replace it only if it is lost" },
 };
-
-/** The QR code of a token as rows of "0"/"1" (the browser draws it; no image or HTML is produced here). */
-export function qrMatrix(token: string): { size: number; rows: string[] } {
-  const { modules } = QRCode.create(token, { errorCorrectionLevel: "M" });
-  const rows: string[] = [];
-  for (let r = 0; r < modules.size; r += 1) {
-    let row = "";
-    for (let c = 0; c < modules.size; c += 1) row += modules.get(r, c) ? "1" : "0";
-    rows.push(row);
-  }
-  return { size: modules.size, rows };
-}
 
 export function createManualPassService(prisma: PrismaClient, meals: MealsService, options: MenuTxOptions = {}) {
   assertClockSeamAllowed(options);

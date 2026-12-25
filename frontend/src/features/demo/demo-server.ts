@@ -470,6 +470,13 @@ on("GET", `${M}/students`, ({ s, query }) => {
   return { items: list.slice(offset, offset + limit).map(publicStudent), total: list.length, limit, offset, ...(none ? { subscriptionDate: s.today } : {}) };
 });
 on("GET", `${M}/students/:`, ({ s, params }) => studentDetail(s, params[0]!));
+const demoQr = (s: DemoState, studentId: string) => {
+  const m = studentById(s, studentId);
+  const rows = fakeQrRows(`demo-student-${m.id}`);
+  return { studentName: m.name, token: `demo-student-${m.id}`, qr: { size: rows.length, rows }, createdAt: m.enrolledAt };
+};
+on("GET", `${M}/students/:/qr`, ({ s, params }) => demoQr(s, params[0]!));
+on("POST", `${M}/students/:/qr/reissue`, ({ s, params }) => demoQr(s, params[0]!));
 on("GET", `${M}/students/:/whatsapp`, ({ s, params }) => {
   const m = studentById(s, params[0]!);
   return { state: m.status !== "ACTIVE" ? "INACTIVE" : m.whatsappConfirmed ? "CONFIRMED" : "NOT_INVITED", confirmedAt: m.whatsappConfirmedAt, optedOutAt: null, invite: null, consents: m.whatsappConfirmedAt ? [{ kind: "OPT_IN", source: "STUDENT_WHATSAPP", at: m.whatsappConfirmedAt, recordedByName: null }] : [], messages: s.messages.filter((x) => x.memberId === m.id).reverse(), deliveryEnabled: false };

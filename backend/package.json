@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "upi:encrypt": "tsx src/scripts/upi-encrypt.ts",
+    "student-qr:create": "npm run shared:build && npm run db:generate && tsx src/scripts/student-qr-create.ts",
     "dev": "npm run shared:build && tsx watch src/server.ts",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && npm run shared:build && npm run db:generate && tsc -p tsconfig.build.json",

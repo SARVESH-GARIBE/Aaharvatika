@@ -60,6 +60,7 @@ model User {
   assistantUsage         AssistantUsage[]
   attendanceMarked       StaffAttendance[]
   studentAttendanceCreated StudentAttendance[] @relation("StudentAttendanceCreator")
+  studentQrCreated         StudentQrCredential[] @relation("StudentQrCreator")
 
   billingPoliciesSet       BillingPolicy[]
   billingPlanVersions      BillingPlanVersion[]
@@ -212,6 +213,7 @@ model Mess {
   assistantUsage              AssistantUsage[]
   staffAttendance             StaffAttendance[]
   studentAttendance           StudentAttendance[]
+  studentQrCredentials StudentQrCredential[]
   expenses                    Expense[]
   expenseReceipts             ExpenseReceipt[]
   inventoryBatches            InventoryBatch[]
@@ -273,6 +275,7 @@ model MessMember {
   whatsappMessages  WhatsAppMessage[]
   staffAttendance   StaffAttendance[]
   studentAttendance StudentAttendance[]
+  studentQrCredentials StudentQrCredential[]
 
   // One membership per person per mess is a PARTIAL unique index in the migration
   // (mess_members_one_current, WHERE wrong_number_at IS NULL), which Prisma cannot declare.
@@ -1988,6 +1991,31 @@ model StudentAttendance {
   @@unique([messId, memberId, date])
   @@index([messId, date])
   @@map("student_attendance")
+}
+
+/// A student's permanent QR code. The token is stored hashed (lookup) and encrypted (to show it again), never in plain
+/// text. At most one live code per student (partial unique index); rows are only ever retired (trigger).
+model StudentQrCredential {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  messId          String    @map("mess_id") @db.Uuid
+  memberId        String    @map("member_id") @db.Uuid
+  /// SHA-256 (lower-case hex) of the token in the QR code.
+  tokenHash       String    @unique @map("token_hash") @db.Char(64)
+  tokenCiphertext Bytes     @map("token_ciphertext")
+  tokenNonce      Bytes     @map("token_nonce")
+  tokenAuthTag    Bytes     @map("token_auth_tag")
+  keyVersion      Int       @map("key_version")
+  createdBy       String    @map("created_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  mess    Mess       @relation(fields: [messId], references: [id], onDelete: Restrict)
+  member  MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  creator User       @relation("StudentQrCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, id])
+  @@index([messId, memberId])
+  @@map("student_qr_credentials")
 }
 
 /// A sign-up waiting for its email code. No account exists until the code is verified; then the row is deleted
