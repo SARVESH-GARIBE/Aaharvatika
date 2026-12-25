@@ -29,6 +29,8 @@ import StudentHome from "../../app/(student)/student-home";
 import StudentMenu from "../../app/(student)/student-menu";
 import StudentBill from "../../app/(student)/student-bill";
 import StudentPass from "../../app/(student)/student-pass";
+import StudentAttendance from "../../app/(student)/student-attendance";
+import StudentAddress from "../../app/(student)/student-address";
 import StudentDelivery from "../../app/(student)/student-delivery";
 import MenuLayout from "../../app/(messwala)/menu/_layout";
 import MenuIndex from "../../app/(messwala)/menu/index";
@@ -43,6 +45,9 @@ import ShortagesLayout from "../../app/(messwala)/shortages/_layout";
 import ShortagesIndex from "../../app/(messwala)/shortages/index";
 import KitchenShortage from "../../app/(kitchen)/kitchen-shortage";
 import MenuEdit from "../../app/(messwala)/menu/edit";
+import MenuMealTypes from "../../app/(messwala)/menu/meal-types";
+import MenuTemplates from "../../app/(messwala)/menu/templates";
+import MenuTemplate from "../../app/(messwala)/menu/template";
 import PartnerLayout from "../../app/(partner)/_layout";
 import PartnerTrips from "../../app/(partner)/trips";
 import PartnerTrip from "../../app/(partner)/trip/[tripId]";
@@ -66,6 +71,8 @@ export const tree = {
   "(student)/student-bill": StudentBill,
   "(student)/student-pass": StudentPass,
   "(student)/student-delivery": StudentDelivery,
+  "(student)/student-attendance": StudentAttendance,
+  "(student)/student-address": StudentAddress,
   "(partner)/_layout": PartnerLayout,
   "(partner)/trips": PartnerTrips,
   "(partner)/trip/[tripId]": PartnerTrip,
@@ -89,6 +96,9 @@ export const tree = {
   "(messwala)/collections/_layout": CollectionsLayout,
   "(messwala)/collections/index": CollectionsIndex,
   "(messwala)/menu/edit": MenuEdit,
+  "(messwala)/menu/meal-types": MenuMealTypes,
+  "(messwala)/menu/templates": MenuTemplates,
+  "(messwala)/menu/template": MenuTemplate,
   "(messwala)/menu/_layout": MenuLayout,
   "(messwala)/menu/index": MenuIndex,
   "(messwala)/deliveries/_layout": DeliveriesLayout,

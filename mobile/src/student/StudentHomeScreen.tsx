@@ -47,6 +47,8 @@ export default function StudentHomeScreen() {
           </>
         ) : null}
       </Card>
+      <Button label="My attendance" variant="secondary" onPress={() => router.push("/student-attendance")} />
+      <Button label="My delivery address" variant="secondary" onPress={() => router.push("/student-address")} />
       {count > 1 ? <Button label="Switch mess" variant="secondary" onPress={change} /> : null}
       <Button label="Sign out" variant="secondary" onPress={() => logout.mutate()} busy={logout.isPending} />
     </ScrollView>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { confirmReceived, getBill, getDelivery, getMenu, getPassOptions, getPlan, issuePass } from "./student.api";
+import { confirmReceived, getAddress, getAttendance, getBill, getDelivery, getMenu, getPassOptions, getPlan, issuePass, setAddress } from "./student.api";
 
 const key = (messId: string, ...rest: string[]) => ["student", messId, ...rest] as const;
 export const useMenu = (messId: string) => useQuery({ queryKey: key(messId, "menu"), queryFn: ({ signal }) => getMenu(messId, signal) });
@@ -16,4 +16,11 @@ export function useIssuePass(messId: string) {
 export function useConfirmReceived(messId: string) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (stopId: string) => confirmReceived(messId, stopId), onSuccess: () => qc.invalidateQueries({ queryKey: key(messId, "delivery") }) });
+}
+
+export const useAttendance = (messId: string, month: string | null) => useQuery({ queryKey: key(messId, "attendance", month ?? "now"), queryFn: ({ signal }) => getAttendance(messId, month, signal) });
+export const useOwnAddress = (messId: string) => useQuery({ queryKey: key(messId, "address"), queryFn: ({ signal }) => getAddress(messId, signal), staleTime: 0 });
+export function useSaveOwnAddress(messId: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (b: Parameters<typeof setAddress>[1]) => setAddress(messId, b), onSuccess: (a) => { qc.setQueryData(key(messId, "address"), a); void qc.invalidateQueries({ queryKey: key(messId, "delivery") }); } });
 }

@@ -22,6 +22,8 @@ export default function MenuScreen() {
       {menus.isPending ? <Splash /> : null}
       {menus.isError && !menus.data ? <ErrorState title="Could not load the menu" message={describeError(menus.error).message} requestId={describeError(menus.error).requestId} onRetry={() => void menus.refetch()} /> : null}
       {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Edit and publish menus" onPress={() => router.push("/menu/edit")} /> : null}
+      {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Weekly templates" variant="secondary" onPress={() => router.push("/menu/templates")} /> : null}
+      {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Meals and service times" variant="secondary" onPress={() => router.push("/menu/meal-types")} /> : null}
       {menus.data ? <PublishedMenus data={menus.data} /> : null}
     </ScrollView>
   );

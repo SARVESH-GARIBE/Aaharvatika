@@ -184,3 +184,60 @@ describe("several messes", () => {
     await screen.findByText("Full thali");
   });
 });
+
+describe("student attendance", () => {
+  const att = (days: string) => ({ body: { month: "2026-12", daysInMonth: 31, businessDate: "2026-12-25", days, present: 2, absent: 1, leave: 1, monthsWithRecords: ["2026-12"] } });
+  it("shows the month's days and counts, and asks the server for the earlier month", async () => {
+    const days = "PPAL" + "-".repeat(27);
+    installFakeApi({ ...base, "GET /student/messes/m1/attendance": ({ url }) => (url.includes("month=2026-11") ? { body: { ...att(days).body, month: "2026-11", days: "-".repeat(30), present: 0, absent: 0, leave: 0 } } : att(days)) });
+    await renderRouter(tree, { initialUrl: "/student-attendance" });
+    await screen.findByText("2 present · 1 absent · 1 on leave");
+    expect(screen.getByLabelText("Day 3: Absent")).toBeTruthy();
+    expect(screen.getByLabelText("Day 4: On leave")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Earlier month"));
+    await screen.findByText("Nothing was recorded this month.");
+  });
+});
+
+describe("student address and map point", () => {
+  const addr = (over: object = {}) => ({ body: { studentId: "mm1", saved: false, updatedAt: null, preference: "MESS_PICKUP", line1: null, area: null, landmark: null, city: null, pinCode: null, latitude: null, longitude: null, instructions: null, ...over } });
+  const fill = async () => {
+    await fireEvent.press(await screen.findByText("Home delivery"));
+    await fireEvent.changeText(screen.getByLabelText("Flat / room / address line"), "Flat 4B");
+    await fireEvent.changeText(screen.getByLabelText("Area"), "Kothrud");
+    await fireEvent.changeText(screen.getByLabelText("City"), "Pune");
+    await fireEvent.changeText(screen.getByLabelText("PIN code"), "411038");
+  };
+  it("fills the map point from the phone's position and saves it with the address", async () => {
+    const { calls } = installFakeApi({ ...base, "GET /student/messes/m1/delivery-address": addr(), "PUT /student/messes/m1/delivery-address": addr({ saved: true }) });
+    await renderRouter(tree, { initialUrl: "/student-address" });
+    await fill();
+    await fireEvent.press(screen.getByText("Use my location here"));
+    await screen.findByText("A map point is set for this address.");
+    await fireEvent.press(screen.getByText("Save address"));
+    await waitFor(() => expect(sent(calls, "PUT /student/messes/m1/delivery-address")).toMatchObject({ preference: "HOME_DELIVERY", city: "Pune", latitude: 18.5074, longitude: 73.8077 }));
+  });
+  it("explains a refused location permission and still lets the address be saved without a point", async () => {
+    const { location } = require("../test/native-mocks");
+    location.requestForegroundPermissionsAsync.mockImplementationOnce(async () => ({ granted: false, canAskAgain: true }));
+    const { calls } = installFakeApi({ ...base, "GET /student/messes/m1/delivery-address": addr(), "PUT /student/messes/m1/delivery-address": addr({ saved: true }) });
+    await renderRouter(tree, { initialUrl: "/student-address" });
+    await fill();
+    await fireEvent.press(screen.getByText("Use my location here"));
+    await screen.findByText(/Location permission was not given/);
+    await fireEvent.press(screen.getByText("Save address"));
+    await waitFor(() => expect(sent(calls, "PUT /student/messes/m1/delivery-address")).toMatchObject({ latitude: null, longitude: null }));
+  });
+  it("refuses half a map point and a latitude that is not a number", async () => {
+    const { calls } = installFakeApi({ ...base, "GET /student/messes/m1/delivery-address": addr() });
+    await renderRouter(tree, { initialUrl: "/student-address" });
+    await fill();
+    await fireEvent.changeText(screen.getByLabelText("Latitude"), "abc");
+    await fireEvent.press(screen.getByText("Save address"));
+    await screen.findByText("Latitude and longitude must be numbers");
+    await fireEvent.changeText(screen.getByLabelText("Latitude"), "18.5");
+    await fireEvent.press(screen.getByText("Save address"));
+    await screen.findByText("Give both latitude and longitude, or neither");
+    expect(calls.some((c) => c.key.startsWith("PUT"))).toBe(false);
+  });
+});

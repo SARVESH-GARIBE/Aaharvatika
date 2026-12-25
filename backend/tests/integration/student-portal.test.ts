@@ -90,6 +90,45 @@ describe("reading their own records", () => {
   });
 });
 
+describe("their own attendance", () => {
+  const mark = (memberId: string, date: string, status: "PRESENT" | "ABSENT" | "ON_LEAVE") => prisma.studentAttendance.create({ data: { messId: w.messA, memberId, date: new Date(`${date}T00:00:00.000Z`), status, createdBy: w.boss.id } });
+  it("returns only the student's own month, one letter per day, and counts", async () => {
+    await mark(w.ravi, "2026-11-02", "PRESENT");
+    await mark(w.ravi, "2026-11-03", "ABSENT");
+    await mark(w.ravi, "2026-11-04", "ON_LEAVE");
+    await mark(w.priya, "2026-11-02", "ABSENT");
+    const res = await get("/attendance?month=2026-11");
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ month: "2026-11", daysInMonth: 30, present: 1, absent: 1, leave: 1 });
+    expect(res.body.days.slice(0, 5)).toBe("-PAL-");
+    expect(res.body.monthsWithRecords).toEqual(["2026-11"]);
+    expect(JSON.stringify(res.body)).not.toContain("Priya");
+  });
+  it("defaults to the mess's current month and refuses a bad month", async () => {
+    expect((await get("/attendance")).status).toBe(200);
+    expect((await get("/attendance?month=nope")).status).toBe(400);
+    expect((await get("/attendance", w.messB)).status).toBe(404);
+  });
+});
+
+describe("their own delivery address and map point", () => {
+  const HOME = { preference: "HOME_DELIVERY", line1: "Flat 4B", area: "Kothrud", city: "Pune", pinCode: "411038", latitude: 18.5074, longitude: 73.8077 };
+  const put = (body: object, messId?: string) => request(w.server).put(`${base(messId)}/delivery-address`).set("Cookie", cookie).send(body);
+  it("saves their own address with a map point, and reads it back", async () => {
+    expect((await get("/delivery-address")).body).toMatchObject({ saved: false, preference: "MESS_PICKUP" });
+    const res = await put(HOME);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ studentId: w.ravi, saved: true, latitude: 18.5074, longitude: 73.8077 });
+    expect((await prisma.studentDeliveryAddress.findFirstOrThrow({ where: { memberId: w.ravi } })).updatedBy).not.toBeNull();
+    expect((await prisma.studentDeliveryAddress.count({ where: { memberId: w.priya } }))).toBe(0);
+  });
+  it("refuses an incomplete home address, half a map point, and another mess", async () => {
+    expect((await put({ ...HOME, line1: null })).status).toBe(400);
+    expect((await put({ ...HOME, longitude: null })).status).toBe(400);
+    expect((await put(HOME, w.messB)).status).toBe(404);
+  });
+});
+
 describe("their own delivery", () => {
   const DATE = new Date().toISOString().slice(0, 10);
   const HOME = { preference: "HOME_DELIVERY", line1: "Flat 4B, Rose Residency", area: "Kothrud", city: "Pune", pinCode: "411038", latitude: 18.5074, longitude: 73.8077 };

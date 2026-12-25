@@ -278,7 +278,7 @@ export function createApp(deps: AppDependencies): Express {
   const manualPassService = createManualPassService(prisma, mealsService);
   app.use("/api/v1/messes", mealsRouter(prisma, mealsService, manualPassService));
   // The signed-in student's own routes (the Android app): the student is the caller's own membership of :messId.
-  app.use("/api/v1/student/messes", studentPortalRouter(prisma, { published: publishedMenuService, subscriptions: subscriptionService, upi: upiService, passes: manualPassService, delivery: deliveryLinks }));
+  app.use("/api/v1/student/messes", studentPortalRouter(prisma, { published: publishedMenuService, subscriptions: subscriptionService, upi: upiService, passes: manualPassService, delivery: deliveryLinks, addresses: delivery }));
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
   if (razorpay) app.use("/api/v1/messes", razorpayMessRouter(prisma, razorpay.service));
   app.use("/api/v1/messes", upiRouter(prisma, upiService));

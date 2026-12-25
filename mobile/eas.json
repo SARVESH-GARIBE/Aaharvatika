@@ -20,6 +20,14 @@
       "android": {
         "buildType": "apk"
       }
+    },
+    "device-test": {
+      "distribution": "internal",
+      "environment": "production",
+      "android": {
+        "buildType": "apk"
+      },
+      "channel": "device-test"
     }
   }
 }

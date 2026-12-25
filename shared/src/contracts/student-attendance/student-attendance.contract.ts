@@ -24,3 +24,15 @@ export interface StudentAttendanceMonthResponse {
   /** Months that hold any recorded attendance, newest first: the month picker offers these. */
   monthsWithRecords: string[];
 }
+
+/** GET /student/messes/:messId/attendance?month=: the signed-in student's own month. `days` has one character per day: P, A, L or - (nothing recorded). */
+export interface OwnStudentAttendanceResponse {
+  month: string;
+  daysInMonth: number;
+  businessDate: string;
+  days: string;
+  present: number;
+  absent: number;
+  leave: number;
+  monthsWithRecords: string[];
+}

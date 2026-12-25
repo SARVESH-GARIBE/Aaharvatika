@@ -9,6 +9,9 @@ export default function MenuLayout() {
     <Stack screenOptions={stackOptions}>
       <Stack.Screen name="index" options={{ title: "Published menu", headerLeft: () => <MenuButton /> }} />
       <Stack.Screen name="edit" options={{ title: "Edit menu" }} />
+      <Stack.Screen name="meal-types" options={{ title: "Meals and times" }} />
+      <Stack.Screen name="templates" options={{ title: "Weekly templates" }} />
+      <Stack.Screen name="template" options={{ title: "Edit week" }} />
     </Stack>
   );
 }

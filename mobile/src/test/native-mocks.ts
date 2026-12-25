@@ -9,7 +9,8 @@ export const location = {
   startLocationUpdatesAsync: jest.fn(async () => undefined),
   stopLocationUpdatesAsync: jest.fn(async () => undefined),
   watchPositionAsync: jest.fn(async () => ({ remove: jest.fn() })),
-  Accuracy: { High: 5 },
+  getCurrentPositionAsync: jest.fn(async () => ({ coords: { latitude: 18.5074, longitude: 73.8077, accuracy: 12 } })),
+  Accuracy: { High: 5, Balanced: 3 },
 };
 
 export function resetLocationMocks() {

@@ -34,6 +34,8 @@ export default function StudentLayout() {
         <Tabs.Screen name="student-bill" options={{ title: "Bill", tabBarIcon: icon("billing") }} />
         <Tabs.Screen name="student-pass" options={{ title: "Meal pass", tabBarIcon: icon("check") }} />
         <Tabs.Screen name="student-delivery" options={{ title: "Delivery", tabBarIcon: icon("info") }} />
+        <Tabs.Screen name="student-attendance" options={{ href: null, title: "Attendance" }} />
+        <Tabs.Screen name="student-address" options={{ href: null, title: "Delivery address" }} />
       </Tabs>
     </StudentMessProvider>
   );

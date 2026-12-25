@@ -28,14 +28,15 @@ real endpoints only, tenant (`messId`) always from the signed-in user's own memb
 | Inventory: ingredients, low stock, batches, expiry alerts, record purchases/usage/wastage/count | done | |
 | Published menu (what students see) | done | |
 | Menu editing: change one day's items per meal, mark not served, back to template, preview, publish, withdraw | done | uses the real menu-days / publications endpoints and the preview digest |
-| Weekly templates and meal types (create/rename, service times) | **incomplete** | website only; the day editor needs a default template to exist |
+| Meals and service times: add, rename, reorder, archive/restore, set times from a date | done | |
+| Weekly templates: create (or copy), edit the week by weekday and meal, save with the revision check, default, archive/restore | done | a conflicting edit asks to reload |
 | Attendance (staff): mark, correct, month summary | done | |
 | Meal collections (who collected, void a mistake) and meal pass shown as a QR on a student's profile | done | |
 | Kitchen counter QR scanning | done (Kitchen Staff role) | camera: needs the new APK |
 | WhatsApp: mess number status, owner assistant link code, unlink | done | connecting a new number needs Meta's browser sign-in: website |
 | Shortages: kitchen reports, owner tells students on WhatsApp or dismisses, who still needs telling | done | |
 | Mess settings and profile: change name, change password, set city; mess details | done | the time zone is fixed by design; UPI IDs are managed on the website |
-| Student delivery address (pickup or home delivery) | done | map point (latitude/longitude) is set by the student's own address link on the website |
+| Student delivery address (pickup or home delivery) with latitude/longitude | done | the owner can type the point; the student can take it from their phone |
 | Deliveries: create a trip (partner, date, students in order), trip list, stops, live position on a map, confirm received, end/reopen/cancel, delay reports | done | needs the delivery migrations on production |
 
 ## KITCHEN_STAFF
@@ -47,7 +48,7 @@ Done, on new student-session routes added to the backend (`/api/v1/student/messe
 home with the meal plan and what is due, the published menu for the coming week, the bill with the UPI QR and the payments the owner recorded
 (a scan is not a payment), the QR meal pass (shown once on screen, never saved), and the student's own delivery with status, estimate and
 "Yes, I received it". A student of several messes chooses one first.
-Not available: attendance history (the server has no student endpoint for it).
+Attendance history (a month at a time, P/A/L per day) and the student's own delivery address with a map point (typed, or "Use my location here" with the OS permission) are done on two more student routes (`/attendance`, `/delivery-address`).
 
 ## GPS and DELIVERY_PARTNER
 Existing implementation (trip list, trip, stops, delay, mark delivered, background tracking task, offline queue, MapLibre
@@ -65,3 +66,7 @@ Camera for QR scanning (expo-camera). Everything else in this list ships as Java
 - The 20 migrations already pending on production (delivery / GPS tables and the `DELIVERY_PARTNER` role value among them) are needed for every delivery screen
   (partner, owner and student). Until they are applied and the backend is deployed those screens show the server's error.
 - Student meal passes issued from the app are recorded on the existing `MESSWALA` channel (no new enum value, so no migration).
+
+## Not yet verified on a phone
+Camera scanning, locked-screen GPS tracking and MapLibre rendering are covered by jest with fakes only. The steps and the results table are in
+`DEVICE_TESTING.md`. The final APK waits for that table.
