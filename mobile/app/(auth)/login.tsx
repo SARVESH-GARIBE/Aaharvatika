@@ -32,8 +32,8 @@ export default function LoginScreen() {
           <BrandMark size={56} caption="Sign in as the mess owner." />
         </View>
         <Card>
-          <Field label="Email" placeholder="Email" autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} />
-          <Field label="Password" placeholder="Password" reveal autoCapitalize="none" autoComplete="password" value={password} onChangeText={setPassword} />
+          <Field label="Email" placeholder="Email" autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} />
+          <Field label="Password" placeholder="Password" reveal autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="password" value={password} onChangeText={setPassword} />
           {problem ? <Body tone="error">{problem}</Body> : null}
           {serverProblem ? <Body tone="error">{serverProblem.message}</Body> : null}
           {serverProblem?.requestId ? <Text style={s.ref}>Reference: {serverProblem.requestId}</Text> : null}

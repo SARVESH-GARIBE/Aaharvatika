@@ -5,6 +5,7 @@ const KNOWN: Record<string, string> = {
   TIMEOUT: "The server took too long to answer. Check your connection and try again.",
   UNAUTHENTICATED: "Your session has ended. Please sign in again.",
   INVALID_CREDENTIALS: "Wrong email or password.",
+  SESSION_NOT_KEPT: "You signed in, but this phone did not keep the sign-in. Close the app, open it again and try once more. If it keeps happening, contact support and quote the reference below.",
   TOO_MANY_REQUESTS: "Too many attempts. Wait a few minutes and try again.",
   FORBIDDEN: "You do not have permission to do this.",
   MESS_SUSPENDED: "This mess has been suspended.",

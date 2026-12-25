@@ -11,5 +11,20 @@ export async function fetchMe(): Promise<CurrentUserResponse | null> {
   }
 }
 
-export const login = (body: LoginRequest) => api<CurrentUserResponse>("/auth/login", { method: "POST", body });
+/**
+ * Signs in, then asks the server who this phone is. The phone's cookie jar must have kept the session cookie for that
+ * second request to succeed: if it did not, every later request would fail with a confusing "session ended", so the
+ * sign-in itself is reported as failed here, with its own message. The password is sent exactly as typed.
+ */
+export async function login(body: LoginRequest): Promise<CurrentUserResponse> {
+  await api<CurrentUserResponse>("/auth/login", { method: "POST", body });
+  try {
+    return await api<CurrentUserResponse>("/auth/me");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      throw new ApiError(401, "SESSION_NOT_KEPT", "Signed in, but this phone did not keep the session", undefined, error.requestId);
+    }
+    throw error;
+  }
+}
 export const logout = () => api<void>("/auth/logout", { method: "POST", body: {} });

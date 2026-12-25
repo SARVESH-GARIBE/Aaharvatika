@@ -72,6 +72,48 @@ EAS; the repository never contains a keystore.
 The monorepo detail: `@aaharvatika/shared` is built on the EAS worker by `npm run eas-build-post-install`
 (`scripts/build-shared.mjs`), using mobile's own TypeScript and zod, so no repo-root install is needed there.
 
+## Over-the-air updates (EAS Update)
+
+JavaScript, TypeScript, screens, styles and bundled images/fonts can be shipped to installed APKs without a new APK.
+Native changes cannot (see below).
+
+**How it is wired.** `app.config.ts` sets `updates.url` to the EAS project, `checkAutomatically: ON_LOAD` and
+`fallbackToCacheTimeout: 0`: on every launch the app asks EAS for a newer bundle, never makes the user wait for it, downloads
+it in the background and starts it on the **next** launch. A failed download keeps the bundle that is running. `eas.json`
+puts the `apk` profile on the `production` channel. `runtimeVersion` uses the `fingerprint` policy: a hash of everything
+native (SDK, native modules, plugins, permissions, package id). An update is only delivered to an APK with the same
+fingerprint, so an update needing a new native module can never reach an APK that lacks it.
+
+**Activation needs one new APK.** An APK built before this was configured contains no update client, so it can never
+receive an update. Build one APK from this configuration (`npm run build:apk`) and install it; from then on updates reach it.
+
+**Publish an update** (run in `mobile/`, after committing; the production environment supplies `EXPO_PUBLIC_API_BASE_URL`,
+which is baked into the bundle at publish time, so keep `--environment production`):
+```
+npx eas-cli@latest update --channel production --environment production --message "Describe the update"
+```
+Check first that the fingerprint matches the installed build: `npx expo-updates fingerprint:generate` should equal the
+runtime version shown for that build (`npx eas-cli@latest build:list`, or the build page on expo.dev).
+
+**Inspect updates:**
+```
+npx eas-cli@latest update:list --branch production
+npx eas-cli@latest update:view <update-group-id>
+npx eas-cli@latest channel:view production
+```
+
+**Roll back a bad update:** either republish the last good one, or point at an earlier one:
+```
+npx eas-cli@latest update:republish --channel production --group <good-update-group-id> --message "Roll back"
+npx eas-cli@latest update:rollback        # interactive: roll back to the embedded bundle or the previous update
+```
+Phones pick the rollback up on their next launch (downloaded in the background, applied the launch after).
+
+**Needs a new APK, not an update:** a new or upgraded native package (any `expo-*` module, MapLibre, location, task
+manager), a change to `app.config.ts` plugins, permissions, package name, icon, splash, or an Expo SDK / React Native
+upgrade. These change the fingerprint, so `eas update` will publish under a new runtime version that existing APKs
+ignore. Never edit login or session handling in a way that depends on a new native feature without a new APK.
+
 ## Session and cookies
 
 The server accepts only its session cookie. In production it is `__Host-aaharvatika_session` (`Secure; HttpOnly; Path=/;

@@ -73,7 +73,7 @@ describe("Android identity", () => {
 });
 
 describe("eas.json", () => {
-  const apk = (easJson as { build: Record<string, { distribution?: string; environment?: string; autoIncrement?: boolean; android?: { buildType?: string } }> }).build["apk"];
+  const apk = (easJson as { build: Record<string, { distribution?: string; channel?: string; environment?: string; autoIncrement?: boolean; android?: { buildType?: string } }> }).build["apk"];
   it("has an internal-distribution profile that builds an APK, not an AAB", () => {
     expect(apk?.distribution).toBe("internal");
     expect(apk?.android?.buildType).toBe("apk");
@@ -86,11 +86,30 @@ describe("eas.json", () => {
   it("has a separate development-client profile (internal APK, production EAS variables) and leaves the apk profile as it was", () => {
     const builds = (easJson as { build: Record<string, unknown> }).build;
     expect(builds["development"]).toEqual({ developmentClient: true, distribution: "internal", environment: "production", android: { buildType: "apk" } });
-    expect(builds["apk"]).toEqual({ distribution: "internal", environment: "production", autoIncrement: true, android: { buildType: "apk" } });
+    expect(builds["apk"]).toEqual({ distribution: "internal", environment: "production", autoIncrement: true, channel: "production", android: { buildType: "apk" } });
+  });
+  it("builds the apk profile onto the production update channel", () => {
+    expect(apk?.channel).toBe("production");
   });
   it("carries no secrets, credentials or API address (those live in EAS)", () => {
     const text = JSON.stringify(easJson);
     expect(text).not.toMatch(/keystore|password|secret|token|https?:\/\//i);
     expect(Object.keys(easJson)).toEqual(["cli", "build"]); // no "submit" section: nothing is uploaded anywhere
+  });
+});
+
+describe("over-the-air updates", () => {
+  const cfg = buildConfig({ NODE_ENV: "test" });
+  it("points at the existing EAS project and checks on every launch without making the user wait", () => {
+    expect(cfg.updates).toEqual({ url: `https://u.expo.dev/${EAS_PROJECT_ID}`, enabled: true, checkAutomatically: "ON_LOAD", fallbackToCacheTimeout: 0 });
+  });
+  it("ties updates to the native layer with a fingerprint runtime version", () => {
+    expect(cfg.runtimeVersion).toEqual({ policy: "fingerprint" });
+    expect(cfg.plugins).toContain("expo-updates");
+  });
+  it("leaves the package name, owner and project id alone", () => {
+    expect(cfg.android?.package).toBe("com.aaharvatika.app");
+    expect(cfg.owner).toBe("aaharvatika-app");
+    expect(cfg.extra).toEqual({ eas: { projectId: "c12268af-9717-4a94-b73c-01faa9c2f62b" } });
   });
 });

@@ -82,8 +82,22 @@ export function buildConfig(env: Env): ExpoConfig {
       ],
       // Street maps (MapLibre Native, open source). The default Android location engine needs no Google services.
       "@maplibre/maplibre-react-native",
+      "expo-updates",
       ["expo-splash-screen", { image: "./assets/splash.png", imageWidth: 250, resizeMode: "contain", backgroundColor: "#FAF4E6" }],
     ],
+    // Over-the-air updates (EAS Update). The runtime version is a fingerprint of everything native (SDK, native modules,
+    // plugins, permissions, package id): an update is only offered to installed apps whose native layer is identical, so
+    // an update that needs a new native module can never reach an APK that lacks it. The channel is fixed per build in
+    // eas.json. The bundle is checked for on every launch; a fresh one downloads in the background and starts on the next
+    // launch (fallbackToCacheTimeout 0 never makes the user wait on the network, and a failed download keeps the app
+    // that is running). Updates replace JavaScript, TypeScript, UI and bundled assets only.
+    runtimeVersion: { policy: "fingerprint" },
+    updates: {
+      url: `https://u.expo.dev/${projectId}`,
+      enabled: true,
+      checkAutomatically: "ON_LOAD",
+      fallbackToCacheTimeout: 0,
+    },
     // Written by `eas init` (see README); supplied from the environment so the id is never invented or guessed here.
     ...(projectId ? { extra: { eas: { projectId } } } : {}),
   };
