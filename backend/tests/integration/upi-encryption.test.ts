@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { parseEnv } from "../../src/config/env.js";
-import { qrMatrix } from "../../src/modules/meals/manual-pass.service.js";
+import { qrMatrix } from "../../src/modules/meals/qr-matrix.js";
 import { clearVerifiedPlaintext, encryptStored, upiStorageStatus } from "../../src/modules/upi/upi-backfill.js";
 import { createUpiCipher, maskUpiId, UpiDecryptionError, type EncryptedUpiId, type UpiCipher } from "../../src/modules/upi/upi-cipher.js";
 import { buildTestApp } from "../helpers/app.js";

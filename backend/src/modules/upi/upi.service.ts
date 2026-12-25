@@ -16,7 +16,7 @@ import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
 import type { LedgerService } from "../billing/ledger.service.js";
-import { qrMatrix } from "../meals/manual-pass.service.js";
+import { qrMatrix } from "../meals/qr-matrix.js";
 import type { Actor } from "../mess/mess.service.js";
 import { maskUpiId, UpiDecryptionError, type EncryptedUpiId, type UpiCipher } from "./upi-cipher.js";
 

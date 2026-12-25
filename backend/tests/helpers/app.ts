@@ -47,6 +47,7 @@ export interface TestAppOptions {
   ocr?: OcrEngine;
   receiptVision?: import("../../src/modules/assistant/gemini.client.js").AssistantModel;
   upiCipher?: UpiCipher;
+  studentQrCipher?: import("../../src/modules/student-qr/student-qr-cipher.js").StudentQrCipher;
   razorpay?: { client: RazorpayClient; messIds: readonly string[] };
 }
 
@@ -63,6 +64,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     ...(options.ocr ? { ocr: options.ocr } : {}),
     ...(options.receiptVision ? { receiptVision: options.receiptVision } : {}),
     ...(options.upiCipher ? { upiCipher: options.upiCipher } : {}),
+    ...(options.studentQrCipher ? { studentQrCipher: options.studentQrCipher } : {}),
     ...(options.razorpay ? { razorpay: options.razorpay } : {}),
   });
   return { app, lines: capture.lines, raw: capture.raw };

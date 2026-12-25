@@ -262,6 +262,12 @@ on `aaharvatika_test`, which the test setup migrates with `prisma migrate deploy
   billing settlement. One row per closed (date, meal type), kind by priority EMERGENCY > HOLIDAY > WEEKLY_OFF.
 - `meal_collections_z_closure`: a closed meal is never collected, whoever writes the row.
 
+## Student QR codes
+
+`student_qr_credentials` (docs/features/04-qr-meal-attendance.md): a student's permanent QR code, stored as a SHA-256
+hash (lookup) and AES-256-GCM encrypted (to show it again, key `STUDENT_QR_ENCRYPTION_KEYS`). At most one live code per
+student; a trigger allows only retiring a code, once.
+
 ## Database roles
 
 | Environment | Role | Used by | Privileges |

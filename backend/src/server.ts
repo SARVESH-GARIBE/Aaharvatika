@@ -16,6 +16,7 @@ import { alertExpiringBatches } from "./modules/inventory/expiry.js";
 import { createRazorpayClient } from "./modules/razorpay/razorpay.client.js";
 import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
 import { createUpiCipher } from "./modules/upi/upi-cipher.js";
+import { createStudentQrCipher } from "./modules/student-qr/student-qr-cipher.js";
 import { createTokenCipher } from "./modules/whatsapp/connection-cipher.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
@@ -56,6 +57,8 @@ const checkDatabase = createDatabaseHealthCheck(prisma, logger, { timeoutMs: PRO
 const notificationHub = createPgNotificationHub(env.DATABASE_URL, logger);
 const upiCipher = env.UPI_ENCRYPTION_KEYS ? createUpiCipher(env.UPI_ENCRYPTION_KEYS) : null;
 if (!upiCipher) logger.warn("UPI_ENCRYPTION_KEYS is not set: messwalas cannot save a UPI ID");
+const studentQrCipher = env.STUDENT_QR_ENCRYPTION_KEYS ? createStudentQrCipher(env.STUDENT_QR_ENCRYPTION_KEYS) : null;
+if (!studentQrCipher) logger.warn("STUDENT_QR_ENCRYPTION_KEYS is not set: student QR codes cannot be created or shown");
 const razorpayConfig = razorpayConfigForServer(env);
 if (razorpayConfig.status === "invalid") logger.warn({ problems: razorpayConfig.problems }, "Razorpay payments are off: the configuration is incomplete");
 const signupConfig: ConnectionConfig | null =
@@ -85,6 +88,7 @@ const app = createApp({
       : {}),
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
   ...(upiCipher ? { upiCipher } : {}),
+  ...(studentQrCipher ? { studentQrCipher } : {}),
   ...(razorpayConfig.status === "on"
     ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
     : {}),

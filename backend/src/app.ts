@@ -78,6 +78,9 @@ import { createPublicationService } from "./modules/menus/publication.service.js
 import { createPublishedMenuService } from "./modules/menus/published-menu.service.js";
 import { createTemplateService } from "./modules/menus/template.service.js";
 import { studentRouter } from "./modules/students/student.routes.js";
+import type { StudentQrCipher } from "./modules/student-qr/student-qr-cipher.js";
+import { studentQrRouter } from "./modules/student-qr/student-qr.routes.js";
+import { createStudentQrService } from "./modules/student-qr/student-qr.service.js";
 import { attendanceRouter } from "./modules/attendance/attendance.routes.js";
 import { createAttendanceService } from "./modules/attendance/attendance.service.js";
 import { assistantRouter } from "./modules/assistant/assistant.routes.js";
@@ -128,6 +131,8 @@ export interface AppDependencies {
   razorpay?: { client: RazorpayClient; messIds: readonly string[] };
   /** Encrypts messwalas' UPI IDs. Absent = UPI IDs cannot be saved or read. */
   upiCipher?: UpiCipher;
+  /** Encrypts students' QR codes. Absent = QR codes cannot be created or shown; enrolment still works. */
+  studentQrCipher?: StudentQrCipher;
   /** Reads receipt photos; the local Tesseract engine unless a test injects a fake. */
   ocr?: OcrEngine;
   /** Optional language model to lay out receipt TEXT when the rules cannot (EXPENSE_AI_STRUCTURING). */
@@ -161,7 +166,8 @@ export function createApp(deps: AppDependencies): Express {
     passwordHashing: config.passwordHashing,
     demoEnabled: config.demoPassword !== undefined,
   });
-  const messService = createMessService(prisma);
+  const studentQrService = createStudentQrService(prisma, { cipher: deps.studentQrCipher ?? null });
+  const messService = createMessService(prisma, { onStudentAdded: studentQrService.onStudentAdded });
   const studentService = createStudentService(prisma, messService);
   const mealTypeService = createMealTypeService(prisma);
   const templateService = createTemplateService(prisma);
@@ -231,6 +237,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/auth", authRouter(authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
+  app.use("/api/v1/messes", studentQrRouter(prisma, studentQrService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
   app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, todayService, shortageService, config.scanRateLimits));
   app.use("/api/v1/messes", mealsRouter(prisma, mealsService, createManualPassService(prisma, mealsService)));

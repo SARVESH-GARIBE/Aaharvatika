@@ -10,6 +10,7 @@ import { can } from "../../features/auth/permissions";
 import { EnrollStudentDialog } from "../../features/students/EnrollStudentDialog";
 import { WhatsAppPanel } from "../../features/whatsapp/WhatsAppPanel";
 import { ManualPassPanel } from "../../features/meals/ManualPassPanel";
+import { StudentQrPanel } from "../../features/students/StudentQrPanel";
 import { HistoryTimeline } from "../../features/students/HistoryTimeline";
 import { StudentStatusBadge, WhatsAppBadge } from "../../features/students/StatusBadge";
 import { useStudent, useStudentActions } from "../../features/students/students.queries";
@@ -143,6 +144,8 @@ export function StudentDetailPage() {
       ) : null}
 
       {canManage && s.status === "ACTIVE" ? <ManualPassPanel messId={messId} studentId={s.id} studentName={s.name} /> : null}
+
+      {canManage && s.status === "ACTIVE" ? <StudentQrPanel key={s.id} messId={messId} studentId={s.id} studentName={s.name} /> : null}
 
       <WhatsAppPanel messId={messId} studentId={s.id} studentName={s.name} canManage={canManage && s.status !== "WRONG_NUMBER"} />
 

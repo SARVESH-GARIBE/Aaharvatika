@@ -2,7 +2,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { upiIdSchema } from "@aaharvatika/shared";
 import { razorpayConfigForServer, readRazorpayConfig } from "../../src/modules/razorpay/razorpay.config.js";
-import { qrMatrix } from "../../src/modules/meals/manual-pass.service.js";
+import { qrMatrix } from "../../src/modules/meals/qr-matrix.js";
 import { createUpiCipher } from "../../src/modules/upi/upi-cipher.js";
 import { upiUri } from "../../src/modules/upi/upi.service.js";
 import { buildTestApp } from "../helpers/app.js";

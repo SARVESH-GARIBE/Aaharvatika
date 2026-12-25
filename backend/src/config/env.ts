@@ -53,6 +53,11 @@ const envSchema = z.object({
    * the app runs and UPI IDs cannot be saved. Set but malformed: the app refuses to start.
    */
   UPI_ENCRYPTION_KEYS: z.string().optional(),
+  /**
+   * AES-256-GCM keys for students' QR codes, same format as UPI_ENCRYPTION_KEYS (use a DIFFERENT key). Unset: the app
+   * runs, but QR codes cannot be created or shown. Set but malformed: the app refuses to start.
+   */
+  STUDENT_QR_ENCRYPTION_KEYS: z.string().optional(),
   /** Embedded Signup (the dashboard's Connect button). Set both, with WHATSAPP_TOKEN_KEYS, or neither. */
   WHATSAPP_APP_ID: z.string().regex(/^\d{5,32}$/, "must be the numeric Meta app id").optional(),
   WHATSAPP_ES_CONFIG_ID: z.string().regex(/^\d{5,32}$/, "must be the Embedded Signup configuration id").optional(),
@@ -100,6 +105,10 @@ const envSchema = z.object({
   if (env.UPI_ENCRYPTION_KEYS !== undefined) {
     const keys = parseUpiKeys(env.UPI_ENCRYPTION_KEYS);
     if ("problem" in keys) ctx.addIssue({ code: "custom", message: keys.problem, path: ["UPI_ENCRYPTION_KEYS"] });
+  }
+  if (env.STUDENT_QR_ENCRYPTION_KEYS !== undefined) {
+    const keys = parseUpiKeys(env.STUDENT_QR_ENCRYPTION_KEYS);
+    if ("problem" in keys) ctx.addIssue({ code: "custom", message: keys.problem, path: ["STUDENT_QR_ENCRYPTION_KEYS"] });
   }
   // TOKEN_KEYS alone is valid: numbers are then connected by the operator only (scripts/whatsapp-connect-number.ts).
   const button = ["WHATSAPP_APP_ID", "WHATSAPP_ES_CONFIG_ID"] as const;

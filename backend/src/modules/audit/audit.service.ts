@@ -43,6 +43,8 @@ export type AuditAction =
   | "menu_override.cleared"
   | "menu.published"
   | "menu.withdrawn"
+  | "student_qr.created"
+  | "student_qr.reissued"
   | "meal_pass.issued"
   | "meal_pass.purged"
   | "meal.collected"
