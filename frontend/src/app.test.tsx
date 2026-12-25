@@ -23,7 +23,7 @@ describe("signing in", () => {
     if (!alreadySignedIn) {
       await user.type(await screen.findByLabelText("Email"), "asha@example.com");
       await user.type(screen.getByLabelText("Password"), "correct horse battery");
-      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      await user.click(screen.getByRole("button", { name: "Sign In" }));
     }
 
     expect(await screen.findByText("Ravi Kumar")).toBeTruthy();
@@ -39,12 +39,12 @@ describe("signing in", () => {
     ]);
     const { user } = renderApp(`/m/${MESS_A}/students?status=all`);
 
-    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Welcome Back!" })).toBeTruthy();
     expect(currentUrl()).toBe("/login");
 
     await user.type(screen.getByLabelText("Email"), "  Asha@Example.com ");
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
 
     expect(await screen.findByText("Ravi Kumar")).toBeTruthy();
     expect(currentUrl()).toBe(`/m/${MESS_A}/students?status=all`);
@@ -63,7 +63,7 @@ describe("signing in", () => {
     client.setQueryData(["mess", MESS_A, "students", "list", {}], { items: [{ name: "Left behind by an earlier user" }] });
     await user.type(await screen.findByLabelText("Email"), "asha@example.com");
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
     await screen.findByRole("heading", { name: "Students" });
     expect(JSON.stringify(client.getQueryCache().findAll().map((q) => q.state.data))).not.toContain("Left behind");
   });
@@ -76,7 +76,7 @@ describe("signing in", () => {
     const { user } = renderApp("/login");
     await user.type(await screen.findByLabelText("Email"), "asha@example.com");
     await user.type(screen.getByLabelText("Password"), "wrong password!");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Wrong email or password.");
     expect(currentUrl()).toBe("/login");
   });
@@ -89,23 +89,23 @@ describe("signing in", () => {
     const { user } = renderApp("/login");
     await user.type(await screen.findByLabelText("Email"), "asha@example.com");
     await user.type(screen.getByLabelText("Password"), "whatever-password");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Too many attempts");
     api.on("POST", "/auth/login", () => {
       throw new TypeError("offline");
     });
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Cannot reach the server"));
   });
 
   it("does not send a request for an empty or malformed form", async () => {
     const api = mockApi([{ method: "GET", path: "/auth/me", respond: () => fail(401, "UNAUTHENTICATED") }]);
     const { user } = renderApp("/login");
-    await user.click(await screen.findByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "Sign In" }));
     expect(screen.getByRole("alert").textContent).toContain("Enter your email address and password.");
     await user.type(screen.getByLabelText("Email"), "not-an-email");
     await user.type(screen.getByLabelText("Password"), "x");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(screen.getByRole("button", { name: "Sign In" }));
     expect(api.callsTo("POST", "/auth/login")).toHaveLength(0);
   });
 
@@ -272,7 +272,7 @@ describe("tenant isolation in the browser", () => {
   it("shows the current mess in the header as the mess dropdown", async () => {
     signedIn().on("GET", LIST_A, ok(listOf([])));
     renderApp(`/m/${MESS_A}/students`);
-    const header = await screen.findByRole("banner");
+    const header = await screen.findByRole("group", { name: "Current mess" });
     const select = within(header).getByLabelText("Mess") as HTMLSelectElement;
     expect(select.value).toBe(MESS_A);
     expect(within(select).getByRole("option", { name: "Annapurna Mess" })).toBeTruthy();

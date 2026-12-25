@@ -20,6 +20,8 @@ export const IMAGES = {
   },
   website: {
     signInHero: `${base}/website/sign-in-hero.webp`,
+    /** A traditional thali seen from above, cropped square around the plate: the sign-in / sign-up centrepiece. */
+    loginThali: `${base}/website/login-thali.webp`,
     /** Reserved for the Kitchen Staff Interface (Step 7). */
     kitchen: `${base}/website/kitchen.webp`,
   },
@@ -66,4 +68,13 @@ export function templateCover(id: string): string {
   let hash = 0;
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return TEMPLATE_COVERS[hash % TEMPLATE_COVERS.length] as string;
+}
+
+/** A category photo for a meal, by its name (illustrative only, never the real menu). */
+export function mealPhoto(name: string): string | null {
+  const n = name.toLowerCase();
+  if (n.includes("breakfast")) return IMAGES.food.breakfast;
+  if (n.includes("lunch")) return IMAGES.food.lunchThali;
+  if (n.includes("dinner")) return IMAGES.food.dinnerThali;
+  return null;
 }

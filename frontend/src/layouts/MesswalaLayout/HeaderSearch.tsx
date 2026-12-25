@@ -22,7 +22,7 @@ export function HeaderSearch({ base }: { base: string }) {
   }
 
   return (
-    <form role="search" onSubmit={submit} className="hidden min-w-0 max-w-xs flex-1 md:block">
+    <form role="search" onSubmit={submit} className="hidden min-w-0 max-w-sm flex-1 md:block">
       <label htmlFor="header-search" className="sr-only">
         Find a student by name or phone
       </label>
@@ -34,7 +34,7 @@ export function HeaderSearch({ base }: { base: string }) {
         autoComplete="off"
         placeholder="Find a student…"
         onChange={(event) => setText(event.target.value)}
-        className={`${inputClass} min-h-9 rounded-full bg-canvas/70 py-1.5`}
+        className={`${inputClass} min-h-11 rounded-full border-[#e7ddd0] bg-white py-2 pl-4.5`}
       />
     </form>
   );

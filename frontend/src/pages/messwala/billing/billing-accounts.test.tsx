@@ -11,7 +11,7 @@ describe("billing overview", () => {
     api.on("GET", "/messes/0190aaaa-0000-7000-8000-00000000000a/students", ok({ items: [], total: 0, limit: 20, offset: 0 }));
     const nav = await screen.findByRole("navigation", { name: "Main" });
     await openSection(user, "Finance");
-    await user.click(within(nav).getByRole("link", { name: "Billing overview" }));
+    await user.click(within(nav).getByRole("link", { name: "Billing" }));
     await waitFor(() => expect(currentUrl()).toBe(page()));
 
     const totals = await screen.findByRole("region", { name: "Totals" });

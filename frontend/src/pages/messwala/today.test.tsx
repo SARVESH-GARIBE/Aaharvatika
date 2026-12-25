@@ -89,14 +89,16 @@ const owes = (n: number, name: string, balancePaise: number, memberStatus: "ACTI
 const by = { id: "", createdByName: "Owner", createdAt: `${TODAY}T05:00:00.000Z` };
 
 describe("the messwala Today dashboard", () => {
-  it("shows compact meal cards (collected and menu status), and attention items linked to their screens", async () => {
+  it("shows a card per meal (status, collected and time), the next meal featured, and attention items linked to their screens", async () => {
     const api = signedIn();
     api.on("GET", `/messes/${MESS_A}/today`, ok(today({ meals: [...today().meals, meal({ name: "Breakfast", menu: null })] })));
     money(api);
     const { user } = renderApp(`/m/${MESS_A}/today`);
     const lunch = await screen.findByRole("listitem", { name: "Lunch" });
-    expect(lunch.textContent).toBe("Lunch10 / 40 collectedPublished");
-    expect(screen.getByRole("listitem", { name: "Dinner" }).textContent).toBe("Dinner0 collectedClosed"); // no "/ 0"
+    expect(lunch.textContent).toMatch(/^LunchMenu published10 \/ 40 collected · \d\d:\d\d–\d\d:\d\d$/);
+    expect(screen.getByRole("listitem", { name: "Dinner" }).textContent).toMatch(/^DinnerClosed0 collected( · |$)/); // no "/ 0"
+    expect(screen.getByRole("heading", { level: 2, name: "Lunch" })).toBeTruthy(); // the next meal, featured
+    expect(screen.getByText(/^Up next/)).toBeTruthy();
     expect(screen.getByRole("listitem", { name: "Breakfast" }).textContent).toContain("Not published");
     expect(document.body.textContent).not.toMatch(/To prepare|on plan|Cooking:|portion/);
 
@@ -149,18 +151,18 @@ describe("the messwala Today dashboard", () => {
     expect(api.callsTo("GET", `/messes/${MESS_A}/billing/renewals`)).toHaveLength(1); // shared with Other updates
   });
 
-  it("hides Other updates when there is nothing to show", async () => {
+  it("hides Coming up when there is nothing to show", async () => {
     const api = signedIn();
     api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
     money(api);
     renderApp(`/m/${MESS_A}/today`);
     expect(await screen.findByText("Money received")).toBeTruthy();
     await waitFor(() => expect(api.callsTo("GET", `/messes/${MESS_A}/closures`).length + api.callsTo("GET", `/messes/${MESS_A}/inventory/items`).length).toBe(2));
-    expect(screen.queryByText("Other updates")).toBeNull();
+    expect(screen.queryByText("Coming up")).toBeNull();
     expect(document.body.textContent).not.toMatch(/No dues|No renewals due|Nothing is low on stock|No closures/);
   });
 
-  it("folds renewals, low stock and the next 30 days' closures into Other updates, each linked", async () => {
+  it("lists renewals, low stock and the next 30 days' closures under Coming up, each linked", async () => {
     const api = signedIn();
     api.on("GET", `/messes/${MESS_A}/today`, ok(today({ attention: [] })));
     money(api, {
@@ -188,7 +190,6 @@ describe("the messwala Today dashboard", () => {
     expect(upcoming).toContain("TodayDinnerEmergencyGas leak");
     expect(upcoming).toContain("Every SundayDinnerWeekly off");
     for (const gone of ["Old holiday", "Cancelled plan", "Too far ahead"]) expect(upcoming).not.toContain(gone);
-    await user.click(screen.getByText("Other updates"));
     await user.click(within(low).getByRole("link", { name: "Basmati rice" }));
     await waitFor(() => expect(currentUrl()).toBe(`/m/${MESS_A}/inventory/${RICE}`));
   });

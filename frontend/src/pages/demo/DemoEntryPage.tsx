@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { linkClass } from "../../components/ui/styles";
 import { getDemoAccount } from "../../features/auth/auth.api";
 import { useLogin } from "../../features/auth/auth.hooks";
-import { AuthShell } from "../../features/auth/AuthShell";
+import { AUTH_BUTTON, AuthHeading, AuthShell } from "../../features/auth/AuthShell";
 import { describeError } from "../../lib/errors";
 import { demoHome, startDemo, stopDemo } from "../../features/demo/demo-mode";
 
@@ -36,17 +36,14 @@ export function DemoEntryPage() {
 
   return (
     <AuthShell onSubmit={(e) => e.preventDefault()}>
-      <div>
-        <h1 className="text-xl font-semibold sm:text-2xl">Try the demo</h1>
-        <p className="mt-1 text-sm text-slate-700">A sample mess with fictional people and money. No sign-up.</p>
-      </div>
-      <Button variant="primary" className="w-full" onClick={() => enter("MESSWALA")}>
+      <AuthHeading title="Try the demo">A sample mess with fictional people and money. No sign-up.</AuthHeading>
+      <Button variant="primary" className={AUTH_BUTTON} onClick={() => enter("MESSWALA")}>
         Enter as Messwala
       </Button>
-      <Button className="w-full" onClick={() => enter("KITCHEN_STAFF")}>
+      <Button className={AUTH_BUTTON} onClick={() => enter("KITCHEN_STAFF")}>
         Enter as Kitchen staff
       </Button>
-      <Button className="w-full" onClick={() => enter("MESSWALA", "/demo/student")}>
+      <Button className={AUTH_BUTTON} onClick={() => enter("MESSWALA", "/demo/student")}>
         Student WhatsApp preview
       </Button>
       {demoAccount ? (

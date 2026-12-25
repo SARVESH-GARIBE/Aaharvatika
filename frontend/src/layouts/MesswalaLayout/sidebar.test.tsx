@@ -7,8 +7,6 @@ import { renderApp } from "../../test/render";
 // The demo answers every request, so the whole panel renders without stubbing each screen's data.
 const m = `/m/${MESS_ID}`;
 const nav = async () => within(await screen.findByRole("navigation", { name: "Main" }));
-const header = async (name: string) => (await nav()).getByRole("button", { name });
-const expanded = async (name: string) => (await header(name)).getAttribute("aria-expanded") === "true";
 
 beforeEach(() => {
   startDemo("MESSWALA");
@@ -18,32 +16,33 @@ afterEach(() => {
   resetDemo();
 });
 
-describe("sidebar sections", () => {
-  it("opens only the section of the current page and marks the page", async () => {
+describe("sidebar groups and section tabs", () => {
+  it("lists every group at once, main ones first and the rest under More", async () => {
+    renderApp(`${m}/today`);
+    const links = (await nav()).getAllByRole("link").map((l) => l.textContent);
+    expect(links).toEqual(["Today", "Students", "Menus", "Meal collections", "Billing", "Expenses", "Inventory", "WhatsApp", "Staff & attendance", "Reports & analytics", "Activity log", "Settings"]);
+    expect((await nav()).getByText("More")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Today" })).toBeNull(); // a one-page group has no tabs
+  });
+
+  it("marks the group of the current page and shows its pages as tabs", async () => {
     renderApp(`${m}/billing/accounts`);
     const main = await nav();
-    expect(await expanded("Finance")).toBe(true);
-    for (const closed of ["Overview", "Mess management", "Meals", "Resources"]) expect(await expanded(closed)).toBe(false);
-    expect(main.getByRole("link", { name: "Student accounts" }).getAttribute("aria-current")).toBe("page");
-    expect(main.queryByRole("link", { name: "Students" })).toBeNull(); // hidden in a closed section
+    expect(main.getByRole("link", { name: "Billing" }).getAttribute("aria-current")).toBe("page");
+    expect(main.getByRole("link", { name: "Students" }).getAttribute("aria-current")).toBeNull();
+    const tabs = within(await screen.findByRole("navigation", { name: "Billing" }));
+    expect(tabs.getAllByRole("link").map((l) => l.textContent)).toEqual(["Billing overview", "Student accounts", "Subscriptions", "Meal adjustments", "Billing cycles", "Plans & items", "Billing policy"]);
+    expect(tabs.getByRole("link", { name: "Student accounts" }).className).toContain("bg-brand-50");
+    expect(tabs.getByRole("link", { name: "Billing overview" }).className).not.toContain("bg-brand-50");
   });
 
-  it("opens one section at a time with the keyboard, and the current page's section follows navigation", async () => {
-    const { user } = renderApp(`${m}/today`);
-    (await header("Meals")).focus();
-    await user.keyboard("{Enter}");
-    expect(await expanded("Meals")).toBe(true);
-    await user.keyboard(" ");
-    expect(await expanded("Meals")).toBe(false);
-    await user.keyboard("{Enter}");
-    await user.click((await nav()).getByRole("link", { name: "Meal collections" }));
-    expect(await expanded("Meals")).toBe(true);
-    expect(await expanded("Overview")).toBe(false); // only one open
-  });
-
-  it("opens the parent of a page below a menu item", async () => {
-    renderApp(`${m}/billing/items`);
-    expect(await expanded("Finance")).toBe(true);
-    expect((await nav()).getByRole("link", { name: "Plans & items" }).className).toContain("bg-brand-50");
+  it("marks the tab of a page below it, and follows navigation", async () => {
+    const { user } = renderApp(`${m}/billing/items`);
+    const tabs = within(await screen.findByRole("navigation", { name: "Billing" }));
+    expect(tabs.getByRole("link", { name: "Plans & items" }).className).toContain("bg-brand-50");
+    await user.click((await nav()).getByRole("link", { name: "Inventory" }));
+    const stock = within(await screen.findByRole("navigation", { name: "Inventory" }));
+    expect(stock.getAllByRole("link").map((l) => l.textContent)).toEqual(["Inventory", "Shortages"]);
+    expect(screen.queryByRole("navigation", { name: "Billing" })).toBeNull();
   });
 });
