@@ -25,8 +25,8 @@ export interface DrawerSection {
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 
 /**
- * Every place the Android app actually has. Nothing is listed that has no screen here: Attendance, Menu, Expenses,
- * Inventory, Staff, Analytics and the WhatsApp assistant are website features (they would be dead links on the phone).
+ * Every place the Android app actually has. Nothing is listed that has no screen here (a dead link is worse than a
+ * missing one); see docs/ANDROID_SCOPE.md for what is still to come.
  */
 export const DRAWER_SECTIONS: DrawerSection[] = [
   {
@@ -37,10 +37,27 @@ export const DRAWER_SECTIONS: DrawerSection[] = [
     ],
   },
   {
+    title: "Kitchen & stock",
+    items: [
+      { key: "shortages", label: "Shortages", hint: "Kitchen reports, tell students", icon: "info", href: "/shortages", permission: PERMISSIONS.SHORTAGES_AUTHORIZE, matches: (p) => under(p, "/shortages") },
+      { key: "collections", label: "Meal collections", hint: "Who collected, void mistakes", icon: "check", href: "/collections", permission: PERMISSIONS.MEALS_VIEW, matches: (p) => under(p, "/collections") },
+      { key: "menu", label: "Published menu", hint: "What students see now", icon: "calendar", href: "/menu", permission: PERMISSIONS.MENUS_VIEW, matches: (p) => under(p, "/menu") },
+      { key: "deliveries", label: "Deliveries", hint: "Trips, partners and live position", icon: "today", href: "/deliveries", permission: PERMISSIONS.DELIVERY_MANAGE, matches: (p) => under(p, "/deliveries") },
+      { key: "attendance", label: "Staff attendance", hint: "Mark and correct kitchen staff", icon: "user", href: "/attendance", permission: PERMISSIONS.ATTENDANCE_MANAGE, matches: (p) => under(p, "/attendance") },
+      { key: "inventory", label: "Inventory", hint: "Stock, purchases and expiry", icon: "calendar", href: "/inventory", permission: PERMISSIONS.INVENTORY_MANAGE, matches: (p) => under(p, "/inventory") },
+    ],
+  },
+  {
     title: "Billing & payments",
     items: [
       { key: "billing", label: "Billing & payments", hint: "Balances and recording payments", icon: "billing", href: "/billing", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => p === "/billing" || under(p, "/billing/account") },
       { key: "months", label: "Billing months", hint: "Months and statements", icon: "calendar", href: "/billing/cycles", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/billing/cycles") || under(p, "/billing/statement") },
+    ],
+  },
+  {
+    title: "Messages",
+    items: [
+      { key: "whatsapp", label: "WhatsApp", hint: "Mess number and your assistant", icon: "info", href: "/whatsapp", permission: PERMISSIONS.STUDENTS_MANAGE, matches: (p) => under(p, "/whatsapp") },
     ],
   },
   {

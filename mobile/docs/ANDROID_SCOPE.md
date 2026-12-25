@@ -1,0 +1,67 @@
+# Android app: agreed scope and progress
+
+One list, kept current, so no agreed feature is forgotten. Status: **done** (screen + API + test), **partial**, **missing**,
+**blocked** (the backend has no endpoint; nothing is faked on the phone). Updated as each group lands.
+
+Rules that hold for every screen: terracotta `#C74732` / ivory `#FAF4E6`, light only, no charts, no placeholder buttons,
+real endpoints only, tenant (`messId`) always from the signed-in user's own membership, same account and password as the website.
+
+## Foundation
+| Item | Status |
+|---|---|
+| Login (email + password), session check via `/auth/me` right after sign-in | done |
+| OTA updates (EAS Update, production channel, fingerprint runtime) | done (needs one new APK to activate) |
+| Messwala shell: bottom tabs (Today, Students, Billing, More) + slide-out menu | done |
+| Delivery-partner shell (trips) | done |
+| Kitchen Staff shell (tabs: Today, Scan, Shortage, Menu, Me) | done |
+| Student sign-in (phone + WhatsApp code) and tabs (Home, Menu, Bill, Meal pass, Delivery) | done (needs the new backend routes, see below) |
+| One access gate for every role (`HOME`, `redirectFor`) | done |
+| Menu entries only for screens that exist | done |
+
+## MESSWALA
+| Screen | Status | Notes |
+|---|---|---|
+| Today | done | |
+| Students: list, search, filters, profile | done | |
+| Billing: dues, credits, payment history, cycles, statements | done | |
+| UPI payment QR and recording payments | done | QR for the owner's own UPI account; a payment counts only when the owner records it |
+| Inventory: ingredients, low stock, batches, expiry alerts, record purchases/usage/wastage/count | done | |
+| Published menu (what students see) | done | |
+| Menu editing: change one day's items per meal, mark not served, back to template, preview, publish, withdraw | done | uses the real menu-days / publications endpoints and the preview digest |
+| Weekly templates and meal types (create/rename, service times) | **incomplete** | website only; the day editor needs a default template to exist |
+| Attendance (staff): mark, correct, month summary | done | |
+| Meal collections (who collected, void a mistake) and meal pass shown as a QR on a student's profile | done | |
+| Kitchen counter QR scanning | done (Kitchen Staff role) | camera: needs the new APK |
+| WhatsApp: mess number status, owner assistant link code, unlink | done | connecting a new number needs Meta's browser sign-in: website |
+| Shortages: kitchen reports, owner tells students on WhatsApp or dismisses, who still needs telling | done | |
+| Mess settings and profile: change name, change password, set city; mess details | done | the time zone is fixed by design; UPI IDs are managed on the website |
+| Student delivery address (pickup or home delivery) | done | map point (latitude/longitude) is set by the student's own address link on the website |
+| Deliveries: create a trip (partner, date, students in order), trip list, stops, live position on a map, confirm received, end/reopen/cancel, delay reports | done | needs the delivery migrations on production |
+
+## KITCHEN_STAFF
+Done: today's meals with cooking status, QR scan with the camera (or typed code), duplicate prevention (server's `ALREADY_COLLECTED` plus a 4-second repeat guard), published menu, own attendance check-in/out, sign out.
+Shortage reporting (whole meal or chosen published items) is done. Not built: assigned delivery operations: the server gives kitchen staff no delivery permission, so this is not authorized rather than missing.
+
+## STUDENT
+Done, on new student-session routes added to the backend (`/api/v1/student/messes/:messId/...`, tenant = the caller's own membership):
+home with the meal plan and what is due, the published menu for the coming week, the bill with the UPI QR and the payments the owner recorded
+(a scan is not a payment), the QR meal pass (shown once on screen, never saved), and the student's own delivery with status, estimate and
+"Yes, I received it". A student of several messes chooses one first.
+Not available: attendance history (the server has no student endpoint for it).
+
+## GPS and DELIVERY_PARTNER
+Existing implementation (trip list, trip, stops, delay, mark delivered, background tracking task, offline queue, MapLibre
+map, OSRM routing) is kept. Real-device behaviour (screen locked, background) is **untested**; it is not claimed to work.
+Reviewed, not duplicated and not changed: the partner screens, background task and offline queue.
+Added around it: owner creates trips, ends/reopens them and reads delay reports; the student sees their own delivery in the app.
+Kitchen staff are not delivery staff on the server, so they have no delivery screens.
+
+## Needs a new APK (native change)
+Camera for QR scanning (expo-camera). Everything else in this list ships as JavaScript and can go out over the air.
+
+## Needs production migrations or deployment
+- **No new database migration** was written for this work.
+- Backend deployment (Render) is needed for: the student routes (`/student/messes/...`), and the refactor of the delivery tracking service they use.
+- The 20 migrations already pending on production (delivery / GPS tables and the `DELIVERY_PARTNER` role value among them) are needed for every delivery screen
+  (partner, owner and student). Until they are applied and the backend is deployed those screens show the server's error.
+- Student meal passes issued from the app are recorded on the existing `MESSWALA` channel (no new enum value, so no migration).

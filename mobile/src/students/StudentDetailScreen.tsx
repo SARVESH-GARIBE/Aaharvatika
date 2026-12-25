@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { PERMISSIONS, type AccountDetailResponse, type StudentDetailResponse } from "@aaharvatika/shared";
@@ -5,6 +6,8 @@ import { ApiError } from "../api/client";
 import { can } from "../auth/gate";
 import { describeError } from "../lib/errors";
 import { formatDay, formatPaise, formatPhone } from "../lib/format";
+import { AddressSheet } from "./AddressSheet";
+import { MealPassSheet } from "../collections/MealPassSheet";
 import { useActiveMess } from "../mess/ActiveMess";
 import { Avatar, Body, Button, Card, ErrorState, Pill } from "../ui/components";
 import { colors } from "../ui/theme";
@@ -99,6 +102,9 @@ export default function StudentDetailScreen() {
   const router = useRouter();
   const student = useStudent(active.messId, studentId);
   const showBilling = can(active.role, PERMISSIONS.BILLING_VIEW);
+  const canIssuePass = can(active.role, PERMISSIONS.STUDENTS_MANAGE);
+  const [passOpen, setPassOpen] = useState(false);
+  const [addrOpen, setAddrOpen] = useState(false);
   const account = useStudentAccount(active.messId, studentId, showBilling && student.isSuccess);
   const refetchAll = () => void Promise.all([student.refetch(), showBilling && student.isSuccess ? account.refetch() : null]);
 
@@ -138,7 +144,11 @@ export default function StudentDetailScreen() {
               <ErrorCard title="Billing" error={account.error} onRetry={() => void account.refetch()} />
             ) : null
           ) : null}
+          {canIssuePass && d.status === "ACTIVE" ? <Button label="Show a meal pass" variant="secondary" onPress={() => setPassOpen(true)} /> : null}
+          {canIssuePass && d.status === "ACTIVE" ? <Button label="Delivery address" variant="secondary" onPress={() => setAddrOpen(true)} /> : null}
+          {addrOpen ? <AddressSheet messId={active.messId} studentId={studentId} studentName={d.name} onClose={() => setAddrOpen(false)} /> : null}
           <HistoryCard student={d} />
+          {passOpen ? <MealPassSheet messId={active.messId} studentId={studentId} studentName={d.name} onClose={() => setPassOpen(false)} /> : null}
         </>
       ) : null}
     </ScrollView>

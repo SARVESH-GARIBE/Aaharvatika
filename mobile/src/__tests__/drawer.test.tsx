@@ -12,9 +12,16 @@ const emptyToday = { body: { mess: { id: "m1", name: "Annapurna" }, now: "", bus
 const openMenu = async () => fireEvent.press(await screen.findByLabelText("Open menu"));
 
 describe("drawer items", () => {
-  it("lists only places the app has: nothing for web-only sections", () => {
-    const labels = DRAWER_SECTIONS.flatMap((s) => s.items.map((i) => i.label.toLowerCase())).join("|");
-    for (const web of ["attendance", "menu management", "expense", "inventory", "staff", "analytics", "whatsapp"]) expect(labels).not.toContain(web);
+  it("lists only places the app has: every entry opens a real screen, nothing for sections not built yet", () => {
+    const items = DRAWER_SECTIONS.flatMap((s) => s.items);
+    const routes = Object.keys(tree);
+    for (const i of items) {
+      const first = String(i.href).split("/").filter(Boolean)[0] ?? "";
+      expect({ item: i.key, hasScreen: routes.some((r) => r.startsWith(`(messwala)/${first}/`) || r === `(messwala)/${first}`) }).toEqual({ item: i.key, hasScreen: true });
+    }
+    const labels = items.map((i) => i.label.toLowerCase()).join("|");
+    // Remove a word here only when its screen has landed (docs/ANDROID_SCOPE.md).
+    for (const notYet of ["menu management", "expense", "invitation", "analytics"]) expect(labels).not.toContain(notYet);
   });
 
   it("owns every address exactly once and highlights the right item", () => {
@@ -99,7 +106,7 @@ describe("drawer", () => {
   it("a kitchen-staff user never reaches the drawer", async () => {
     installFakeApi({ "GET /auth/me": { body: { ...messwalaMe, memberships: [{ messId: "m1", messName: "A", messStatus: "ACTIVE", role: "KITCHEN_STAFF" }] } } });
     await renderRouter(tree, { initialUrl: "/today" });
-    await waitFor(() => expect(screen).toHavePathname("/unsupported"));
+    await waitFor(() => expect(screen).toHavePathname("/kitchen-today"));
     expect(screen.queryByLabelText("Open menu")).toBeNull();
   });
 });

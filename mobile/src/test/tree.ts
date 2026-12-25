@@ -13,6 +13,36 @@ import StudentsLayout from "../../app/(messwala)/students/_layout";
 import Students from "../../app/(messwala)/students/index";
 import StudentDetail from "../../app/(messwala)/students/[studentId]";
 import BillingLayout from "../../app/(messwala)/billing/_layout";
+import InventoryLayout from "../../app/(messwala)/inventory/_layout";
+import Inventory from "../../app/(messwala)/inventory/index";
+import InventoryItem from "../../app/(messwala)/inventory/[itemId]";
+import AttendanceLayout from "../../app/(messwala)/attendance/_layout";
+import Attendance from "../../app/(messwala)/attendance/index";
+import KitchenLayout from "../../app/(kitchen)/_layout";
+import KitchenToday from "../../app/(kitchen)/kitchen-today";
+import KitchenCollect from "../../app/(kitchen)/kitchen-collect";
+import KitchenMenu from "../../app/(kitchen)/kitchen-menu";
+import KitchenMe from "../../app/(kitchen)/kitchen-me";
+import StudentLogin from "../../app/(auth)/student-login";
+import StudentLayout from "../../app/(student)/_layout";
+import StudentHome from "../../app/(student)/student-home";
+import StudentMenu from "../../app/(student)/student-menu";
+import StudentBill from "../../app/(student)/student-bill";
+import StudentPass from "../../app/(student)/student-pass";
+import StudentDelivery from "../../app/(student)/student-delivery";
+import MenuLayout from "../../app/(messwala)/menu/_layout";
+import MenuIndex from "../../app/(messwala)/menu/index";
+import DeliveriesLayout from "../../app/(messwala)/deliveries/_layout";
+import DeliveriesIndex from "../../app/(messwala)/deliveries/index";
+import DeliveryTrip from "../../app/(messwala)/deliveries/[tripId]";
+import WhatsAppLayout from "../../app/(messwala)/whatsapp/_layout";
+import WhatsAppIndex from "../../app/(messwala)/whatsapp/index";
+import CollectionsLayout from "../../app/(messwala)/collections/_layout";
+import CollectionsIndex from "../../app/(messwala)/collections/index";
+import ShortagesLayout from "../../app/(messwala)/shortages/_layout";
+import ShortagesIndex from "../../app/(messwala)/shortages/index";
+import KitchenShortage from "../../app/(kitchen)/kitchen-shortage";
+import MenuEdit from "../../app/(messwala)/menu/edit";
 import PartnerLayout from "../../app/(partner)/_layout";
 import PartnerTrips from "../../app/(partner)/trips";
 import PartnerTrip from "../../app/(partner)/trip/[tripId]";
@@ -29,9 +59,24 @@ export const tree = {
   unsupported: Unsupported,
   "(auth)/_layout": AuthLayout,
   "(auth)/login": Login,
+  "(auth)/student-login": StudentLogin,
+  "(student)/_layout": StudentLayout,
+  "(student)/student-home": StudentHome,
+  "(student)/student-menu": StudentMenu,
+  "(student)/student-bill": StudentBill,
+  "(student)/student-pass": StudentPass,
+  "(student)/student-delivery": StudentDelivery,
   "(partner)/_layout": PartnerLayout,
   "(partner)/trips": PartnerTrips,
   "(partner)/trip/[tripId]": PartnerTrip,
+  "(kitchen)/_layout": KitchenLayout,
+  "(kitchen)/kitchen-today": KitchenToday,
+  "(kitchen)/kitchen-collect": KitchenCollect,
+  "(kitchen)/kitchen-shortage": KitchenShortage,
+  "(messwala)/shortages/_layout": ShortagesLayout,
+  "(messwala)/shortages/index": ShortagesIndex,
+  "(kitchen)/kitchen-menu": KitchenMenu,
+  "(kitchen)/kitchen-me": KitchenMe,
   "(messwala)/_layout": MesswalaLayout,
   "(messwala)/today": Today,
   "(messwala)/more/_layout": MoreLayout,
@@ -41,6 +86,21 @@ export const tree = {
   "(messwala)/students/_layout": StudentsLayout,
   "(messwala)/students/index": Students,
   "(messwala)/students/[studentId]": StudentDetail,
+  "(messwala)/collections/_layout": CollectionsLayout,
+  "(messwala)/collections/index": CollectionsIndex,
+  "(messwala)/menu/edit": MenuEdit,
+  "(messwala)/menu/_layout": MenuLayout,
+  "(messwala)/menu/index": MenuIndex,
+  "(messwala)/deliveries/_layout": DeliveriesLayout,
+  "(messwala)/deliveries/index": DeliveriesIndex,
+  "(messwala)/deliveries/[tripId]": DeliveryTrip,
+  "(messwala)/whatsapp/_layout": WhatsAppLayout,
+  "(messwala)/whatsapp/index": WhatsAppIndex,
+  "(messwala)/attendance/_layout": AttendanceLayout,
+  "(messwala)/attendance/index": Attendance,
+  "(messwala)/inventory/_layout": InventoryLayout,
+  "(messwala)/inventory/index": Inventory,
+  "(messwala)/inventory/[itemId]": InventoryItem,
   "(messwala)/billing/_layout": BillingLayout,
   "(messwala)/billing/index": Billing,
   "(messwala)/billing/account/[memberId]": Account,

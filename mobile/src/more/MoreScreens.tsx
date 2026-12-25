@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
@@ -5,11 +6,14 @@ import { useLogout, useMe } from "../auth/auth.hooks";
 import { apiBase } from "../config";
 import { describeError } from "../lib/errors";
 import { formatPhone, formatDay } from "../lib/format";
+import { can } from "../auth/gate";
+import { PERMISSIONS } from "@aaharvatika/shared";
 import { useActiveMess } from "../mess/ActiveMess";
 import { Avatar, Button, Card, ErrorState, ListRow, Pill, SectionTitle } from "../ui/components";
 import { Icon } from "../ui/Icon";
 import { colors, space } from "../ui/theme";
 import { useMessDetails, useProfile } from "./more.queries";
+import { ChangePasswordSheet, CitySheet, EditNameSheet } from "./SettingsSheets";
 import { dash, MESS_STATUS } from "./view";
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -85,6 +89,8 @@ export function AccountScreen() {
   const profile = useProfile();
   const mess = useMessDetails(active.messId);
   const refetch = () => void Promise.all([profile.refetch(), mess.refetch()]);
+  const [sheet, setSheet] = useState<"name" | "password" | "city" | null>(null);
+  const canCity = can(active.role, PERMISSIONS.MENUS_MANAGE);
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={profile.isRefetching || mess.isRefetching} onRefresh={refetch} colors={[colors.brand600]} />}>
       <Card title="Your profile">
@@ -97,7 +103,8 @@ export function AccountScreen() {
             <Row label="Phone" value={profile.data.phone ? formatPhone(profile.data.phone) : "Not set"} />
             <Row label="Role" value="Mess owner (Messwala)" />
             <Row label="Joined" value={formatDay(profile.data.createdAt)} />
-            <Text style={s.hint}>To change your name or password, use the website.</Text>
+            <Button label="Change name" variant="secondary" onPress={() => setSheet("name")} />
+            <Button label="Change password" variant="secondary" onPress={() => setSheet("password")} />
           </>
         ) : null}
       </Card>
@@ -112,10 +119,14 @@ export function AccountScreen() {
             <Row label="Time zone" value={mess.data.timeZone} />
             <Row label="City" value={dash(mess.data.city)} />
             <Row label="Created" value={formatDay(mess.data.createdAt)} />
-            <Text style={s.hint}>Mess settings, UPI accounts and city are managed on the website.</Text>
+            {canCity ? <Button label="Change city" variant="secondary" onPress={() => setSheet("city")} /> : null}
+            <Text style={s.hint}>The time zone is fixed. UPI accounts are under Billing.</Text>
           </>
         ) : null}
       </Card>
+      {sheet === "name" && profile.data ? <EditNameSheet current={profile.data.name} onClose={() => setSheet(null)} /> : null}
+      {sheet === "password" ? <ChangePasswordSheet onClose={() => setSheet(null)} /> : null}
+      {sheet === "city" && mess.data ? <CitySheet mess={mess.data} onClose={() => setSheet(null)} /> : null}
     </ScrollView>
   );
 }

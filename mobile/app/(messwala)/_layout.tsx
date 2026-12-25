@@ -1,6 +1,6 @@
 import { Redirect, Tabs } from "expo-router";
 import { useAccess } from "../../src/auth/useAccess";
-import { messwalaMemberships } from "../../src/auth/gate";
+import { messwalaMemberships, redirectFor } from "../../src/auth/gate";
 import { ActiveMessProvider } from "../../src/mess/ActiveMess";
 import { DrawerProvider, MenuButton } from "../../src/nav/drawer";
 import { Splash } from "../../src/ui/components";
@@ -12,9 +12,8 @@ const icon = (name: IconName) => ({ focused }: { focused: boolean }) => <Icon na
 export default function MesswalaLayout() {
   const { loading, access, me } = useAccess();
   if (loading) return <Splash />;
-  if (access === "signed-out") return <Redirect href="/login" />;
-  if (access === "unsupported") return <Redirect href="/unsupported" />;
-  if (access === "partner") return <Redirect href="/trips" />;
+  const away = redirectFor(access, "ok");
+  if (away) return <Redirect href={away} />;
   if (!me) return null;
   return (
     <ActiveMessProvider messes={messwalaMemberships(me)}>
@@ -35,6 +34,13 @@ export default function MesswalaLayout() {
           <Tabs.Screen name="today" options={{ title: "Today", tabBarIcon: icon("today"), headerLeft: () => <MenuButton /> }} />
           <Tabs.Screen name="students" options={{ title: "Students", headerShown: false, tabBarIcon: icon("students") }} />
           <Tabs.Screen name="billing" options={{ title: "Billing", headerShown: false, tabBarIcon: icon("billing") }} />
+          <Tabs.Screen name="shortages" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="collections" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="menu" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="deliveries" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="whatsapp" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="attendance" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="inventory" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="more" options={{ title: "More", headerShown: false, tabBarIcon: icon("more") }} />
         </Tabs>
       </DrawerProvider>

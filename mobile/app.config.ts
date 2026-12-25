@@ -83,6 +83,8 @@ export function buildConfig(env: Env): ExpoConfig {
       // Street maps (MapLibre Native, open source). The default Android location engine needs no Google services.
       "@maplibre/maplibre-react-native",
       "expo-updates",
+      // Kitchen staff scan students' meal passes with the camera. Photos and video are never taken or stored.
+      ["expo-camera", { cameraPermission: "Aaharvatika uses the camera only to scan students' meal passes.", recordAudioAndroid: false }],
       ["expo-splash-screen", { image: "./assets/splash.png", imageWidth: 250, resizeMode: "contain", backgroundColor: "#FAF4E6" }],
     ],
     // Over-the-air updates (EAS Update). The runtime version is a fingerprint of everything native (SDK, native modules,

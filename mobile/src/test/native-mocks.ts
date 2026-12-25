@@ -23,3 +23,18 @@ export function resetLocationMocks() {
   location.stopLocationUpdatesAsync.mockClear();
   location.watchPositionAsync.mockClear();
 }
+
+/** expo-camera: a view whose barcode callback the test can fire, and a permission the test can set. */
+export const camera = {
+  permission: { granted: true, canAskAgain: true } as { granted: boolean; canAskAgain: boolean },
+  request: jest.fn(async () => ({ granted: true })),
+  onScan: null as null | ((e: { data: string }) => void),
+  scan(data: string) {
+    camera.onScan?.({ data });
+  },
+};
+export function resetCameraMocks() {
+  camera.permission = { granted: true, canAskAgain: true };
+  camera.onScan = null;
+  camera.request.mockClear();
+}

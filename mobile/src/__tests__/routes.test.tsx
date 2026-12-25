@@ -19,10 +19,10 @@ describe("route guards", () => {
     await renderRouter(tree, { initialUrl: "/" });
     await waitFor(() => expect(screen).toHavePathname("/today"));
   });
-  it("keeps Kitchen Staff out of the Messwala screens", async () => {
+  it("sends Kitchen Staff to the kitchen screens, not the Messwala ones", async () => {
     installFakeApi({ "GET /auth/me": { body: kitchenMe } });
     await renderRouter(tree, { initialUrl: "/today" });
-    await waitFor(() => expect(screen).toHavePathname("/unsupported"));
+    await waitFor(() => expect(screen).toHavePathname("/kitchen-today"));
   });
   it("signed-out deep link to Billing goes to login", async () => {
     installFakeApi({ "GET /auth/me": { status: 401, body: { error: { code: "UNAUTHENTICATED", message: "x" } } } });

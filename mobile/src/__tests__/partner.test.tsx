@@ -38,7 +38,7 @@ describe("roles", () => {
     await waitFor(() => expect(screen).toHavePathname("/today"));
     installFakeApi({ "GET /auth/me": { body: kitchenMe } });
     await renderRouter(tree, { initialUrl: "/trips" });
-    await waitFor(() => expect(screen).toHavePathname("/unsupported"));
+    await waitFor(() => expect(screen).toHavePathname("/kitchen-today"));
   });
   it("keeps a Messwala out of the partner screens", async () => {
     installFakeApi({ "GET /auth/me": { body: messwalaMe } });

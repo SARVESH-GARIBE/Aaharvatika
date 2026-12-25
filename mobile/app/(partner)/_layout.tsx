@@ -1,4 +1,5 @@
 import { Redirect, Stack } from "expo-router";
+import { redirectFor } from "../../src/auth/gate";
 import { useAccess } from "../../src/auth/useAccess";
 import { Splash } from "../../src/ui/components";
 import { stackOptions } from "../../src/ui/nav";
@@ -7,9 +8,8 @@ import { stackOptions } from "../../src/ui/nav";
 export default function PartnerLayout() {
   const { loading, access } = useAccess();
   if (loading) return <Splash />;
-  if (access === "signed-out") return <Redirect href="/login" />;
-  if (access === "unsupported") return <Redirect href="/unsupported" />;
-  if (access === "ok") return <Redirect href="/today" />;
+  const away = redirectFor(access, "partner");
+  if (away) return <Redirect href={away} />;
   return (
     <Stack screenOptions={stackOptions}>
       <Stack.Screen name="trips" options={{ title: "My deliveries" }} />

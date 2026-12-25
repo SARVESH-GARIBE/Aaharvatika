@@ -1,4 +1,5 @@
 import { Redirect } from "expo-router";
+import { HOME } from "../src/auth/gate";
 import { useAccess } from "../src/auth/useAccess";
 import { Body, BrandMark, Button, Card, Illustration, Screen, Splash, Title } from "../src/ui/components";
 import { describeError } from "../src/lib/errors";
@@ -21,8 +22,5 @@ export default function Index() {
       </Screen>
     );
   }
-  if (access === "signed-out") return <Redirect href="/login" />;
-  if (access === "unsupported") return <Redirect href="/unsupported" />;
-  if (access === "partner") return <Redirect href="/trips" />;
-  return <Redirect href="/today" />;
+  return <Redirect href={HOME[access]} />;
 }

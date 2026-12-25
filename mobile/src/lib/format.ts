@@ -1,5 +1,16 @@
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/**
+ * What a student typed as their number, as the server wants it (+91…): a plain 10-digit Indian mobile, or one with a
+ * leading 0 or 91, gets +91; anything that already starts with + is left for the server's own rules to judge.
+ */
+export function toInternationalPhone(input: string): string {
+  const t = input.replace(/[\s\-().]/g, "");
+  if (t.startsWith("+")) return t;
+  const m = /^(?:0|91)?([6-9]\d{9})$/.exec(t);
+  return m ? `+91${m[1]}` : t;
+}
+
 /** "+919876543210" → "+91 98765 43210". Anything else is shown as it is. */
 export function formatPhone(phone: string): string {
   const m = /^\+91(\d{5})(\d{5})$/.exec(phone);
