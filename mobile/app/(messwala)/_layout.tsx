@@ -40,6 +40,7 @@ export default function MesswalaLayout() {
           <Tabs.Screen name="deliveries" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="whatsapp" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="attendance" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="guests" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="inventory" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="more" options={{ title: "More", headerShown: false, tabBarIcon: icon("more") }} />
         </Tabs>

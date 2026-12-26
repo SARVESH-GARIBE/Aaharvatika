@@ -32,6 +32,7 @@ real endpoints only, tenant (`messId`) always from the signed-in user's own memb
 | Weekly templates: create (or copy), edit the week by weekday and meal, save with the revision check, default, archive/restore | done | a conflicting edit asks to reload |
 | Attendance (staff): mark, correct, month summary | done | |
 | Meal collections (who collected, void a mistake) and meal pass shown as a QR on a student's profile | done | |
+| Guest meals: add/walk-in entries, guest prices, separate guest bills with part/paid payments, cancel with reason, revenue report; kitchen serves guests (no prices) | done | needs migration `20270109090000_guest_meals` and a backend deploy; not yet tried on a phone |
 | Kitchen counter QR scanning | done (Kitchen Staff role) | camera: needs the new APK |
 | WhatsApp: mess number status, owner assistant link code, unlink | done | connecting a new number needs Meta's browser sign-in: website |
 | Shortages: kitchen reports, owner tells students on WhatsApp or dismisses, who still needs telling | done | |

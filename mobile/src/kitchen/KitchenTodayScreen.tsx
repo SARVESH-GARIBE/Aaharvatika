@@ -2,6 +2,7 @@ import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { COOKING_STATUSES, type TodayMealView } from "@aaharvatika/shared";
 import { describeError } from "../lib/errors";
 import { formatBusinessDate } from "../lib/time";
+import KitchenGuests from "../guests/KitchenGuests";
 import { MealCard } from "../today/TodayScreen";
 import { COOKING } from "../today/view";
 import { Body, Chip, EmptyState, ErrorState, Splash } from "../ui/components";
@@ -42,6 +43,7 @@ export default function KitchenTodayScreen() {
           ) : null}
         </View>
       ))}
+      <KitchenGuests />
     </ScrollView>
   );
 }

@@ -39,6 +39,11 @@ import DeliveriesIndex from "../../app/(messwala)/deliveries/index";
 import DeliveryTrip from "../../app/(messwala)/deliveries/[tripId]";
 import WhatsAppLayout from "../../app/(messwala)/whatsapp/_layout";
 import WhatsAppIndex from "../../app/(messwala)/whatsapp/index";
+import GuestsLayout from "../../app/(messwala)/guests/_layout";
+import GuestsIndex from "../../app/(messwala)/guests/index";
+import GuestDetail from "../../app/(messwala)/guests/[guestId]";
+import GuestPrices from "../../app/(messwala)/guests/prices";
+import GuestRevenue from "../../app/(messwala)/guests/revenue";
 import CollectionsLayout from "../../app/(messwala)/collections/_layout";
 import CollectionsIndex from "../../app/(messwala)/collections/index";
 import ShortagesLayout from "../../app/(messwala)/shortages/_layout";
@@ -93,6 +98,11 @@ export const tree = {
   "(messwala)/students/_layout": StudentsLayout,
   "(messwala)/students/index": Students,
   "(messwala)/students/[studentId]": StudentDetail,
+  "(messwala)/guests/_layout": GuestsLayout,
+  "(messwala)/guests/index": GuestsIndex,
+  "(messwala)/guests/[guestId]": GuestDetail,
+  "(messwala)/guests/prices": GuestPrices,
+  "(messwala)/guests/revenue": GuestRevenue,
   "(messwala)/collections/_layout": CollectionsLayout,
   "(messwala)/collections/index": CollectionsIndex,
   "(messwala)/menu/edit": MenuEdit,
