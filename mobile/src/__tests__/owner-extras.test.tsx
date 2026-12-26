@@ -24,13 +24,18 @@ const summary = (t: ReturnType<typeof trip>) => ({ ...t, stops: undefined, stopC
 
 describe("published menu", () => {
   it("shows what students currently see", async () => {
-    installFakeApi({
+    const { calls } = installFakeApi({
       ...me,
+      "GET /messes/m1/today": { body: { businessDate: "2026-12-25" } },
       "GET /messes/m1/published-menus": { body: { mess: { id: "m1", name: "Annapurna" }, now: "", businessDate: "2026-12-25", timeZone: "Asia/Kolkata", days: [{ date: "2026-12-25", closure: null, meals: [{ mealTypeId: "x", name: "Dinner", key: null, version: 1, publishedAt: "", note: "Fresh today", items: [{ id: "i", name: "Paneer", description: null, note: null }], service: { phase: "OPEN", startsAt: "2026-12-25T13:30:00Z", endsAt: "2026-12-25T15:00:00Z", locksAt: "" } }] }] } },
     });
     await renderRouter(tree, { initialUrl: "/menu" });
     await screen.findByText("• Paneer");
     expect(screen.getByText("Fresh today")).toBeTruthy();
+    // The server refuses this route without a date range: it must go out as today (the mess's date) and the next six days.
+    const url = new URL(calls.find((c) => c.key === "GET /messes/m1/published-menus")!.url);
+    expect(url.searchParams.get("from")).toBe("2026-12-25");
+    expect(url.searchParams.get("to")).toBe("2026-12-31");
   });
 });
 

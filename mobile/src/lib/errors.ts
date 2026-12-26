@@ -20,7 +20,17 @@ export interface DescribedError {
   requestId?: string;
 }
 
+/**
+ * The server answers an address it does not have with 404 and the message "Route not found" (a missing record says what
+ * it could not find). That means this app is newer than the server it talks to, which no retry can fix, so say so.
+ */
+export const isMissingOnServer = (error: unknown): boolean => error instanceof ApiError && error.status === 404 && error.code === "NOT_FOUND" && error.message === "Route not found";
+
 export function describeError(error: unknown): DescribedError {
+  if (isMissingOnServer(error)) {
+    const e = error as ApiError;
+    return { message: "This feature is not available on the server yet. The app is newer than the server: ask support to update the server, and quote the reference below.", ...(e.requestId ? { requestId: e.requestId } : {}) };
+  }
   if (error instanceof ApiError) {
     return { message: KNOWN[error.code] ?? error.message, ...(error.requestId ? { requestId: error.requestId } : {}) };
   }

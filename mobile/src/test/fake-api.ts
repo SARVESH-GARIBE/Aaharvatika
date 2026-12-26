@@ -2,12 +2,12 @@
 export type Route = { status?: number; body?: unknown } | ((req: { url: string; init: RequestInit }) => { status?: number; body?: unknown });
 
 export function installFakeApi(routes: Record<string, Route>) {
-  const calls: { key: string; init: RequestInit }[] = [];
+  const calls: { key: string; init: RequestInit; url: string }[] = [];
   const fake = jest.fn(async (input: unknown, init: RequestInit = {}) => {
     const url = String(input);
     const path = url.replace(/^https?:\/\/[^/]+\/api\/v1/, "").split("?")[0];
     const key = `${init.method ?? "GET"} ${path}`;
-    calls.push({ key, init });
+    calls.push({ key, init, url });
     const route = routes[key];
     if (!route) return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: `no fake for ${key}` } }), { status: 404 });
     const r = typeof route === "function" ? route({ url, init }) : route;

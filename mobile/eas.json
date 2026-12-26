@@ -28,6 +28,15 @@
         "buildType": "apk"
       },
       "channel": "device-test"
+    },
+    "client-demo": {
+      "distribution": "internal",
+      "environment": "production",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "apk"
+      },
+      "channel": "client-demo"
     }
   }
 }
