@@ -7,7 +7,7 @@ import { cardClass, inputClass, labelClass } from "../../components/ui/styles";
 import { describeError } from "../../lib/errors";
 import { checkStudentRows, confirmStudentRows, previewStudentFile } from "./student-import.api";
 
-const ACCEPT = ".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,application/pdf,text/csv,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const ACCEPT = ".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,text/csv,image/jpeg,image/png,image/webp,image/heic,image/heif,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const FORMAT_LABEL = { pdf: "PDF", pdf_scanned: "Scanned PDF (read by OCR)", xlsx: "Excel workbook", csv: "CSV", jpeg: "JPEG image (read by OCR)", png: "PNG image (read by OCR)" } as const;
 const LABEL = Object.fromEntries(STUDENT_IMPORT_FIELDS.map((f) => [f.key, f.label])) as Record<StudentImportFieldKey, string>;
 const RING = { MISSING: "border-red-400 bg-red-50", INVALID: "border-red-400 bg-red-50", CHECK: "border-warning-400 bg-warning-50" } as const;
@@ -121,7 +121,7 @@ export function StudentImportWorkflow({ messId }: { messId: string }) {
       <div>
         <h2 className="text-base font-semibold text-charcoal">Import students from a file</h2>
         <p className="mt-1 text-sm text-slate-600">
-          PDF (typed or scanned), Excel (.xlsx), CSV, or a JPG/PNG photo of a list. Each student needs a name and an Indian mobile number. Email, parent or guardian, joining date, meal plan, monthly fee and room are read and shown too, but are <strong>not saved yet</strong>. Nothing is imported until you confirm.
+          PDF (typed or scanned), Excel (.xlsx), CSV, or a JPG, PNG, WebP or HEIC photo of a list. Each student needs a name and an Indian mobile number. Email, parent or guardian, joining date, meal plan, monthly fee and room are read and shown too, but are <strong>not saved yet</strong>. Nothing is imported until you confirm.
         </p>
       </div>
       <div>

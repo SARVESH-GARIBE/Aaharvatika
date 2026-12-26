@@ -39,6 +39,7 @@ import { acceptPhoto, assessPhoto, forModel, forOcr, rectifyReceipt, turned } fr
 import { mergeDrafts, reconciles } from "./receipt-merge.js";
 import { emptyDraft, fillGaps, parseReceipt, structureWithModel } from "./receipt-parser.js";
 import { readWithModel } from "./receipt-vision.js";
+import type { ExportBill } from "./export.js";
 
 const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 const todayOf = (clock?: () => Date) => istDay(clock?.() ?? new Date());
@@ -51,6 +52,8 @@ const yearAgo = (clock?: () => Date) => istDay(new Date((clock?.() ?? new Date()
  * ledger is not touched anywhere here.
  */
 
+/** An export is meant for a month or a year, not for ever. */
+const EXPORT_MAX_BILLS = 5000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND = () => AppError.notFound("Expense not found");
 const GROCERY_CATEGORIES = new Set(["GROCERY", "VEGETABLES", "DAIRY"]);
@@ -355,6 +358,28 @@ export function createExpenseService(
       ]);
       const rupeeTotal = Number(sums.find((g) => g.currency === "INR")?._sum.totalPaise ?? 0);
       return { items: rows.slice(0, 200).map(view), totalPaise: rupeeTotal, foreign: foreignTotals(sums), truncated: rows.length > 200 };
+    },
+
+    /** The saved, unvoided expenses matching the filters, item by item, for the CSV and Excel exports. */
+    async exportBills(tenant: TenantContext, q: ExpensesQuery): Promise<ExportBill[]> {
+      const rows = await prisma.expense.findMany({
+        where: {
+          messId: tenant.messId,
+          voidedAt: null,
+          ...(q.from || q.to ? { spentOn: { ...(q.from ? { gte: toDate(q.from) } : {}), ...(q.to ? { lte: toDate(q.to) } : {}) } } : {}),
+          ...(q.category ? { category: q.category } : {}),
+          ...(q.vendor ? { vendor: { contains: q.vendor, mode: "insensitive" } } : {}),
+        },
+        orderBy: [{ spentOn: "asc" }, { id: "asc" }],
+        take: EXPORT_MAX_BILLS + 1,
+        select: { ...SELECT, lines: { orderBy: { position: "asc" }, select: { name: true, quantityMilli: true, unitPricePaise: true, amountPaise: true } } },
+      });
+      if (rows.length > EXPORT_MAX_BILLS) throw new AppError(413, "EXPORT_TOO_LARGE", `That is more than ${EXPORT_MAX_BILLS} expenses. Choose a shorter period`);
+      return rows.map((e) => ({
+        id: e.id, vendor: e.vendor, spentOn: day(e.spentOn), category: e.category, paymentMethod: e.paymentMethod, currency: e.currency as ExpenseCurrency,
+        totalPaise: Number(e.totalPaise), taxPaise: Number(e.taxPaise), notes: e.notes, hasReceipt: e.receiptId !== null,
+        lines: e.lines.map((l) => ({ name: l.name, quantityMilli: l.quantityMilli === null ? null : Number(l.quantityMilli), unitPricePaise: l.unitPricePaise === null ? null : Number(l.unitPricePaise), amountPaise: Number(l.amountPaise) })),
+      }));
     },
 
     async summary(tenant: TenantContext, month: string | undefined): Promise<ExpenseSummaryResponse> {
