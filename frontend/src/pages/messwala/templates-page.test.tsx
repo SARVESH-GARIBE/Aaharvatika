@@ -19,7 +19,7 @@ describe("menu templates list", () => {
     const { user } = renderApp(`/m/${MESS_A}/students`);
     await openSection(user, "Meals");
     await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Menus" }));
-    await user.click(within(await screen.findByRole("navigation", { name: "Menus" })).getByRole("link", { name: "Menu templates" }));
+    await user.click(within(await screen.findByRole("navigation", { name: "Menus" })).getByRole("link", { name: "Saved menus" }));
     expect(await screen.findByRole("heading", { name: "Menu templates" })).toBeTruthy();
     expect(currentUrl()).toBe(templatesPage);
   });
@@ -90,7 +90,7 @@ describe("menu templates list", () => {
     renderApp(templatesPage);
     await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
     expect(api.calls.filter((c) => c.path.startsWith("/messes"))).toEqual([]); // no management or student request
-    expect(screen.queryByRole("link", { name: "Menu templates" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Saved menus" })).toBeNull();
     expect(api.callsTo("GET", TEMPLATES)).toHaveLength(0);
   });
 });

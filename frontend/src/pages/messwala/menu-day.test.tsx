@@ -441,7 +441,7 @@ describe("unsaved changes in the meal editor", () => {
 
   it("the main navigation and the calendar link ask too", async () => {
     const { api, user, dialog } = await editLunch();
-    await user.click(within(screen.getByRole("navigation", { name: "Menus" })).getByRole("link", { name: "Menu templates" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Menus" })).getByRole("link", { name: "Saved menus" }));
     await user.click(within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Cancel" }));
     expect(item1(dialog)).toBe("Khichdi");
 
@@ -483,8 +483,8 @@ describe("leaving the page", () => {
     await card("Lunch");
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Menus" }).getAttribute("aria-current")).toBe("page");
     const tabs = screen.getByRole("navigation", { name: "Menus" });
-    expect(within(tabs).getByRole("link", { name: "Menu calendar" }).className).toContain("bg-brand-50");
-    expect(within(tabs).getByRole("link", { name: "Menu templates" }).className).not.toContain("bg-brand-50");
+    expect(within(tabs).getByRole("link", { name: "Today & week" }).className).toContain("bg-brand-50");
+    expect(within(tabs).getByRole("link", { name: "Saved menus" }).className).not.toContain("bg-brand-50");
   });
 });
 
