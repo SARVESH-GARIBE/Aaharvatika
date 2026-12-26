@@ -121,7 +121,7 @@ export function RecordPaymentDialog({ messId, memberId, studentName, businessDat
     >
       <ScanDocumentButtons label="the payment" read={(photo) => billingApi.scanPaymentProof(messId, photo)} onRead={applyScan} />
       {scanned ? (
-        <Alert tone={scanned.status === "FAILED" ? "error" : scanned.status === "OK" && scanned.warnings.length === 0 ? "info" : "warning"} title={scanned.status === "FAILED" ? "Nothing could be read" : "Check what was read"}>
+        <Alert tone={scanned.status === "FAILED" ? "error" : scanned.status === "OK" && scanned.warnings.length === 0 ? "info" : "warning"} title={scanned.status === "FAILED" ? scanFailureTitle(scanned.reason) : "Check what was read"}>
           <p>{scanned.status === "FAILED" ? "Enter the payment by hand." : "The form was filled from the picture. Nothing is recorded until you press the button below."}</p>
           {scanned.warnings.length > 0 ? <ul className="mt-1 list-disc pl-5">{scanned.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
         </Alert>
@@ -147,6 +147,9 @@ export function RecordPaymentDialog({ messId, memberId, studentName, businessDat
     </FormDialog>
   );
 }
+
+const SCAN_TITLES = { UNREADABLE_IMAGE: "The picture could not be read", NO_PAYMENT_DETAILS: "No payment details found", SERVICE_ERROR: "Reading is not available right now" } as const;
+const scanFailureTitle = (reason: keyof typeof SCAN_TITLES | undefined) => (reason ? SCAN_TITLES[reason] : "Nothing could be read");
 
 /** Money paid back against one received payment; the server caps it at what is still refundable. */
 export function RefundDialog({ messId, memberId, studentName, businessDate, account, onClose, onDone }: Common & { account: AccountDetailResponse }) {

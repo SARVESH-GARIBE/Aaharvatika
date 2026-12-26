@@ -8,6 +8,8 @@ import { isoDate, repairDigits, toPaise } from "../expenses/receipt-parser.js";
 const MONEY = String.raw`(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?`;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 /** Words next to the amount that actually moved: not "balance", "limit" or "cashback". */
+/** Rupee signs OCR often reads as another character ("X 12,500", "% 4,500", "z4,500"); only ever in front of a figure. */
+const STRAY_SIGN = String.raw`(?:₹|[%XxZzTt€$&#]|Rs\.?|INR)?`;
 const PAID_LABEL = /\b(paid|amount|sent|debited|credited|transferred|payment|received|total)\b/i;
 const NOT_THE_AMOUNT = /\b(balance|limit|cashback|reward|fee|charges?|offer)\b/i;
 const MAX_PAISE = 10_000_000_00; // ₹1 crore: far above any mess bill, so a misread run of digits is not offered
@@ -20,12 +22,20 @@ export interface ParsedProof {
 /** Amounts written with a rupee sign or "Rs"/"INR" (OCR often reads ₹ as a stray character, so "Amount 2,500" counts too). */
 function findAmount(lines: string[], warnings: string[]): number | null {
   const marked: { paise: number; labelled: boolean }[] = [];
+  const alone: number[] = []; // a line that is nothing but a figure: how every UPI app shows the amount, in large type
   const bare: { paise: number; labelled: boolean }[] = [];
   for (const raw of lines) {
     if (NOT_THE_AMOUNT.test(raw)) continue;
     const line = repairDigits(raw);
     const labelled = PAID_LABEL.test(line);
-    for (const m of line.matchAll(new RegExp(String.raw`(?:₹|\bRs\.?|\bINR)\s*(${MONEY})`, "gi"))) {
+    const solo = new RegExp(String.raw`^${STRAY_SIGN}\s*(${MONEY})(?:\s*/-)?$`).exec(line.trim());
+    if (solo && !/\d{9,}/.test(solo[1]!.replace(/[,.]/g, ""))) {
+      const paise = toPaise(solo[1]!);
+      // A bare 4-digit year-like or tiny figure with no separators and no sign is more likely a time or a code than money.
+      const signed = /^[^\d\s]/.test(line.trim()) || /[,.]/.test(solo[1]!);
+      if (paise !== null && paise > 0 && paise <= MAX_PAISE && (signed || solo[1]!.length >= 3)) alone.push(paise);
+    }
+    for (const m of line.matchAll(new RegExp(String.raw`(?:₹|\bRs\.?|\bINR|\bRupees?)\s*(${MONEY})`, "gi"))) {
       const paise = toPaise(m[1]!);
       if (paise !== null && paise > 0 && paise <= MAX_PAISE) marked.push({ paise, labelled });
     }
@@ -36,6 +46,11 @@ function findAmount(lines: string[], warnings: string[]): number | null {
         if (paise !== null && paise > 0 && paise <= MAX_PAISE) bare.push({ paise, labelled });
       }
     }
+  }
+  if (marked.length === 0 && bare.length === 0 && alone.length > 0) {
+    const distinctAlone = [...new Set(alone)];
+    if (distinctAlone.length > 1) warnings.push("Several figures were found. The first was used as the amount; check it.");
+    return distinctAlone[0]!;
   }
   const pool = marked.length > 0 ? marked : bare;
   const distinct = [...new Set(pool.map((p) => p.paise))];

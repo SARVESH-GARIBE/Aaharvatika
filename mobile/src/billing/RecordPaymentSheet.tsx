@@ -27,6 +27,8 @@ interface Props {
  * validate → look for a possible duplicate (a warning only) → record with an Idempotency-Key that stays the same
  * for the same request, so a double tap or a retry after a lost response can never post the money twice.
  */
+const SCAN_TITLES = { UNREADABLE_IMAGE: "The picture could not be read", NO_PAYMENT_DETAILS: "No payment details found", SERVICE_ERROR: "Reading is not available right now" } as const;
+
 export function RecordPaymentSheet({ messId, memberId, studentName, businessDate, onClose, onDone }: Props) {
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<PaymentMethod>("CASH");
@@ -124,7 +126,7 @@ export function RecordPaymentSheet({ messId, memberId, studentName, businessDate
       {!capturing ? <Button label="Scan payment proof" variant="secondary" onPress={() => setCapturing(true)} disabled={pending} /> : null}
       {scanned && !capturing ? (
         <View style={{ backgroundColor: scanned.status === "FAILED" ? "#fbe9e7" : "#fbf0dc", borderRadius: 12, padding: 12, gap: 4 }}>
-          <Text style={{ fontWeight: "700", color: scanned.status === "FAILED" ? colors.danger : colors.warning700 }}>{scanned.status === "FAILED" ? "Nothing could be read" : "Check what was read"}</Text>
+          <Text style={{ fontWeight: "700", color: scanned.status === "FAILED" ? colors.danger : colors.warning700 }}>{scanned.status === "FAILED" ? SCAN_TITLES[scanned.reason ?? "NO_PAYMENT_DETAILS"] : "Check what was read"}</Text>
           <Text style={{ fontSize: 13, color: colors.charcoal }}>{scanned.status === "FAILED" ? "Enter the payment by hand." : "The form was filled from the picture. Nothing is recorded until you press Record payment."}</Text>
           {scanned.warnings.map((w) => <Text key={w} style={{ fontSize: 13, color: colors.charcoal }}>{`• ${w}`}</Text>)}
         </View>
