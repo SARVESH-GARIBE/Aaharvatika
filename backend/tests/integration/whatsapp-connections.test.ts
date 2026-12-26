@@ -348,3 +348,85 @@ describe("disconnected and expired connections", () => {
     expect((await as(hook.app, w.bossB).get(url(w.messB))).body.connection).toMatchObject({ status: "NEEDS_RECONNECT", problem: "ACCESS_REMOVED" });
   });
 });
+
+describe("connection health without anyone opening the page", () => {
+  const notes = (messId: string, kind: string) => prisma.notification.findMany({ where: { messId, kind } });
+  const signed = (payload: unknown) => {
+    const raw = JSON.stringify(payload);
+    return request(hook.app).post("/api/v1/whatsapp/webhook").set("Content-Type", "application/json").set("X-Hub-Signature-256", `sha256=${createHmac("sha256", APP_SECRET).update(raw).digest("hex")}`).send(raw);
+  };
+  const templateEvent = (waba: string, event: string, name: string, reason = "NONE") => ({
+    object: "whatsapp_business_account",
+    entry: [{ id: waba, changes: [{ field: "message_template_status_update", value: { event, message_template_name: name, reason } }] }],
+  });
+
+  it("the sweep marks an expired token, warns about one expiring within a week, and leaves healthy ones alone", async () => {
+    await bothConnected();
+    const svc = createConnectionService(prisma, config);
+    await prisma.whatsAppConnection.updateMany({ where: { messId: w.messA }, data: { tokenExpiresAt: new Date(Date.now() - 1000) } });
+    await prisma.whatsAppConnection.updateMany({ where: { messId: w.messB }, data: { tokenExpiresAt: new Date(Date.now() + 3 * 86_400_000), lastCheckedAt: new Date() } });
+
+    const first = await svc.sweep();
+    expect(first).toMatchObject({ expired: 1, warned: 1 });
+    expect((await as(hook.app, w.boss).get(url(w.messA))).body.connection).toMatchObject({ status: "NEEDS_RECONNECT", problem: "TOKEN_EXPIRED" });
+    expect(await notes(w.messA, "whatsapp_failed")).toHaveLength(1);
+    const warning = await notes(w.messB, "whatsapp_expiring");
+    expect(warning).toHaveLength(1);
+    expect(warning[0]?.body).toContain("3 days");
+    // B is still usable, and A's expiry produced no warning.
+    expect((await as(hook.app, w.bossB).get(url(w.messB))).body.connection.status).toBe("CONNECTED");
+    expect(await notes(w.messA, "whatsapp_expiring")).toHaveLength(0);
+
+    // Running again the same day adds nothing: one notice per day per mess.
+    await svc.sweep();
+    expect(await notes(w.messB, "whatsapp_expiring")).toHaveLength(1);
+    expect(await notes(w.messA, "whatsapp_failed")).toHaveLength(1);
+  });
+
+  it("the sweep asks Meta about a connection not checked for a while, and a refused token needs a reconnect", async () => {
+    await bothConnected();
+    const old = new Date(Date.now() - 7 * 3600_000);
+    await prisma.whatsAppConnection.updateMany({ data: { lastCheckedAt: old } });
+    refuse.add(B.token);
+    const result = await createConnectionService(prisma, config).sweep();
+    expect(result.checked).toBe(2); // both were asked; A answered, B was refused
+    expect((await as(hook.app, w.boss).get(url(w.messA))).body.connection.status).toBe("CONNECTED");
+    expect((await as(hook.app, w.bossB).get(url(w.messB))).body.connection).toMatchObject({ status: "NEEDS_RECONNECT", problem: "TOKEN_REFUSED" });
+  });
+
+  it("a network error during the sweep marks nothing broken", async () => {
+    await bothConnected();
+    await prisma.whatsAppConnection.updateMany({ data: { lastCheckedAt: new Date(Date.now() - 7 * 3600_000) } });
+    const down = createConnectionService(prisma, { ...config, fetch: (async () => { throw new Error("network down"); }) as unknown as typeof fetch });
+    await expect(down.sweep()).resolves.toMatchObject({ checked: 0, expired: 0 });
+    expect((await as(hook.app, w.boss).get(url(w.messA))).body.connection.status).toBe("CONNECTED");
+  });
+
+  it("a rejected template of one account notifies only that account's mess; approvals and foreign names are ignored", async () => {
+    config = { ...config, templates: { SHORTAGE_NOTICE: "shortage_notice_v1" } };
+    hook = buildTestApp({ prisma, config: { whatsappSignup: config, whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "connections-verify-token-01" } } });
+    await bothConnected();
+
+    expect((await signed(templateEvent(B.waba, "APPROVED", "shortage_notice_v1"))).status).toBe(200);
+    expect((await signed(templateEvent(B.waba, "REJECTED", "someone_elses_template"))).status).toBe(200);
+    expect(await notes(w.messB, "whatsapp_template")).toHaveLength(0);
+
+    expect((await signed(templateEvent(B.waba, "REJECTED", "shortage_notice_v1", "INVALID_FORMAT"))).status).toBe(200);
+    expect((await signed(templateEvent(B.waba, "REJECTED", "shortage_notice_v1", "INVALID_FORMAT"))).status).toBe(200); // Meta redelivers
+    const b = await notes(w.messB, "whatsapp_template");
+    expect(b).toHaveLength(1);
+    expect(b[0]?.body).toContain("rejected");
+    expect(b[0]?.body).toContain("invalid format");
+    expect(await notes(w.messA, "whatsapp_template")).toHaveLength(0);
+  });
+
+  it("an unsigned template event changes nothing", async () => {
+    config = { ...config, templates: { SHORTAGE_NOTICE: "shortage_notice_v1" } };
+    hook = buildTestApp({ prisma, config: { whatsappSignup: config, whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "connections-verify-token-01" } } });
+    await bothConnected();
+    const res = await request(hook.app).post("/api/v1/whatsapp/webhook").set("Content-Type", "application/json").send(JSON.stringify(templateEvent(B.waba, "DISABLED", "shortage_notice_v1")));
+    expect(res.status).toBe(401);
+    expect(await notes(w.messB, "whatsapp_template")).toHaveLength(0);
+  });
+});
+

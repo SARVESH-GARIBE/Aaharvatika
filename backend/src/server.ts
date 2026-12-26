@@ -181,6 +181,9 @@ const deliveryTimeoutSweep = setInterval(() => {
 }, DELIVERY_TIMEOUT_SWEEP_MS);
 deliveryTimeoutSweep.unref();
 
+// Proactive WhatsApp connection health (token expiry, revoked access); only when connecting numbers is configured.
+const connectionHealth = signupConfig ? createConnectionService(prisma, signupConfig) : null;
+
 // Hourly housekeeping: expiry alerts for inventory batches, and unsaved receipt photos older than a day.
 const HOUSEKEEPING_MS = 60 * 60_000;
 function housekeeping(): void {
@@ -189,6 +192,9 @@ function housekeeping(): void {
   purgeOldAgentData(prisma).catch((err: unknown) => logger.error({ err }, "Conversation cleanup failed"));
   purgeOldJoinRequests(prisma).catch((err: unknown) => logger.error({ err }, "Join request cleanup failed"));
   generateFeeNotifications(prisma).catch((err: unknown) => logger.error({ err }, "Fee notification check failed"));
+  connectionHealth?.sweep().then((r) => {
+    if (r.checked + r.warned + r.expired > 0) logger.info({ whatsappHealth: r }, "WhatsApp connection health pass");
+  }).catch((err: unknown) => logger.error({ err }, "WhatsApp connection health pass failed"));
 }
 const housekeepingSweep = setInterval(housekeeping, HOUSEKEEPING_MS);
 housekeepingSweep.unref();

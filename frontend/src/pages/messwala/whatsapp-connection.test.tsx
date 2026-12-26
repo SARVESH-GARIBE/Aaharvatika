@@ -95,6 +95,7 @@ describe("connecting the mess's own WhatsApp number", () => {
     const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
     const region = await card();
     expect(await within(region).findByText("Reconnect needed")).toBeTruthy();
+    expect(within(region).getByText(/permission you gave Aaharvatika has expired/)).toBeTruthy();
     expect(within(region).getByRole("button", { name: "Reconnect" })).toBeTruthy();
     await user.click(within(region).getByRole("button", { name: "Disconnect" }));
     expect(api.callsTo("POST", `${CONNECTION}/disconnect`)).toHaveLength(0);

@@ -28,6 +28,10 @@ export interface ConnectionConfig extends MetaSignupConfig {
 const live = { disconnectedAt: null } as const;
 /** How old the last check with Meta may be before opening the page checks again. */
 const RECHECK_MS = 6 * 60 * 60_000;
+/** How long before a token expires the messwala is warned. */
+const EXPIRY_WARNING_MS = 7 * 24 * 60 * 60_000;
+/** Template review results that stop a message type from reaching students outside the 24-hour window. */
+const TEMPLATE_PROBLEMS: Record<string, string> = { REJECTED: "was rejected by Meta", DISABLED: "was disabled by Meta", PAUSED: "was paused by Meta (low quality)" };
 
 export function createConnectionService(prisma: PrismaClient, config: ConnectionConfig | null) {
   const meta = config ? createMetaSignup(config) : null;
@@ -71,6 +75,18 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
           }
         : null,
     };
+  }
+
+  /** Asks Meta whether a stored token still reaches its number. An auth refusal marks the mess as needing a reconnect. */
+  async function checkRow(row: Row): Promise<void> {
+    const { meta: m } = ready();
+    try {
+      const number = await m.number(tokenOf(row), row.phoneNumberId);
+      await prisma.whatsAppConnection.update({ where: { id: row.id }, data: { displayPhoneNumber: number.displayPhoneNumber, verifiedName: number.verifiedName, lastCheckedAt: new Date(), needsReconnectAt: null, problem: null } });
+    } catch (err) {
+      if (!(err instanceof MetaSignupError) || !err.auth) throw err;
+      await needsReconnect(row.messId, "TOKEN_REFUSED");
+    }
   }
 
   /** Registers the number, choosing its PIN for the messwala. Only a PIN they set themselves has to be typed. */
@@ -190,16 +206,10 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
 
     /** Asks Meta whether the stored token still reaches the number. */
     async check(tenant: TenantContext): Promise<WhatsAppConnectionResponse> {
-      const { meta: m } = ready();
+      ready();
       const row = await liveRow(tenant.messId);
       if (!row) throw AppError.notFound("No WhatsApp number is connected");
-      try {
-        const number = await m.number(tokenOf(row), row.phoneNumberId);
-        await prisma.whatsAppConnection.update({ where: { id: row.id }, data: { displayPhoneNumber: number.displayPhoneNumber, verifiedName: number.verifiedName, lastCheckedAt: new Date(), needsReconnectAt: null, problem: null } });
-      } catch (err) {
-        if (!(err instanceof MetaSignupError) || !err.auth) throw err;
-        await needsReconnect(tenant.messId, "TOKEN_REFUSED");
-      }
+      await checkRow(row);
       return status(tenant.messId);
     },
 
@@ -230,6 +240,53 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
     async accessRemoved(wabaId: string): Promise<void> {
       const rows = await prisma.whatsAppConnection.findMany({ where: { wabaId, ...live }, select: { messId: true } });
       for (const r of rows) await needsReconnect(r.messId, "ACCESS_REMOVED");
+    },
+
+    /**
+     * Background health pass over every live connection (no request needed): an expired token becomes "reconnect
+     * needed", a token that expires within a week warns the messwala once a day, and a connection not checked for a
+     * while is asked about. One failing mess never stops the others.
+     */
+    async sweep(now = new Date()): Promise<{ checked: number; warned: number; expired: number }> {
+      const out = { checked: 0, warned: 0, expired: 0 };
+      if (!config) return out;
+      const rows = await prisma.whatsAppConnection.findMany({ where: { ...live, needsReconnectAt: null } });
+      for (const row of rows) {
+        try {
+          if (row.tokenExpiresAt && row.tokenExpiresAt <= now) {
+            await needsReconnect(row.messId, "TOKEN_EXPIRED");
+            out.expired += 1;
+            continue;
+          }
+          if (row.tokenExpiresAt && row.tokenExpiresAt.getTime() - now.getTime() < EXPIRY_WARNING_MS) {
+            const days = Math.max(1, Math.ceil((row.tokenExpiresAt.getTime() - now.getTime()) / 86_400_000));
+            await createNotifications(prisma, row.messId, `whatsapp-expiring:${now.toISOString().slice(0, 10)}`, [
+              { audience: "MESSWALA", kind: "whatsapp_expiring", severity: "WARNING", important: true, title: "WhatsApp connection expires soon", body: `Reconnect your WhatsApp number within ${days} day${days === 1 ? "" : "s"} so messages keep reaching students.`, link: `/m/${row.messId}/whatsapp` },
+            ]);
+            out.warned += 1;
+          }
+          if ((row.lastCheckedAt?.getTime() ?? 0) < now.getTime() - RECHECK_MS) {
+            await checkRow(row);
+            out.checked += 1;
+          }
+        } catch {
+          // Meta unreachable or a transient error: the next pass tries again; nothing is marked broken on a guess.
+        }
+      }
+      return out;
+    },
+
+    /** A signed template review result. Only a problem with one of our own templates is passed on, to that account's messes. */
+    async templateUpdate(wabaId: string, name: string, event: string, reason?: string): Promise<void> {
+      const problem = TEMPLATE_PROBLEMS[event];
+      const ours = new Set(Object.values(config?.templates ?? {}));
+      if (!problem || !ours.has(name)) return;
+      const rows = await prisma.whatsAppConnection.findMany({ where: { wabaId, ...live }, select: { messId: true } });
+      for (const r of rows) {
+        await createNotifications(prisma, r.messId, `whatsapp-template:${name}:${event}:${new Date().toISOString().slice(0, 10)}`, [
+          { audience: "MESSWALA", kind: "whatsapp_template", severity: "WARNING", important: true, title: "A WhatsApp message template needs attention", body: `Template "${name}" ${problem}${reason && reason !== "NONE" ? ` (${reason.toLowerCase().replace(/_/g, " ")})` : ""}. Until it is approved, messages outside the 24-hour window will not be delivered.`, link: `/m/${r.messId}/whatsapp` },
+        ]);
+      }
     },
 
     /** Whether this mess can send right now. */

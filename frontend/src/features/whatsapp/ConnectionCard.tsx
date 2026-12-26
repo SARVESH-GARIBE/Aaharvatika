@@ -54,6 +54,15 @@ function useMetaSdk(config: SignupConfig | null) {
 
 const wide = "w-full sm:w-auto";
 
+/** What went wrong and what the messwala should do, for each reason the server records. */
+const PROBLEM_TEXT: Record<string, string> = {
+  TOKEN_EXPIRED: "The permission you gave Aaharvatika has expired.",
+  TOKEN_REFUSED: "WhatsApp no longer accepts the permission you gave Aaharvatika. This happens if it was removed in Meta Business settings or the number was changed.",
+  ACCESS_REMOVED: "Access to your WhatsApp Business account was removed in Meta Business settings.",
+  TOKEN_UNREADABLE: "The saved permission could not be read.",
+};
+const problemText = (code: string | null | undefined): string => (code ? PROBLEM_TEXT[code] ?? "WhatsApp stopped accepting messages from this number." : "WhatsApp stopped accepting messages from this number.");
+
 function Connection({ messId, data }: { messId: string; data: WhatsAppConnectionResponse }) {
   const { signup, connection } = data;
   const actions = useConnectionActions(messId);
@@ -104,7 +113,12 @@ function Connection({ messId, data }: { messId: string; data: WhatsAppConnection
       </div>
 
       {!connection ? <p className="text-slate-700">Students message this number, and replies come from it.</p> : null}
-      {needsReconnect ? <p className="text-slate-700">Messages are waiting. Reconnect the same number to send them.</p> : null}
+      {needsReconnect ? (
+        <div className="space-y-1 text-slate-700">
+          <p>{problemText(connection?.problem)}</p>
+          <p>Messages are waiting. Press Reconnect and choose the same number to send them.</p>
+        </div>
+      ) : null}
 
       {!signup && !connection ? <Alert tone="info">Connecting WhatsApp isn't available yet.</Alert> : null}
 
