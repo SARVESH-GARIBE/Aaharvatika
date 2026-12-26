@@ -54,6 +54,11 @@ const envSchema = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
   RAZORPAY_TEST_MESS_IDS: z.string().optional(),
   /**
+   * "true" lets messwalas pay their monthly AaharVatika invoice online, through the same Razorpay account and keys as
+   * above (Test Mode only for now). Off by default; invoices and billing history work without it.
+   */
+  PLATFORM_BILLING_PAYMENTS: z.enum(["true", "false"]).default("false"),
+  /**
    * AES-256-GCM keys for messwalas' UPI IDs: "1:<base64 of 32 random bytes>"; add "2:…" after a comma to rotate. Unset:
    * the app runs and UPI IDs cannot be saved. Set but malformed: the app refuses to start.
    */

@@ -131,7 +131,10 @@ export type AuditAction =
   | "delivery_stop.confirmed"
   | "delivery_delay.reported"
   | "delivery_link.issued"
-  | "delivery_link.revoked";
+  | "delivery_link.revoked"
+  | "platform_invoice.issued"
+  | "platform_invoice.paid"
+  | "platform_payment.needs_review";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -163,7 +166,8 @@ export interface AuditEntry {
   | "staff_attendance"
   | "delivery_trip"
   | "delivery_stop"
-  | "delivery_address";
+  | "delivery_address"
+  | "platform_invoice";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

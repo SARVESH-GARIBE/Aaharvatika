@@ -40,7 +40,7 @@ const LINK_INVALID = () => AppError.notFound("This payment link is not valid any
 const isUniqueViolation = (err: unknown) => (err as { code?: unknown } | null)?.code === "P2002";
 const methodOf = (method: string): PaymentMethod => (method === "upi" ? "UPI" : method === "netbanking" ? "BANK_TRANSFER" : "OTHER");
 
-const eventSchema = z.object({
+export const eventSchema = z.object({
   event: z.string(),
   payload: z.object({
     payment: z.object({
@@ -56,7 +56,7 @@ const eventSchema = z.object({
     }),
   }),
 });
-const EVENTS: Record<string, "PENDING" | "FAILED" | "CAPTURED"> = {
+export const EVENTS: Record<string, "PENDING" | "FAILED" | "CAPTURED"> = {
   "payment.authorized": "PENDING",
   "payment.failed": "FAILED",
   "payment.captured": "CAPTURED",

@@ -19,6 +19,7 @@ import { alertExpiringBatches } from "./modules/inventory/expiry.js";
 import { purgeOldJoinRequests } from "./modules/join/join.service.js";
 import { createRazorpayClient } from "./modules/razorpay/razorpay.client.js";
 import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
+import { readPlatformPaymentConfig } from "./modules/platform-billing/platform-billing.config.js";
 import { createUpiCipher } from "./modules/upi/upi-cipher.js";
 import { createTokenCipher } from "./modules/whatsapp/connection-cipher.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
@@ -64,6 +65,8 @@ const notificationHub = createPgNotificationHub(env.DATABASE_URL, logger);
 const upiCipher = env.UPI_ENCRYPTION_KEYS ? createUpiCipher(env.UPI_ENCRYPTION_KEYS) : null;
 if (!upiCipher) logger.warn("UPI_ENCRYPTION_KEYS is not set: messwalas cannot save a UPI ID");
 const razorpayConfig = razorpayConfigForServer(env);
+const platformPayments = readPlatformPaymentConfig(env);
+if (platformPayments.status === "invalid") logger.warn({ problems: platformPayments.problems }, "AaharVatika invoice payments are off: the configuration is incomplete");
 if (razorpayConfig.status === "invalid") logger.warn({ problems: razorpayConfig.problems }, "Razorpay payments are off: the configuration is incomplete");
 const signupConfig: ConnectionConfig | null =
   env.WHATSAPP_PROVIDER === "meta" && env.WHATSAPP_TOKEN_KEYS
@@ -99,6 +102,7 @@ const app = createApp({
   ...(env.OSRM_BASE_URL ? { roadDistance: createOsrmClient({ baseUrl: env.OSRM_BASE_URL, timeoutMs: env.OSRM_TIMEOUT_MS }) } : {}),
   ...(upiCipher ? { upiCipher } : {}),
   demoImportMessIds: (env.DEMO_IMPORT_MESS_IDS ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean),
+  ...(platformPayments.status === "on" ? { platformBilling: { client: createRazorpayClient(platformPayments) } } : {}),
   ...(razorpayConfig.status === "on"
     ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
     : {}),

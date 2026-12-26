@@ -20,6 +20,8 @@ import { createTesseractOcr, type OcrEngine } from "./modules/expenses/receipt-o
 import type { RazorpayClient } from "./modules/razorpay/razorpay.client.js";
 import { razorpayMessRouter, razorpayPublicRouter, razorpayWebhookRouter } from "./modules/razorpay/razorpay.routes.js";
 import { createRazorpayService } from "./modules/razorpay/razorpay.service.js";
+import { platformBillingRouter } from "./modules/platform-billing/platform-billing.routes.js";
+import { createPlatformBillingService } from "./modules/platform-billing/platform-billing.service.js";
 import { publicBillRouter, upiRouter } from "./modules/upi/upi.routes.js";
 import type { UpiCipher } from "./modules/upi/upi-cipher.js";
 import { createUpiService } from "./modules/upi/upi.service.js";
@@ -150,6 +152,8 @@ export interface AppDependencies {
   /** Sends verification emails. Absent: sign-up answers 503 EMAIL_NOT_CONFIGURED (never pretends to send). */
   /** Online payments (Razorpay Test Mode), for the listed messes only. Absent = no payment routes at all. */
   razorpay?: { client: RazorpayClient; messIds: readonly string[] };
+  /** Messwalas paying their monthly AaharVatika invoice online. Absent = invoices and history only, no payment. */
+  platformBilling?: { client: RazorpayClient };
   /** Encrypts messwalas' UPI IDs. Absent = UPI IDs cannot be saved or read. */
   upiCipher?: UpiCipher;
   /** Reads receipt photos; the local Tesseract engine unless a test injects a fake. */
@@ -238,7 +242,17 @@ export function createApp(deps: AppDependencies): Express {
   }
   const razorpay = deps.razorpay ? { client: deps.razorpay.client, service: createRazorpayService(prisma, { ...deps.razorpay, ledger: ledgerService }) } : null;
   // Like the Meta webhook: it needs the RAW body for its signature, so it comes before the JSON parser.
-  if (razorpay) app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter(razorpay.client, razorpay.service, deps.logger));
+  const platformBilling = createPlatformBillingService(prisma, { client: deps.platformBilling?.client });
+  // One signed endpoint for both kinds of payment. Each order belongs to exactly one system: the platform's orders are
+  // looked up first, everything else goes to students' payments.
+  const webhookClient = razorpay?.client ?? deps.platformBilling?.client;
+  if (webhookClient) {
+    const handleEvent = async (payload: unknown) => {
+      const platform = await platformBilling.handleEvent(payload);
+      return platform !== "NOT_PLATFORM" ? platform : razorpay ? razorpay.service.handleEvent(payload) : "IGNORED";
+    };
+    app.use("/api/v1/webhooks/razorpay", razorpayWebhookRouter(webhookClient, { handleEvent }, deps.logger));
+  }
   app.use(requireJsonForMutations);
   const json = express.json({ limit: JSON_BODY_LIMIT });
   app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) || DEMO_IMPORT_UPLOAD_PATH.test(req.path) || STUDENT_IMPORT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
@@ -281,6 +295,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/student/messes", studentPortalRouter(prisma, { published: publishedMenuService, subscriptions: subscriptionService, upi: upiService, passes: manualPassService, delivery: deliveryLinks, addresses: delivery }));
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
   if (razorpay) app.use("/api/v1/messes", razorpayMessRouter(prisma, razorpay.service));
+  app.use("/api/v1/messes", platformBillingRouter(prisma, platformBilling));
   app.use("/api/v1/messes", upiRouter(prisma, upiService));
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));

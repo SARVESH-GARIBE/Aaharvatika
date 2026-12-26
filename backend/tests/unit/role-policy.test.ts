@@ -54,6 +54,7 @@ describe("role model", () => {
       PERMISSIONS.ATTENDANCE_MANAGE,
       PERMISSIONS.EXPENSES_MANAGE,
       PERMISSIONS.DELIVERY_MANAGE,
+      PERMISSIONS.PLATFORM_BILLING_MANAGE,
     ]);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.INVENTORY_MANAGE);
     expect(ROLE_PERMISSIONS.KITCHEN_STAFF).not.toContain(PERMISSIONS.ATTENDANCE_MANAGE);
@@ -118,6 +119,7 @@ describe("role model", () => {
         "billing:view",
         "billing:manage",
         "payments:record",
+        "platform_billing:manage",
       ].sort(),
     );
   });

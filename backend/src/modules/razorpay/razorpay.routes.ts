@@ -16,7 +16,7 @@ const param = (req: Request, name: string) => String(req.params[name] ?? "");
  * POST /api/v1/webhooks/razorpay. No session and no JSON middleware: the signature covers the exact bytes Razorpay
  * sent and is checked before anything is parsed. 2xx = handled or deliberately ignored; an error makes Razorpay retry.
  */
-export function razorpayWebhookRouter(client: RazorpayClient, service: RazorpayService, logger: Logger): Router {
+export function razorpayWebhookRouter(client: Pick<RazorpayClient, "verifyWebhookSignature">, service: { handleEvent(payload: unknown): Promise<unknown> }, logger: Logger): Router {
   const router = Router();
   router.post("/", express.raw({ type: () => true, limit: "256kb" }), async (req, res, next) => {
     try {

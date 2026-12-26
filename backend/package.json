@@ -19,6 +19,7 @@
     "shared:build": "npm run build -w @aaharvatika/shared",
     "db:seed": "prisma db seed",
     "db:seed:demo": "tsx prisma/seed-demo.ts",
+    "platform:billing": "npm run shared:build && npm run db:generate && tsx src/scripts/platform-billing.ts",
     "mess:status": "npm run shared:build && npm run db:generate && tsx src/scripts/set-mess-status.ts",
     "meal:pass": "npm run shared:build && npm run db:generate && tsx src/scripts/issue-meal-pass.ts",
     "meal:retention": "npm run shared:build && npm run db:generate && tsx src/scripts/purge-meal-passes.ts",

@@ -61,6 +61,11 @@ export const PERMISSIONS = {
   DELIVERY_MANAGE: "delivery:manage",
   /** DELIVERY_PARTNER only: their own assigned trips and stops, GPS during an active trip, delivered and delay reports. */
   DELIVERY_RUN: "delivery:run",
+  /**
+   * MESSWALA: see and pay the mess's own monthly AaharVatika invoices. Nothing to do with students' dues
+   * (billing:*, payments:record). Never kitchen staff, delivery partners or students.
+   */
+  PLATFORM_BILLING_MANAGE: "platform_billing:manage",
 } as const;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
@@ -88,6 +93,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<MessRole, readonly Permission[]>>
     PERMISSIONS.ATTENDANCE_MANAGE,
     PERMISSIONS.EXPENSES_MANAGE,
     PERMISSIONS.DELIVERY_MANAGE,
+    PERMISSIONS.PLATFORM_BILLING_MANAGE,
   ],
   KITCHEN_STAFF: [PERMISSIONS.MESS_VIEW, PERMISSIONS.MENUS_VIEW, PERMISSIONS.MEALS_COLLECT, PERMISSIONS.SHORTAGES_REPORT, PERMISSIONS.COOKING_UPDATE, PERMISSIONS.ATTENDANCE_SELF],
   /** A role of its own: no dashboard, kitchen, billing, expense or inventory permission. Only its own deliveries. */

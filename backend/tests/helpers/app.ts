@@ -50,6 +50,7 @@ export interface TestAppOptions {
   upiCipher?: UpiCipher;
   demoImportMessIds?: readonly string[];
   razorpay?: { client: RazorpayClient; messIds: readonly string[] };
+  platformBilling?: { client: RazorpayClient };
   roadDistance?: import("../../src/modules/delivery/osrm.js").RoadDistance;
 }
 
@@ -68,6 +69,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     ...(options.receiptVision ? { receiptVision: options.receiptVision } : {}),
     ...(options.upiCipher ? { upiCipher: options.upiCipher } : {}),
     ...(options.razorpay ? { razorpay: options.razorpay } : {}),
+    ...(options.platformBilling ? { platformBilling: options.platformBilling } : {}),
     ...(options.roadDistance ? { roadDistance: options.roadDistance } : {}),
     ...(options.demoImportMessIds ? { demoImportMessIds: options.demoImportMessIds } : {}),
   });
