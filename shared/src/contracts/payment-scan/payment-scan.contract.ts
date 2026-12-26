@@ -14,10 +14,15 @@ export interface PaymentScanDraft {
   method: PaymentMethod | null;
 }
 
+/** Why nothing usable came back, so the screen can say the right thing (a blurred picture is not a busy server). */
+export type PaymentScanFailure = "UNREADABLE_IMAGE" | "NO_PAYMENT_DETAILS" | "SERVICE_ERROR";
+
 export interface PaymentScanResponse {
   /** OK: amount and at least one more field were read. PARTIAL: some fields. FAILED: nothing usable. */
   status: "OK" | "PARTIAL" | "FAILED";
   draft: PaymentScanDraft;
   /** Plain-language notes for the screen: what was not found, or looks doubtful. */
   warnings: string[];
+  /** Set only when status is FAILED. An unsupported file type is not a FAILED reading: it is refused with INVALID_IMAGE. */
+  reason?: PaymentScanFailure;
 }

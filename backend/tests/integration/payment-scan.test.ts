@@ -67,16 +67,25 @@ describe("payment proof scan", () => {
     const res = await as(app.app, w.boss).post(url, await body());
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("FAILED");
-    expect(res.body.warnings[0]).toMatch(/nothing that looks like a payment/i);
+    expect(res.body.reason).toBe("NO_PAYMENT_DETAILS");
+    expect(res.body.warnings[0]).toMatch(/no payment details were found/i);
   });
 
-  it("a blank or tiny picture is refused before any reading", async () => {
-    const before = reads;
+  it("a blank picture with no text says the picture could not be read, not that a payment is missing", async () => {
+    readText = "";
     const blank = await sharp({ create: { width: 800, height: 800, channels: 3, background: "#fff" } }).png().toBuffer();
     const res = await as(app.app, w.boss).post(url, await body("image/png", blank.toString("base64")));
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("FAILED");
-    expect(reads).toBe(before);
+    expect(res.body.reason).toBe("UNREADABLE_IMAGE");
+  });
+
+  it("a reader that breaks is reported as a service problem, not as a bad picture", async () => {
+    const broken = buildTestApp({ prisma, ocr: { recognize: async () => { throw new Error("worker died"); } } });
+    const res = await as(broken.app, w.boss).post(url, await body());
+    expect(res.status).toBe(200);
+    expect(res.body.reason).toBe("SERVICE_ERROR");
+    expect(res.body.warnings[0]).toMatch(/not a fault of your picture/i);
   });
 
   it("refuses files that are not a picture of the claimed type, and bad bodies", async () => {
