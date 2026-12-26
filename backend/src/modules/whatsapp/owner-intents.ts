@@ -190,3 +190,44 @@ export function parseStaffCommand(text: string): StaffCommand {
   if (/^(?:help|hi|hello|namaste|commands|मदत|मदद|नमस्ते)$/u.test(t)) return "S_HELP";
   return "S_OTHER";
 }
+
+/**
+ * What a delivery partner can say. Keywords only, never a model's choice: each one acts on the partner's OWN trips, and
+ * the three that change something (start, delivered, end) name a plain action. A delay needs a reason, found by word.
+ */
+export type PartnerCommand =
+  | { command: "D_TRIPS" }
+  | { command: "D_HELP" }
+  | { command: "D_START"; n: number | null }
+  | { command: "D_DELIVERED"; n: number | null }
+  | { command: "D_END" }
+  | { command: "D_DELAY"; reason: "TRAFFIC" | "VEHICLE_ISSUE" | "WEATHER" | "KITCHEN_DELAY" | "CANNOT_FIND_ADDRESS" | "STUDENT_UNREACHABLE" | "OTHER"; note: string | null }
+  | { command: "D_OTHER" };
+
+const DELAY_WORDS: Array<[RegExp, "TRAFFIC" | "VEHICLE_ISSUE" | "WEATHER" | "KITCHEN_DELAY" | "CANNOT_FIND_ADDRESS" | "STUDENT_UNREACHABLE"]> = [
+  [/\b(?:traffic|jam)\b/, "TRAFFIC"],
+  [/\b(?:vehicle|bike|scooter|puncture|breakdown|petrol)\b/, "VEHICLE_ISSUE"],
+  [/\b(?:weather|rain|storm)\b/, "WEATHER"],
+  [/\bkitchen\b/, "KITCHEN_DELAY"],
+  [/\b(?:address|location|lost)\b/, "CANNOT_FIND_ADDRESS"],
+  [/\b(?:unreachable|not answering|no answer|phone off)\b/, "STUDENT_UNREACHABLE"],
+];
+
+export function parsePartnerCommand(text: string): PartnerCommand {
+  const t = text.trim().replace(/\s+/g, " ").toLowerCase();
+  const number = (v: string | undefined) => (v ? Number(v) : null);
+  if (/^(?:trips?|my trips?|deliveries|my deliveries|orders|my orders|डिलीवरी|मेरी डिलीवरी|डिलिव्हरी)$/u.test(t)) return { command: "D_TRIPS" };
+  const start = /^start(?: trip)?(?: (\d{1,2}))?$/u.exec(t);
+  if (start) return { command: "D_START", n: number(start[1]) };
+  const done = /^(?:delivered|done|deliver|डिलीवर हो गया|पहुंचा दिया|पोहोचवले)(?: (\d{1,2}))?$/u.exec(t);
+  if (done) return { command: "D_DELIVERED", n: number(done[1]) };
+  if (/^(?:end|end trip|finish|finished)$/u.test(t)) return { command: "D_END" };
+  const delay = /^(?:delay|delayed|late|running late)(?: (.{1,200}))?$/u.exec(t);
+  if (delay) {
+    const body = delay[1]?.trim() ?? "";
+    const reason = DELAY_WORDS.find(([re]) => re.test(body))?.[1] ?? "OTHER";
+    return { command: "D_DELAY", reason, note: body && reason === "OTHER" ? body.slice(0, 200) : null };
+  }
+  if (/^(?:help|hi|hello|namaste|commands|मदत|मदद|नमस्ते)$/u.test(t)) return { command: "D_HELP" };
+  return { command: "D_OTHER" };
+}

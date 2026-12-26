@@ -19,6 +19,7 @@ import type { Actor } from "../mess/mess.service.js";
 import type { RateLimitRule } from "../auth/rate-limits.js";
 import type { DeliveryLinksService } from "./delivery-links.service.js";
 import type { DeliveryService } from "./delivery.service.js";
+import { notifyTripAssigned } from "../whatsapp/driver-notify.js";
 
 const actorOf = (req: Request): Actor => ({ userId: authOf(req).userId, ipAddress: req.ip });
 const noStore: RequestHandler = (_req, res, next) => {
@@ -86,7 +87,11 @@ export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, l
     res.json(await service.listTrips(tenantOf(req), validate(tripListQuerySchema, req.query)));
   });
   router.post("/:messId/delivery/trips", manage, noStore, async (req, res) => {
-    res.status(201).json(await service.createTrip(tenantOf(req), validate(createTripSchema, req.body), actorOf(req)));
+    const input = validate(createTripSchema, req.body);
+    const trip = await service.createTrip(tenantOf(req), input, actorOf(req));
+    // Best effort: telling the partner on WhatsApp must never fail or delay the assignment itself.
+    await notifyTripAssigned(prisma, { messId: tenantOf(req).messId, tripId: trip.id, partnerMemberId: input.partnerMemberId, serviceDate: input.serviceDate }).catch(() => undefined);
+    res.status(201).json(trip);
   });
   router.get("/:messId/delivery/trips/:tripId", manage, noStore, async (req, res) => {
     res.json(await service.getTrip(tenantOf(req), tripOf(req)));

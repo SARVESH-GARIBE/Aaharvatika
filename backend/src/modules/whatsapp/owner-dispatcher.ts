@@ -5,7 +5,11 @@ import { assertClockSeamAllowed, readClock, type MenuTxOptions } from "../menus/
 import { createShortageReportService, reportLine } from "../shortage-reports/shortage-report.service.js";
 import { readOwnAttendance } from "../attendance/attendance.service.js";
 import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "./domain.js";
-import { createOwnerInfoReader, isOwnerDataTopic, loadOwnerAccesses, loadStaffAccess } from "./owner-info.js";
+import { ROLE_PERMISSIONS } from "@aaharvatika/shared";
+import { AppError } from "../../shared/errors/app-error.js";
+import { createDeliveryService } from "../delivery/delivery.service.js";
+import { driverAssignedText, driverHelpText, driverLinkedText, driverResultText, tripsText } from "./driver-text.js";
+import { createOwnerInfoReader, isOwnerDataTopic, loadOwnerAccesses, loadPartnerAccess, loadStaffAccess } from "./owner-info.js";
 import { staffHelpText, staffLinkedText, staffReportHelpText, staffMonthText, staffTodayText, linkedText, messListText, messSetText, noAccessText, noPendingText, ownerHelpText, unlinkedText } from "./owner-text.js";
 import { WhatsAppSendError, type WhatsAppProvider } from "./provider.js";
 import { hasOpenWindow, NEEDS_TEMPLATE } from "./session-window.js";
@@ -43,6 +47,7 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
   const nowOf = async () => (await readClock(prisma, "UTC", options)).now;
   const reader = createOwnerInfoReader(prisma, options);
   const reports = createShortageReportService(prisma);
+  const delivery = createDeliveryService(prisma, options.clock ? { clock: options.clock } : {});
 
   /** Only the runner that claimed the row (still SENDING) records its result; the search text goes with it. */
   async function finish(id: string, data: Prisma.WhatsAppOwnerMessageUpdateManyMutationInput, final = true): Promise<void> {
@@ -65,8 +70,36 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
     // Staff replies rest on the live kitchen membership of that one mess, never on owner access.
     const staff = row.topic.startsWith("STAFF_") && row.mess_id ? await loadStaffAccess(prisma, link.userId, row.mess_id) : null;
     if (row.topic.startsWith("STAFF_") && !staff) return notAllowed(row, now, result);
+    // Delivery replies rest on the live partner membership of that one mess, and read only that partner's own trips.
+    const driver = row.topic.startsWith("DRIVER_") && row.mess_id ? await loadPartnerAccess(prisma, link.userId, row.mess_id) : null;
+    if (row.topic.startsWith("DRIVER_") && !driver) return notAllowed(row, now, result);
+    const driverTenant = driver ? { messId: driver.messId, membershipId: driver.membershipId, role: "DELIVERY_PARTNER" as const, permissions: ROLE_PERMISSIONS.DELIVERY_PARTNER } : null;
     let text: string;
     switch (row.topic) {
+      case "DRIVER_HELP":
+        text = driverHelpText(driver!.messName);
+        break;
+      case "DRIVER_LINKED":
+        text = driverLinkedText(driver!.messName);
+        break;
+      case "DRIVER_TRIPS":
+        text = tripsText(driver!.messName, (await delivery.myTrips(driverTenant!)).items);
+        break;
+      case "DRIVER_RESULT":
+        text = driverResultText(driver!.messName, row.arg ?? "STATE", (await delivery.myTrips(driverTenant!)).items);
+        break;
+      case "DRIVER_ASSIGNED": {
+        if (!row.arg) return notAllowed(row, now, result);
+        try {
+          const trip = await delivery.myTrip(driverTenant!, row.arg); // only if it is THIS partner's trip
+          if (trip.status !== "PLANNED") return notAllowed(row, now, result);
+          text = driverAssignedText(driver!.messName, trip.serviceDate, trip.stops.length);
+        } catch (err) {
+          if (err instanceof AppError) return notAllowed(row, now, result);
+          throw err;
+        }
+        break;
+      }
       case "STAFF_HELP":
         text = staffHelpText();
         break;

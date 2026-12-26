@@ -95,6 +95,20 @@ export async function loadStaffAccess(prisma: Pick<PrismaClient, "messMember">, 
   return row ? { messId, messName: row.mess.name, membershipId: row.id } : null;
 }
 
+/**
+ * A delivery partner's live standing in ONE mess: an active DELIVERY_PARTNER membership of a mess that is not suspended,
+ * for an active account. The only gate for the partner's WhatsApp commands, checked on arrival and again before every
+ * reply. Nothing else about the person (owner or kitchen access elsewhere) widens it.
+ */
+export async function loadPartnerAccess(prisma: Pick<PrismaClient, "messMember">, userId: string, messId: string): Promise<StaffAccess | null> {
+  if (!userId || !messId) return null;
+  const row = await prisma.messMember.findFirst({
+    where: { userId, messId, role: "DELIVERY_PARTNER", deactivatedAt: null, wrongNumberAt: null, user: { status: "ACTIVE" }, mess: { status: { not: "SUSPENDED" } } },
+    select: { id: true, mess: { select: { name: true } } },
+  });
+  return row ? { messId, messName: row.mess.name, membershipId: row.id } : null;
+}
+
 /** What each confirmed action needs, checked against the live role both when it is asked for and when it is confirmed. */
 export const OWNER_ACTION_PERMISSION = {
   SHORTAGE_AUTHORIZE: PERMISSIONS.SHORTAGES_AUTHORIZE,

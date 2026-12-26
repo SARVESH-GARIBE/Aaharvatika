@@ -25,8 +25,9 @@ import { assertClockSeamAllowed, isLockTimeout, readClock, type MenuTxOptions } 
 import { formatInviteCode, hashSender, newInviteCode, normalizeInviteCode, normalizeSender, WHATSAPP_JOIN_FAILURES_PER_HOUR } from "./domain.js";
 import { createInventoryService } from "../inventory/inventory.service.js";
 import { createShortageService } from "../shortages/shortage.service.js";
-import { actionParam, loadOwnerAccesses, WHATSAPP_OWNER_ACTION_TTL_MINUTES, loadStaffAccess, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
-import { isStudentOnlyCommand, parseOwnerCommand, parseReportBody, parseStaffCommand, type OwnerCommand, type StaffCommand } from "./owner-intents.js";
+import { actionParam, loadOwnerAccesses, WHATSAPP_OWNER_ACTION_TTL_MINUTES, loadStaffAccess, loadPartnerAccess, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
+import { isStudentOnlyCommand, parseOwnerCommand, parsePartnerCommand, parseReportBody, parseStaffCommand, type OwnerCommand, type PartnerCommand, type StaffCommand } from "./owner-intents.js";
+import { createDeliveryService } from "../delivery/delivery.service.js";
 import type { OwnerIntentResolver } from "./intent-model.js";
 import { resolveDelivery, type DeliveryFlag, type InboundMessage } from "./whatsapp.service.js";
 
@@ -82,7 +83,9 @@ export type OwnerInboundOutcome =
   | "STAFF_ALREADY_MARKED"
   | "STAFF_CHECKED_OUT"
   | "STAFF_NOT_CHECKED_IN"
-  | "STAFF_ANSWER_QUEUED";
+  | "STAFF_ANSWER_QUEUED"
+  | "DRIVER_ANSWER_QUEUED"
+  | "DRIVER_ACTION";
 
 const MASKED = (phone: string) => `${phone.slice(0, 3)}${"•".repeat(Math.max(0, phone.length - 6))}${phone.slice(-3)}`;
 
@@ -117,6 +120,8 @@ const UNIT_WORDS: Record<string, StockUnit> = {
 };
 
 type Mutating = Extract<OwnerCommand, { command: "O_AUTH" | "O_DISMISS" | "O_USED" }>;
+/** A delivery partner's start / delivered / end / delay, run after the transaction that claimed the message. */
+interface PendingDrive { linkId: string; userId: string; messId: string; membershipId: string; inboundId: string; command: Extract<PartnerCommand, { command: "D_START" | "D_DELIVERED" | "D_END" | "D_DELAY" }> }
 /** What a confirmed action does after the transaction that claimed it. */
 interface PendingExec { actionId: string; inboundId: string; linkId: string; userId: string; access: OwnerAccess; kind: OwnerActionKind; params: unknown }
 
@@ -240,7 +245,8 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     // never taken over (the same "no match", nothing is revealed).
     const accesses = await scopedAccesses(tx, found.userId, scope);
     const staff = accesses.length === 0 && scope ? await loadStaffAccess(tx, found.userId, scope) : null;
-    if ((accesses.length === 0 && !staff) || (existing && existing.userId !== found.userId)) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
+    const partner = accesses.length === 0 && !staff && scope ? await loadPartnerAccess(tx, found.userId, scope) : null;
+    if ((accesses.length === 0 && !staff && !partner) || (existing && existing.userId !== found.userId)) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
 
     await tx.whatsAppOwnerLinkCode.update({ where: { id: found.id }, data: { usedAt: now } });
     // One live link per person: a new number replaces the old one.
@@ -251,7 +257,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       linkId = (await tx.whatsAppOwnerLink.create({ data: { userId: found.userId, phone, createdAt: now }, select: { id: true } })).id;
       await recordAudit(tx, { action: "whatsapp.owner_linked", actorUserId: found.userId, targetType: "user", targetId: found.userId, metadata: { inboundId, messes: accesses.length } });
     }
-    await queueReply(tx, now, inboundId, linkId, staff ? "STAFF_LINKED" : "LINKED", staff ? { messId: staff.messId } : {});
+    await queueReply(tx, now, inboundId, linkId, partner ? "DRIVER_LINKED" : staff ? "STAFF_LINKED" : "LINKED", partner ? { messId: partner.messId } : staff ? { messId: staff.messId } : {});
     return { outcome: "LINKED" as const, userId: found.userId };
   }
 
@@ -264,7 +270,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         lastUsedAt: live?.lastUsedAt?.toISOString() ?? null,
         deliveryEnabled: (
           await Promise.all(
-            (await prisma.messMember.findMany({ where: { userId, role: { in: ["MESSWALA", "KITCHEN_STAFF"] }, deactivatedAt: null }, select: { messId: true } })).map((m) => resolveDelivery(options.deliveryEnabled, m.messId)),
+            (await prisma.messMember.findMany({ where: { userId, role: { in: ["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER"] }, deactivatedAt: null }, select: { messId: true } })).map((m) => resolveDelivery(options.deliveryEnabled, m.messId)),
           )
         ).some(Boolean),
       };
@@ -278,7 +284,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     /** A new one-time code (shown once). Only an active messwala may make one; older unused codes stop working. */
     async createLinkCode(actor: { userId: string; ipAddress?: string | undefined }): Promise<CreateWhatsAppOwnerLinkCodeResponse> {
       return inTx(async (tx, now) => {
-        const isStaff = async () => (await tx.messMember.count({ where: { userId: actor.userId, role: "KITCHEN_STAFF", deactivatedAt: null, mess: { status: { not: "SUSPENDED" } } } })) > 0;
+        const isStaff = async () => (await tx.messMember.count({ where: { userId: actor.userId, role: { in: ["KITCHEN_STAFF", "DELIVERY_PARTNER"] }, deactivatedAt: null, mess: { status: { not: "SUSPENDED" } } } })) > 0;
         if ((await loadOwnerAccesses(tx, actor.userId)).length === 0 && !(await isStaff())) throw AppError.forbidden();
         const recent = await tx.whatsAppOwnerLinkCode.count({ where: { userId: actor.userId, createdAt: { gt: new Date(now.getTime() - 3_600_000) } } });
         if (recent >= WHATSAPP_OWNER_LINK_CODES_PER_HOUR) throw new AppError(429, "TOO_MANY_REQUESTS", "Too many link codes. Please try again later.");
@@ -337,9 +343,11 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
 
       let exec: PendingExec | null = null;
       let filing: PendingReport | null = null;
+      let drive: PendingDrive | null = null;
       const handled = await inTx(async (tx, now) => {
         exec = null;
         filing = null;
+        drive = null;
         const live = await tx.whatsAppOwnerLink.findFirst({
           where: { phone, revokedAt: null },
           select: { id: true, userId: true, selectedMessId: true, selectedAt: true, user: { select: { status: true } } },
@@ -349,8 +357,14 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
         if (live && msg.messId && cmd.command !== "LINK" && cmd.command !== "UNLINK" && (await scopedAccesses(tx, live.userId, msg.messId)).length === 0) {
           // …unless they are kitchen staff there and sent one of the staff keywords.
           const r = await staff(tx, now, msg, phone, senderHash, live);
-          filing = r?.filing ?? null;
-          return r && { outcome: r.outcome, inboundId: r.inboundId };
+          if (r) {
+            filing = r.filing ?? null;
+            return { outcome: r.outcome, inboundId: r.inboundId };
+          }
+          // …or a delivery partner there, with one of the partner keywords.
+          const d = await partner(tx, now, msg, phone, senderHash, live);
+          drive = d?.drive ?? null;
+          return d && { outcome: d.outcome, inboundId: d.inboundId };
         }
 
         const inserted = await tx.$queryRaw<{ id: string }[]>`
@@ -393,9 +407,92 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       // locks). It was claimed first, so a crash here loses the change rather than ever doing it twice.
       if (exec) await execute(exec);
       if (filing) await fileReport(filing);
+      if (drive) await runDrive(drive);
       return handled;
     },
   };
+
+  /**
+   * A linked delivery partner's keyword. null: not theirs, and nothing was written. Everything acts on the partner's OWN
+   * membership of THIS mess (the one whose number was messaged); the reads and the changes both go through the delivery
+   * service's own-trip rules, so another partner's trips or another mess's trips cannot be reached from here.
+   */
+  async function partner(tx: Tx, now: Date, msg: InboundMessage, phone: string, senderHash: string, live: { id: string; userId: string; user: { status: string } }) {
+    const command = parsePartnerCommand(msg.text);
+    if (command.command === "D_OTHER" || live.user.status !== "ACTIVE" || !msg.messId) return null;
+    const access = await loadPartnerAccess(tx, live.userId, msg.messId);
+    if (!access) return null;
+    // Someone who is also a student of this mess keeps the student HELP.
+    if (command.command === "D_HELP" && (await tx.messMember.count({ where: { messId: msg.messId, ...whatsAppEligibleWhere, user: { phone } } })) > 0) return null;
+
+    const inserted = await tx.$queryRaw<{ id: string }[]>`
+      INSERT INTO whatsapp_inbound (id, provider_message_id, sender_hash, user_id, command, outcome, received_at, mess_id)
+      VALUES (gen_random_uuid(), ${msg.providerMessageId}, ${senderHash}, ${live.userId}::uuid, ${command.command}, 'PROCESSING', ${now}, ${msg.messId}::uuid)
+      ON CONFLICT (provider_message_id) DO NOTHING
+      RETURNING id::text`;
+    const inboundId = inserted[0]?.id;
+    if (!inboundId) return { outcome: "DUPLICATE" as const, inboundId: null, drive: null };
+
+    let outcome: OwnerInboundOutcome = "DRIVER_ANSWER_QUEUED";
+    let drive: PendingDrive | null = null;
+    const recent = await tx.whatsAppOwnerMessage.count({ where: { linkId: live.id, createdAt: { gt: new Date(now.getTime() - 3_600_000) } } });
+    if (recent >= WHATSAPP_OWNER_REPLIES_PER_HOUR) outcome = "RATE_LIMITED";
+    else if (command.command === "D_HELP") await queueReply(tx, now, inboundId, live.id, "DRIVER_HELP", { messId: access.messId });
+    else if (command.command === "D_TRIPS") await queueReply(tx, now, inboundId, live.id, "DRIVER_TRIPS", { messId: access.messId });
+    else {
+      // The change runs after this claim commits (the delivery service takes its own locks); its answer is queued then.
+      drive = { linkId: live.id, userId: live.userId, messId: access.messId, membershipId: access.membershipId, inboundId, command };
+      outcome = "DRIVER_ACTION";
+    }
+    await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
+    await tx.whatsAppOwnerLink.update({ where: { id: live.id }, data: { lastUsedAt: now } });
+    return { outcome, inboundId, drive };
+  }
+
+  /** Runs one partner change through the delivery service (own trips only) and queues the answer with a fixed result code. */
+  async function runDrive(p: PendingDrive) {
+    const delivery = createDeliveryService(prisma, options.clock ? { clock: options.clock } : {});
+    const tenant = { messId: p.messId, membershipId: p.membershipId, role: "DELIVERY_PARTNER" as const, permissions: ROLE_PERMISSIONS.DELIVERY_PARTNER };
+    const actor = { userId: p.userId, ipAddress: undefined };
+    let code: string;
+    try {
+      const open = (await delivery.myTrips(tenant)).items.filter((t) => t.status === "PLANNED" || t.status === "ACTIVE");
+      const running = open.find((t) => t.status === "ACTIVE");
+      const c = p.command;
+      if (c.command === "D_START") {
+        const planned = open.filter((t) => t.status === "PLANNED");
+        const trip = c.n !== null ? open[c.n - 1] : planned.length === 1 ? planned[0] : undefined;
+        if (running) code = "RUNNING";
+        else if (planned.length === 0) code = "NO_TRIP";
+        else if (!trip || trip.status !== "PLANNED") code = c.n !== null ? "NO_TRIP" : "WHICH";
+        else {
+          await delivery.startTrip(tenant, trip.id, actor);
+          code = "STARTED";
+        }
+      } else if (!running) {
+        code = "NOT_ACTIVE";
+      } else if (c.command === "D_DELIVERED") {
+        const stop = c.n !== null ? running.stops.find((s) => s.sequence === c.n) : running.stops.filter((s) => s.status === "ASSIGNED").sort((a, b) => a.sequence - b.sequence)[0];
+        if (!stop) code = c.n !== null ? "NO_STOP" : "NO_STOP";
+        else if (stop.status !== "ASSIGNED") code = "ALREADY_DONE";
+        else {
+          await delivery.markDelivered(tenant, running.id, stop.id, actor);
+          code = "DELIVERED";
+        }
+      } else if (c.command === "D_END") {
+        await delivery.endTrip(tenant, running.id, actor);
+        code = "ENDED";
+      } else {
+        await delivery.reportDelay(tenant, running.id, { reason: c.reason, note: c.note, stopId: null }, actor);
+        code = "DELAY_OK";
+      }
+    } catch (err) {
+      // A refusal from the delivery rules (a state conflict) is shown as "could not": never the raw reason.
+      if (!(err instanceof AppError)) throw err;
+      code = "STATE";
+    }
+    await inTx((tx, now) => queueReply(tx, now, p.inboundId, p.linkId, "DRIVER_RESULT", { messId: p.messId, arg: code }));
+  }
 
   /** A linked kitchen staff member's keyword. null: not theirs, and nothing was written. */
   async function staff(tx: Tx, now: Date, msg: InboundMessage, phone: string, senderHash: string, live: { id: string; userId: string; user: { status: string } }) {
