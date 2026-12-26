@@ -29,4 +29,6 @@ export const voidExpense = (messId: string, id: string, reason: string) => api<E
 export const stockExpenseLine = (messId: string, id: string, lineId: string, body: StockExpenseLineRequest) =>
   api<ExpenseDetailView>(`${one(messId, id)}/lines/${encodeURIComponent(lineId)}/stock`, { method: "POST", body });
 export const scanReceipt = (messId: string, body: { mimeType: string; data: string }) => api<ReceiptScanResponse>(`${base(messId)}/receipts`, { method: "POST", body });
+/** A plain download link (the session cookie goes with it): the saved expenses matching the filters, as CSV or Excel. */
+export const expenseExportUrl = (messId: string, format: "csv" | "xlsx", filters: ExpenseFilters) => buildUrl(`${base(messId)}/export`, { format, ...filters });
 export const receiptImageUrl = (messId: string, receiptId: string) => buildUrl(`${base(messId)}/receipts/${encodeURIComponent(receiptId)}/image`, undefined);

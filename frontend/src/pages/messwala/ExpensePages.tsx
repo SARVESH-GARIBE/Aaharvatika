@@ -27,6 +27,7 @@ import {
   getExpense,
   getExpenseSummary,
   listExpenses,
+  expenseExportUrl,
   receiptImageUrl,
   scanReceipt,
   stockExpenseLine,
@@ -96,6 +97,12 @@ export function ExpensesPage() {
             <Button onClick={() => file.current?.click()} loading={scan.isPending}>
               {scan.isPending ? "Reading receipt…" : "Scan receipt"}
             </Button>
+            <a href={expenseExportUrl(messId, "csv", filters)} download className="inline-flex min-h-10 items-center rounded-xl border border-line px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" aria-label="Export expenses as CSV">
+              Export CSV
+            </a>
+            <a href={expenseExportUrl(messId, "xlsx", filters)} download className="inline-flex min-h-10 items-center rounded-xl border border-line px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" aria-label="Export expenses as Excel">
+              Export Excel
+            </a>
             <Button variant="primary" onClick={() => (save.reset(), scan.reset(), setAdding((a) => a ?? { scan: null, n: 1, fill: 0 }))}>
               Add expense
             </Button>

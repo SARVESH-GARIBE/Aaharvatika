@@ -21,6 +21,18 @@ function setup() {
 }
 
 describe("expenses", () => {
+  it("offers CSV and Excel downloads that carry the current filters", async () => {
+    setup();
+    renderApp(`/m/${MESS_A}/expenses?category=GROCERY&from=2026-12-01`);
+    const csv = (await screen.findByRole("link", { name: "Export expenses as CSV" })) as HTMLAnchorElement;
+    const xlsx = screen.getByRole("link", { name: "Export expenses as Excel" }) as HTMLAnchorElement;
+    expect(csv.href).toContain(`${M}/export?`);
+    expect(csv.href).toContain("format=csv");
+    expect(csv.href).toContain("category=GROCERY");
+    expect(csv.href).toContain("from=2026-12-01");
+    expect(xlsx.href).toContain("format=xlsx");
+  });
+
   it("fills a review form from a receipt and saves only what the person confirms", async () => {
     const api = setup();
     api.on("POST", M, fail(409, "POSSIBLE_DUPLICATE"));

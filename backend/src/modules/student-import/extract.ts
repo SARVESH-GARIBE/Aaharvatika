@@ -1,3 +1,4 @@
+import { acceptPhoto } from "../expenses/receipt-image.js";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -27,6 +28,17 @@ const PNG = [0x89, 0x50, 0x4e, 0x47];
 const JPEG = [0xff, 0xd8, 0xff];
 const startsWith = (data: Buffer, magic: number[]) => magic.every((b, i) => data[i] === b);
 
+/**
+ * A phone photo in a format the reader does not use directly (HEIC from an iPhone, WebP) becomes a JPEG first, with the
+ * same checks and size limits as every other photo. Anything else is returned untouched.
+ */
+export async function asReadableImage(data: Buffer): Promise<Buffer> {
+  const heic = data.toString("latin1", 4, 8) === "ftyp" && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(data.toString("latin1", 8, 12));
+  const webp = data.toString("latin1", 0, 4) === "RIFF" && data.toString("latin1", 8, 12) === "WEBP";
+  if (!heic && !webp) return data;
+  return (await acceptPhoto(data, heic ? "image/heic" : "image/webp")).data;
+}
+
 /** What the bytes are, from their content (a file name proves nothing). CSV is the only one without a signature; it must be text. */
 export function detectFormat(name: string, data: Buffer): "pdf" | "xlsx" | "csv" | "jpeg" | "png" {
   if (data.subarray(0, 5).toString("latin1") === "%PDF-") return "pdf";
@@ -42,7 +54,7 @@ export function detectFormat(name: string, data: Buffer): "pdf" | "xlsx" | "csv"
     throw new AppError(422, "XLS_NOT_SUPPORTED", "Old Excel (.xls) files cannot be read. In Excel choose File > Save As > Excel Workbook (.xlsx), or save as CSV, then upload that");
   }
   if (ext === "csv" && !data.subarray(0, 4096).includes(0)) return "csv";
-  throw new AppError(422, "FILE_TYPE_NOT_SUPPORTED", "Upload a PDF, XLSX, CSV, JPG or PNG file");
+  throw new AppError(422, "FILE_TYPE_NOT_SUPPORTED", "Upload a PDF, XLSX, CSV, JPG, PNG, WebP or HEIC file");
 }
 
 function fromTables(data: Buffer, name: string, format: "csv" | "xlsx", notes: string[], mapping: ColumnMapping | undefined, columns: { header: string; field: StudentImportFieldKey | null }[]): RawRow[] {
@@ -201,7 +213,8 @@ export async function ocrImagesLegacy(images: Buffer[], ocr: OcrEngine, notes: s
 }
 
 /** Reads one uploaded file into raw rows. Reads text only; nothing in a file is ever executed. */
-export async function extract(fileName: string, data: Buffer, ocr: OcrEngine, mapping?: ColumnMapping): Promise<Extracted> {
+export async function extract(fileName: string, upload: Buffer, ocr: OcrEngine, mapping?: ColumnMapping): Promise<Extracted> {
+  const data = await asReadableImage(upload);
   const kind = detectFormat(fileName, data);
   const notes: string[] = [];
   if (kind === "csv" || kind === "xlsx") {
