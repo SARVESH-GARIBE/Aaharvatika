@@ -32,6 +32,7 @@ export const en = {
   "nav.billingCycles": "Billing cycles",
   "nav.plansItems": "Plans & items",
   "nav.billingPolicy": "Billing policy",
+  "nav.platformBilling": "Aaharvatika fee",
   "nav.expenses": "Expenses",
   "nav.inventory": "Inventory",
   "nav.shortages": "Shortages",

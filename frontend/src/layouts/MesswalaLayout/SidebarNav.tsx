@@ -95,6 +95,7 @@ function groups(role: MessRole, notifications: boolean): Group[] {
         { path: "billing/cycles", label: "nav.billingCycles", show: billing, also: (p) => under(p, "billing/statements") },
         { path: "billing/plans", label: "nav.plansItems", show: billing, also: (p) => under(p, "billing/items") },
         { path: "billing/policy", label: "nav.billingPolicy", show: billing },
+        { path: "billing/platform", label: "nav.platformBilling", show: can(role, PERMISSIONS.PLATFORM_BILLING_MANAGE) },
       ],
     },
     { label: "nav.expenses", icon: ReceiptIcon, tabs: [{ path: "expenses", label: "nav.expenses", show: can(role, PERMISSIONS.EXPENSES_MANAGE) }] },

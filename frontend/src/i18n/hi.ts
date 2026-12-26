@@ -28,6 +28,7 @@ export const hi: Record<MessageKey, string> = {
   "nav.billingCycles": "बिल के महीने",
   "nav.plansItems": "योजनाएँ और सामान",
   "nav.billingPolicy": "बिल के नियम",
+  "nav.platformBilling": "Aaharvatika शुल्क",
   "nav.expenses": "खर्च",
   "nav.inventory": "स्टॉक",
   "nav.shortages": "कमी",

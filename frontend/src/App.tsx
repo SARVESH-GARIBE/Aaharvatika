@@ -72,6 +72,7 @@ const WithdrawPage = lazyPage(() => import("./pages/messwala/WithdrawPage"), "Wi
 const loadAccountPage = () => import("./pages/messwala/billing/AccountsPages");
 const AccountPage = lazyPage(loadAccountPage, "AccountPage");
 const AccountsPage = lazyPage(loadAccountPage, "AccountsPage");
+const PlatformBillingPage = lazyPage(() => import("./pages/messwala/billing/PlatformBillingPage"), "PlatformBillingPage");
 const BillingOverviewPage = lazyPage(() => import("./pages/messwala/billing/BillingOverviewPage"), "BillingOverviewPage");
 const loadItemsPage = () => import("./pages/messwala/billing/CatalogPages");
 const ItemsPage = lazyPage(loadItemsPage, "ItemsPage");
@@ -178,6 +179,7 @@ export function AppRoutes() {
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="collections/:collectionId" element={<MealCollectionDetailPage />} />
               <Route path="billing" element={<BillingOverviewPage />} />
+              <Route path="billing/platform" element={<PlatformBillingPage />} />
               <Route path="billing/accounts" element={<AccountsPage />} />
               <Route path="billing/accounts/:memberId" element={<AccountPage />} />
               <Route path="billing/subscriptions" element={<SubscriptionsPage />} />
