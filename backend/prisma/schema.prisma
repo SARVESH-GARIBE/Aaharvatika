@@ -112,6 +112,9 @@ model User {
   deliveryDelaysReported   DeliveryDelay[]          @relation("DeliveryDelayReporter")
   deliveryLinksCreated     DeliveryLink[]           @relation("DeliveryLinkCreator")
   deliveryAddressesUpdated StudentDeliveryAddress[] @relation("DeliveryAddressUpdater")
+  guestMealsCreated        GuestMeal[]              @relation("GuestMealCreator")
+  guestPaymentsRecorded    GuestPayment[]           @relation("GuestPaymentRecorder")
+  guestPricesSet           GuestMealPrice[]         @relation("GuestPriceSetter")
 
   shortageReportsMade    ShortageReport[] @relation("ReportReporter")
   shortageReportsHandled ShortageReport[] @relation("ReportHandler")
@@ -264,6 +267,9 @@ model Mess {
   platformInvoices            PlatformInvoice[]
   platformOrders              PlatformOrder[]
   platformPayments            PlatformPayment[]
+  guestMeals                  GuestMeal[]
+  guestMealPrices             GuestMealPrice[]
+  guestPayments               GuestPayment[]
   upiAccounts                 MessUpiAccount[]
   studentBillLinks            StudentBillLink[]
 
@@ -432,6 +438,8 @@ model MealType {
   publishedMeals  PublishedMeal[]
   mealPasses      MealPass[]
   mealCollections MealCollection[]
+  guestMeals      GuestMeal[]
+  guestPrices     GuestMealPrice[]
 
   billingPlanMeals        BillingPlanVersionMeal[]
   billingItemMealTypes    BillingItemVersionMealType[]
@@ -2927,4 +2935,90 @@ model PlatformPayment {
 
   @@index([messId, invoiceId, createdAt])
   @@map("platform_payments")
+}
+
+// ───────────── Guest meals: people who eat without being students. Each entry is its own bill; never a student's account. ─────────────
+
+enum GuestMealStatus {
+  REGISTERED
+  COLLECTED
+  CANCELLED
+
+  @@map("guest_meal_status")
+}
+
+/// What one meal costs a guest, per meal type. No price, no guest entry for that meal.
+model GuestMealPrice {
+  messId     String   @map("mess_id") @db.Uuid
+  mealTypeId String   @map("meal_type_id") @db.Uuid
+  pricePaise BigInt   @map("price_paise")
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy  String   @map("updated_by") @db.Uuid
+
+  mess     Mess     @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType MealType @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  setter   User     @relation("GuestPriceSetter", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@id([messId, mealTypeId])
+  @@map("guest_meal_prices")
+}
+
+/// One guest's meals for one meal type on one day, and its bill. The price is copied from guest_meal_prices when the
+/// entry is made. Never deleted: a wrong entry is cancelled with a reason. Not a member of the mess, so never a billable student.
+model GuestMeal {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  messId         String          @map("mess_id") @db.Uuid
+  guestName      String          @map("guest_name") @db.VarChar(80)
+  serviceDate    DateTime        @map("service_date") @db.Date
+  mealTypeId     String          @map("meal_type_id") @db.Uuid
+  quantity       Int
+  unitPricePaise BigInt          @map("unit_price_paise")
+  amountPaise    BigInt          @map("amount_paise")
+  status         GuestMealStatus @default(REGISTERED)
+  note           String?         @db.VarChar(200)
+  /// A retry of the same request returns the same entry (Idempotency-Key).
+  requestKey     String          @map("request_key") @db.VarChar(128)
+  requestHash    String          @map("request_hash") @db.VarChar(64)
+  createdBy      String          @map("created_by") @db.Uuid
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  collectedAt    DateTime?       @map("collected_at") @db.Timestamptz(3)
+  collectedBy    String?         @map("collected_by") @db.Uuid
+  cancelledAt    DateTime?       @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy    String?         @map("cancelled_by") @db.Uuid
+  cancelReason   String?         @map("cancel_reason") @db.VarChar(200)
+
+  mess     Mess           @relation(fields: [messId], references: [id], onDelete: Restrict)
+  mealType MealType       @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+  creator  User           @relation("GuestMealCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  payments GuestPayment[]
+
+  @@unique([messId, id])
+  @@unique([messId, requestKey])
+  @@index([messId, serviceDate])
+  @@map("guest_meals")
+}
+
+/// A payment towards one guest bill. Never edited or deleted: a wrong one is cancelled with a reason and then counts for nothing.
+model GuestPayment {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  messId       String        @map("mess_id") @db.Uuid
+  guestMealId  String        @map("guest_meal_id") @db.Uuid
+  amountPaise  BigInt        @map("amount_paise")
+  method       PaymentMethod
+  receivedOn   DateTime      @map("received_on") @db.Date
+  requestKey   String        @map("request_key") @db.VarChar(128)
+  requestHash  String        @map("request_hash") @db.VarChar(64)
+  createdBy    String        @map("created_by") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt  DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy  String?       @map("cancelled_by") @db.Uuid
+  cancelReason String?       @map("cancel_reason") @db.VarChar(200)
+
+  mess      Mess      @relation(fields: [messId], references: [id], onDelete: Restrict)
+  guestMeal GuestMeal @relation(fields: [messId, guestMealId], references: [messId, id], onDelete: Restrict)
+  recorder  User      @relation("GuestPaymentRecorder", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@unique([messId, requestKey])
+  @@index([messId, guestMealId])
+  @@map("guest_payments")
 }

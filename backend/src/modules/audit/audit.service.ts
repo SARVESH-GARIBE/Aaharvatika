@@ -134,7 +134,13 @@ export type AuditAction =
   | "delivery_link.revoked"
   | "platform_invoice.issued"
   | "platform_invoice.paid"
-  | "platform_payment.needs_review";
+  | "platform_payment.needs_review"
+  | "guest_price.set"
+  | "guest_meal.created"
+  | "guest_meal.collected"
+  | "guest_meal.cancelled"
+  | "guest_payment.recorded"
+  | "guest_payment.cancelled";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -167,7 +173,9 @@ export interface AuditEntry {
   | "delivery_trip"
   | "delivery_stop"
   | "delivery_address"
-  | "platform_invoice";
+  | "platform_invoice"
+  | "guest_meal"
+  | "guest_price";
   targetId?: string;
   /** Non-sensitive details only — never passwords, tokens or hashes. */
   metadata?: Prisma.InputJsonObject;

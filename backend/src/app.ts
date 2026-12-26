@@ -20,6 +20,8 @@ import { createTesseractOcr, type OcrEngine } from "./modules/expenses/receipt-o
 import type { RazorpayClient } from "./modules/razorpay/razorpay.client.js";
 import { razorpayMessRouter, razorpayPublicRouter, razorpayWebhookRouter } from "./modules/razorpay/razorpay.routes.js";
 import { createRazorpayService } from "./modules/razorpay/razorpay.service.js";
+import { guestMealsKitchenRouter, guestMealsRouter } from "./modules/guest-meals/guest-meals.routes.js";
+import { createGuestMealService } from "./modules/guest-meals/guest-meals.service.js";
 import { platformBillingRouter } from "./modules/platform-billing/platform-billing.routes.js";
 import { createPlatformBillingService } from "./modules/platform-billing/platform-billing.service.js";
 import { publicBillRouter, upiRouter } from "./modules/upi/upi.routes.js";
@@ -212,6 +214,7 @@ export function createApp(deps: AppDependencies): Express {
   const outboxWorker = createOutboxWorker(prisma);
   const closureService = createClosureService(prisma);
   const todayService = createTodayService(prisma);
+  const guestMealService = createGuestMealService(prisma);
   const connections = createConnectionService(prisma, config.whatsappSignup ?? null);
   // With real numbers, "can send" is a fact about each mess; the development mock answers for all of them.
   const deliveryEnabled = config.whatsappSignup ? connections.deliverable : (config.whatsappDeliveryEnabled ?? false);
@@ -288,6 +291,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
+  app.use("/api/v1/kitchen/guest-meals", guestMealsKitchenRouter(prisma, guestMealService));
   app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, todayService, shortageService, config.scanRateLimits));
   const manualPassService = createManualPassService(prisma, mealsService);
   app.use("/api/v1/messes", mealsRouter(prisma, mealsService, manualPassService));
@@ -296,6 +300,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
   if (razorpay) app.use("/api/v1/messes", razorpayMessRouter(prisma, razorpay.service));
   app.use("/api/v1/messes", platformBillingRouter(prisma, platformBilling));
+  app.use("/api/v1/messes", guestMealsRouter(prisma, guestMealService));
   app.use("/api/v1/messes", upiRouter(prisma, upiService));
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
