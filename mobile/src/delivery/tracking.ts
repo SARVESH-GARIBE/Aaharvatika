@@ -136,6 +136,21 @@ export async function finishTracking(): Promise<void> {
   }
 }
 
+/**
+ * Signing out ends tracking for good: the phone must not keep collecting a signed-out person's position. One bounded
+ * attempt to upload what is queued comes first (the session cookie is still valid at that moment); anything that does
+ * not make it is discarded with the session. Never throws and never delays the sign-out by more than `timeoutMs`.
+ */
+export async function stopForSignOut(timeoutMs = 4_000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([flushQueue({ force: true }).catch(() => undefined), new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs)))]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    await stopTracking().catch(() => undefined);
+  }
+}
+
 export interface TrackingStatus {
   mode: TrackingMode;
   pending: number;

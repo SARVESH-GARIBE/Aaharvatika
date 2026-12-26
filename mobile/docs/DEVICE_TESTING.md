@@ -73,6 +73,22 @@ Use a real phone and walk or ride; optionally set the two students' addresses (o
 4. Slow or no network: the list below the map still carries all the information; the app does not crash.
 5. Pinch/zoom, rotate: smooth; back to the screen works.
 
+## Check 4: road routes, times, last-update, permissions (added with GPS completion)
+
+Needs the test backend plus a routing server: set `EXPO_PUBLIC_OSRM_URL` (your own OSRM, https) in the test build. Without it the app must say "Road routes are not set up" and show no road time; that is also worth one pass.
+
+1. **Pickup.** Partner trip screen before starting: a "Pick up from" card shows the mess name.
+2. **Road route and total time.** With OSRM set: the map line follows roads (not a straight dashed line) and the caption reads "Road route about N km" plus "About N min for all stops by road (estimate, no traffic)". Compare N with a maps app: OSRM ignores traffic, so a rush-hour difference is expected, a 3x difference is not.
+3. **Next stop time.** After Start trip and a GPS fix: the "Next: stop 1" card shows "About N min away by road". It updates as you move (about every 110 m).
+4. **Last position.** The Location sharing card shows "Last position taken N sec ago". Turn the GPS switch off in quick settings: within a few seconds the card says location is switched off. Turn it on: it recovers without restarting the app.
+5. **Routing outage.** Stop the OSRM server (or break its URL): the map keeps a dashed straight guide, the caption says "Road route unavailable right now", and no time is shown.
+6. **Permission paths.** On a fresh install deny location once: the card says it is not allowed and offers Open phone settings. Deny again with "Don't ask again" (permanently denied): the button still opens settings, and after allowing there, returning to the app recovers. Allow only "While using the app": the card says "Sharing only while this screen is open".
+7. **Student.** Student Delivery tab while the trip runs: "About N min (estimate)", "Location updated N sec ago", a road line between the partner and the student's address. Switch the partner's phone to airplane mode for 3 minutes: the student's position goes stale and no estimate is shown rather than an old one.
+8. **Student on the website.** Sign in at the web student page on a laptop/phone browser: the same delivery card appears below the mess welcome, and "Yes, received" works there too.
+9. **Battery.** Run a 1-hour trip with the screen off: record battery used. Default settings are High accuracy, a fix every 10 s or 15 m; if the drain is too high, raise `timeInterval`/`distanceInterval` in `src/delivery/tracking.ts`.
+
+10. **Sign out mid-trip.** Start a trip, then press Sign out on the Trips screen. The foreground-service notification must disappear within a few seconds and the status-bar location icon must go; the owner must see the partner as "last seen", not live. Signing in again as a different partner must not upload the first partner's positions.
+
 ## Cleanup
 
 Stop the tunnel (Ctrl-C), stop the backend (`~/aaharvatika-device-test/stop.sh`), and leave the database as it is: it is disposable. Nothing was written to production.
@@ -88,3 +104,10 @@ Stop the tunnel (Ctrl-C), stop the backend (`~/aaharvatika-device-test/stop.sh`)
 | 2 GPS offline then back online | | | |
 | 2 delay, delivered, student confirms | | | |
 | 3 map: partner, owner, student | | | |
+| 4 road route, total time and next-stop time | | | |
+| 4 routing server down: honest fallback | | | |
+| 4 location permission denied / permanently denied | | | |
+| 4 student: ETA, last update, road line | | | |
+| 4 student on the web: delivery card, confirm | | | |
+| 4 battery over one hour, screen off | | | |
+| 4 sign out mid-trip stops tracking | | | |

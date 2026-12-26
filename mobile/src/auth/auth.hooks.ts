@@ -1,3 +1,4 @@
+import { stopForSignOut } from "../delivery/tracking";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { LoginRequest, StudentLoginRequest } from "@aaharvatika/shared";
 import { fetchMe, login, logout, studentLogin } from "./auth.api";
@@ -36,7 +37,11 @@ export function useStudentLogin() {
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: logout,
+    // Tracking ends BEFORE the session does, so its last upload can still be authorised.
+    mutationFn: async () => {
+      await stopForSignOut();
+      return logout();
+    },
     onSettled: () => {
       dropCachedData(qc);
       qc.setQueryData(ME_KEY, null);

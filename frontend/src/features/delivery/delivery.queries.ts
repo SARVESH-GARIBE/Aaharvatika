@@ -140,3 +140,17 @@ export function useSavePublicAddress(token: string) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (body: DeliveryAddressInput) => api.savePublicAddress(token, body), onSuccess: (data) => client.setQueryData(["delivery-address", token], data) });
 }
+
+/** The signed-in student's own delivery. Refreshes while it is on the way, slowly while it waits to start. */
+export const useOwnDelivery = (messId: string) =>
+  useQuery({
+    queryKey: ["student", "delivery", messId],
+    queryFn: ({ signal }) => api.getOwnDelivery(messId, signal),
+    refetchInterval: (query) => (query.state.data?.delivery?.status === "ON_THE_WAY" ? 15_000 : query.state.data?.delivery?.status === "NOT_STARTED" ? 60_000 : false),
+    refetchOnWindowFocus: true,
+  });
+
+export function useConfirmOwnReceipt(messId: string) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (stopId: string) => api.confirmOwnReceipt(messId, stopId), onSuccess: () => client.invalidateQueries({ queryKey: ["student", "delivery", messId] }) });
+}
