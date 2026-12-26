@@ -6,7 +6,7 @@ import { renderApp } from "../../test/render";
 const TOKEN = "t".repeat(43);
 const uri = "upi://pay?pa=ramesh@okbank&pn=Annapurna%20Mess&am=1234.05&cu=INR";
 const payment = { upiId: "ra•••@okbank", uri, qr: { size: 2, rows: ["10", "01"] } };
-const bill = { messName: "Annapurna Mess", studentName: "Ravi Kumar", duePaise: 123_405, payment };
+const bill = { messName: "Annapurna Mess", studentName: "Ravi Kumar", duePaise: 123_405, recentPayments: [], payment };
 const open = () => renderApp({ pathname: "/pay", hash: `#${TOKEN}` } as never);
 
 describe("the student's bill page", () => {
@@ -26,6 +26,19 @@ describe("the student's bill page", () => {
     open();
     expect(await screen.findByText("You have nothing to pay right now.")).toBeTruthy();
     expect(screen.queryByRole("img", { name: /UPI QR/ })).toBeNull();
+  });
+
+  it("lists the payments the mess recorded, marking a cancelled one", async () => {
+    const recentPayments = [
+      { receivedOn: "2026-12-10", amountPaise: 50_000, method: "UPI", reversed: false },
+      { receivedOn: "2026-12-02", amountPaise: 20_000, method: "CASH", reversed: true },
+    ];
+    mockApi([{ method: "POST", path: "/public/bills", respond: () => ok({ ...bill, recentPayments }) }]);
+    open();
+    const history = within(await screen.findByRole("region", { name: "Payment history" }));
+    expect(history.getByText("2026-12-10 · UPI")).toBeTruthy();
+    expect(history.getByText("₹500.00")).toBeTruthy();
+    expect(history.getByText("Cancelled")).toBeTruthy();
   });
 
   it("explains a link that no longer works", async () => {

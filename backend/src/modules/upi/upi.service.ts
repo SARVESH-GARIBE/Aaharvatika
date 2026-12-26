@@ -116,7 +116,7 @@ export function createUpiService(prisma: PrismaClient, ledger: Pick<LedgerServic
   }
 
   async function bill(tenant: TenantContext, memberId: string): Promise<StudentBillResponse> {
-    const { account, duePaise } = await billableAccount(tenant, memberId);
+    const { account, duePaise, payments } = await billableAccount(tenant, memberId);
     const mess = await prisma.mess.findUniqueOrThrow({ where: { id: tenant.messId }, select: { name: true } });
     const upiId = duePaise > 0 ? await primaryUpiId(tenant.messId) : null;
     let payment: StudentBillResponse["payment"] = null;
@@ -124,7 +124,8 @@ export function createUpiService(prisma: PrismaClient, ledger: Pick<LedgerServic
       const uri = upiUri({ upiId, payee: mess.name, amountPaise: duePaise, note: `Mess bill ${account.studentName}` });
       payment = { upiId: maskUpiId(upiId), uri, qr: qrMatrix(uri) };
     }
-    return { messName: mess.name, studentName: account.studentName, duePaise, payment };
+    const recentPayments = payments.slice(0, 10).map((p) => ({ receivedOn: p.receivedOn, amountPaise: p.amountPaise, method: p.method, reversed: p.reversed }));
+    return { messName: mess.name, studentName: account.studentName, duePaise, recentPayments, payment };
   }
 
   return {
@@ -191,12 +192,12 @@ export function createUpiService(prisma: PrismaClient, ledger: Pick<LedgerServic
       return { token, expiresAt: data.expiresAt.toISOString() };
     },
 
-    /** PUBLIC, by link token: that student's bill as it stands now. */
     /** The signed-in student's own bill (the caller has proved which membership is theirs). */
     async studentBill(messId: string, memberId: string): Promise<StudentBillResponse> {
       return bill({ messId, membershipId: memberId, role: "STUDENT", permissions: [] }, memberId);
     },
 
+    /** PUBLIC, by link token: that student's bill as it stands now. */
     async publicBill(token: string): Promise<StudentBillResponse> {
       const link = await prisma.studentBillLink.findUnique({
         where: { tokenHash: hashToken(token) },

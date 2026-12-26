@@ -11,6 +11,8 @@ import { getPublicBill } from "../../features/upi/upi.api";
 import { ApiError } from "../../lib/api-client";
 import { describeError } from "../../lib/errors";
 
+const METHODS: Record<string, string> = { CASH: "Cash", UPI: "UPI", BANK_TRANSFER: "Bank transfer", OTHER: "Other" };
+
 /**
  * A student's outstanding bill, opened from the link their messwala sent (/pay#<token>). No account. It shows the QR
  * to pay the mess directly; it cannot know whether a payment was made, and does not ask.
@@ -69,6 +71,23 @@ export function BillPage() {
           )}
         </section>
       )}
+
+      {bill.data && bill.data.recentPayments.length > 0 ? (
+        <section aria-label="Payment history" className={`${cardClass} space-y-3 p-5`}>
+          <h2 className="text-sm font-semibold text-charcoal">Payments your mess has recorded</h2>
+          <ul className="divide-y divide-slate-100">
+            {bill.data.recentPayments.map((p, i) => (
+              <li key={`${p.receivedOn}-${i}`} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="text-slate-700">
+                  {p.receivedOn} · {METHODS[p.method] ?? "Payment"}
+                  {p.reversed ? <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">Cancelled</span> : null}
+                </span>
+                <span className={`font-mono tabular-nums ${p.reversed ? "text-slate-400 line-through" : "text-charcoal"}`}>{formatPaise(p.amountPaise)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </main>
   );
 }

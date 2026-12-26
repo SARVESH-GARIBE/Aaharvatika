@@ -39,6 +39,8 @@ export interface StudentBillResponse {
   messName: string;
   studentName: string;
   duePaise: number;
+  /** The student's latest payments as their messwala recorded them (newest first, at most 10). Never a reference or a name. */
+  recentPayments: { receivedOn: string; amountPaise: number; method: string; reversed: boolean }[];
   /** Null when nothing is due or the mess has no usable UPI ID. `uri` opens the UPI app on a phone. */
   payment: (UpiQr & { uri: string }) | null;
 }

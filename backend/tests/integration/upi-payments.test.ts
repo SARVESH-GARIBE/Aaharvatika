@@ -143,6 +143,10 @@ describe("direct UPI payment", () => {
     expect((await open(token)).body.payment.uri).toContain("am=234.05");
     await post(`/accounts/${w.ravi}/payments`, { amountPaise: 23_405, method: "UPI", reference: null, receivedOn: today });
     expect((await open(token)).body).toMatchObject({ duePaise: 0, payment: null });
+    // The student sees what was recorded for them (amount, date, method), never a reference, a name or an id.
+    const history = (await open(token)).body.recentPayments as Array<Record<string, unknown>>;
+    expect(history.map((p) => p["amountPaise"])).toEqual([23_405, 100_000]); // newest first
+    expect(history.every((p) => p["method"] === "UPI" && p["reversed"] === false && Object.keys(p).sort().join() === "amountPaise,method,receivedOn,reversed")).toBe(true);
   });
 });
 
