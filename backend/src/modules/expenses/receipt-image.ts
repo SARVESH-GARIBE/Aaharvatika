@@ -40,7 +40,7 @@ export async function acceptPhoto(data: Buffer, mimeType: string): Promise<{ dat
   if (!format || format !== claimed) throw bad();
   try {
     let source = data;
-    if (format === "heic") source = Buffer.from(await heicConvert({ buffer: data as never, format: "JPEG", quality: 0.92 }));
+    if (format === "heic") source = Buffer.from(await heicConvert({ buffer: data, format: "JPEG", quality: 0.92 }));
     await assertSize(source);
     // stats() reads every pixel, so a truncated file fails now rather than later.
     await sharp(source, INPUT).stats();
