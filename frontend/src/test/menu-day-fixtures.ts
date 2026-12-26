@@ -14,7 +14,7 @@ export const DAYS = `/messes/${MESS_A}/menu-days`;
 export const DAY_API = (date = DAY) => `${DAYS}/${date}`;
 export const OVERRIDE_API = (mealTypeId: string, date = DAY) => `${DAY_API(date)}/overrides/${mealTypeId}`;
 export const FROM_VERSION_API = (date = DAY) => `${DAY_API(date)}/overrides/from-version`;
-export const calendarPage = `/m/${MESS_A}/menus`;
+export const calendarPage = `/m/${MESS_A}/menus/calendar`;
 export const dayPage = (date = DAY) => `/m/${MESS_A}/menus/days/${date}`;
 
 export const contentOf = (names: string[], note: string | null = null): MealContentView => ({

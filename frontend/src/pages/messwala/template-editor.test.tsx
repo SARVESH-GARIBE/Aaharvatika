@@ -378,7 +378,7 @@ describe("leaving through the main navigation", () => {
     navSetup();
     const { user } = renderApp(editorPage());
     await user.type(await screen.findByLabelText(/Description/), "x");
-    await user.click(within(screen.getByRole("navigation", { name: "Menus" })).getByRole("link", { name: "Menu templates" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Menus" })).getByRole("link", { name: "Saved menus" }));
     const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
     await user.click(within(dialog).getByRole("button", { name: "Leave" }));
     await waitFor(() => expect(currentUrl()).toBe(templatesPage));

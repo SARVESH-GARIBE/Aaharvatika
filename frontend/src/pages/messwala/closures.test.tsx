@@ -136,7 +136,7 @@ describe("closures and holidays", () => {
     const api = signedIn([membership({ role: "KITCHEN_STAFF" })]);
     renderApp(PAGE);
     await waitFor(() => expect(currentUrl()).toBe("/kitchen/menu"));
-    expect(screen.queryByRole("link", { name: "Closures and holidays" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Holidays & closures" })).toBeNull();
     expect(api.callsTo("GET", API)).toHaveLength(0);
   });
 
@@ -144,7 +144,7 @@ describe("closures and holidays", () => {
     setup();
     const { user } = renderApp(`/m/${MESS_A}/closures`);
     const nav = await screen.findByRole("navigation", { name: "Menus" });
-    await user.click(within(nav).getByRole("link", { name: "Closures and holidays" }));
+    await user.click(within(nav).getByRole("link", { name: "Holidays & closures" }));
     expect(currentUrl()).toBe(PAGE);
   });
 });

@@ -44,9 +44,17 @@ describe("the menu calendar", () => {
       meals: () => [calendarMeal({ mealTypeId: BREAKFAST, current: { version: 1, state: "PUBLISHED" }, pendingChanges: false }), calendarMeal({ current: null })],
     });
     api.on("GET", `/messes/${MESS_A}/students`, ok({ items: [], total: 0, limit: 20, offset: 0 }));
+    // What the landing page reads on the way through.
+    api.on("GET", DAY_API(TODAY), ok(dayView({ date: TODAY })));
+    api.on("GET", `/messes/${MESS_A}/published-menus`, ok(publishedMenus({ days: [] })));
+    api.on("GET", `/messes/${MESS_A}/menu-templates`, ok({ items: [], defaultTemplateId: null }));
     const { user } = renderApp(`/m/${MESS_A}/students`);
     await openSection(user, "Meals");
     await user.click(await screen.findByRole("link", { name: "Menus" }));
+    // The Menus section opens on today's menu; the month/week planner is one link away.
+    expect(await screen.findByRole("heading", { name: "Today's menu", level: 1 })).toBeTruthy();
+    expect(currentUrl()).toBe(`/m/${MESS_A}/menus`);
+    await user.click(await screen.findByRole("link", { name: "Month calendar" }));
     expect(await screen.findByRole("heading", { name: "Menus", level: 1 })).toBeTruthy();
     expect(currentUrl()).toBe(calendarPage);
 
@@ -222,7 +230,7 @@ describe("the menu calendar", () => {
     await screen.findByText("No templates yet");
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Menus" }).getAttribute("aria-current")).toBe("page");
     const tabs = screen.getByRole("navigation", { name: "Menus" });
-    expect(within(tabs).getByRole("link", { name: "Menu calendar" }).className).not.toContain("bg-brand-50");
-    expect(within(tabs).getByRole("link", { name: "Menu templates" }).className).toContain("bg-brand-50");
+    expect(within(tabs).getByRole("link", { name: "Today & week" }).className).not.toContain("bg-brand-50");
+    expect(within(tabs).getByRole("link", { name: "Saved menus" }).className).toContain("bg-brand-50");
   });
 });

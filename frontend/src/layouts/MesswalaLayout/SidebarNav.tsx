@@ -67,9 +67,8 @@ function groups(role: MessRole, notifications: boolean): Group[] {
       label: "nav.menus",
       icon: CalendarIcon,
       tabs: [
-        // The calendar covers the day, publishing, sharing and history pages, but not the templates (their own tab).
+        // "Menu" covers the day, publishing, sharing, calendar and history pages, but not the saved menus (their own tab).
         { path: "menus", label: "nav.menuCalendar", show: menus, end: true, also: (p) => p.startsWith("menus/") && !under(p, "menus/templates") },
-        { path: "menu", label: "nav.publishedMenu", show: menus },
         { path: "menus/templates", label: "nav.menuTemplates", show: menus },
         { path: "closures", label: "nav.closures", show: menus },
       ],

@@ -23,6 +23,7 @@ const StudentDetailPage = lazyPage(() => import("./pages/messwala/StudentDetailP
 const FeesPage = lazyPage(() => import("./pages/messwala/FeesPage"), "FeesPage");
 const MenuDayPage = lazyPage(() => import("./pages/messwala/MenuDayPage"), "MenuDayPage");
 const MenuCalendarPage = lazyPage(() => import("./pages/messwala/MenuCalendarPage"), "MenuCalendarPage");
+const MenuTodayPage = lazyPage(() => import("./pages/messwala/MenuTodayPage"), "MenuTodayPage");
 const ClosuresPage = lazyPage(() => import("./pages/messwala/ClosuresPage"), "ClosuresPage");
 const WhatsAppPage = lazyPage(() => import("./pages/messwala/WhatsAppPage"), "WhatsAppPage");
 const MealRequestsPage = lazyPage(() => import("./pages/messwala/MealRequestsPage"), "MealRequestsPage");
@@ -158,7 +159,8 @@ export function AppRoutes() {
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="inventory/:itemId" element={<InventoryItemPage />} />
               <Route path="fees" element={<FeesPage />} />
-              <Route path="menus" element={<MenuCalendarPage />} />
+              <Route path="menus" element={<MenuTodayPage />} />
+              <Route path="menus/calendar" element={<MenuCalendarPage />} />
               <Route path="menus/days/:date" element={<MenuDayPage />} />
               <Route path="menus/publish" element={<PublishPage />} />
               <Route path="menus/share" element={<StudentMenuLinkPage />} />
