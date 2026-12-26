@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { recordPaymentRequestSchema, type PaymentMethod, type PaymentView } from "@aaharvatika/shared";
+import { recordPaymentRequestSchema, type PaymentMethod, type PaymentScanResponse, type PaymentView } from "@aaharvatika/shared";
 import { formatDay, formatPaise } from "../lib/format";
 import { parseRupees } from "../lib/money";
 import { Body, Button, Chip, Field, Sheet } from "../ui/components";
+import { PaymentProofCamera } from "./PaymentProofCamera";
 import { colors } from "../ui/theme";
 import { checkPayment, recordPayment } from "./billing.api";
 import { useBillingMutation } from "./billing.queries";
@@ -37,6 +38,8 @@ export function RecordPaymentSheet({ messId, memberId, studentName, businessDate
   }, [businessDate]);
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [matches, setMatches] = useState<PaymentView[] | null>(null);
+  const [capturing, setCapturing] = useState(false);
+  const [scanned, setScanned] = useState<PaymentScanResponse | null>(null);
   const idem = useIdempotencyKey();
   const busy = useRef(false);
   const check = useMutation({ mutationFn: (body: Parameters<typeof checkPayment>[2]) => checkPayment(messId, memberId, body) });
@@ -48,6 +51,17 @@ export function RecordPaymentSheet({ messId, memberId, studentName, businessDate
     check.reset();
     record.reset();
   };
+
+  /** A picture only FILLS the form. The owner checks it and records the payment as usual (duplicate check included). */
+  function applyScan(r: PaymentScanResponse) {
+    setCapturing(false);
+    setScanned(r);
+    edited();
+    if (r.draft.amountPaise !== null) setAmount(`${Math.trunc(r.draft.amountPaise / 100)}.${String(r.draft.amountPaise % 100).padStart(2, "0")}`);
+    if (r.draft.method) setMethod(r.draft.method);
+    if (r.draft.reference) setReference(r.draft.reference);
+    if (r.draft.receivedOn && businessDate && r.draft.receivedOn <= businessDate) setReceivedOn(r.draft.receivedOn);
+  }
 
   function parsed() {
     const amountPaise = parseRupees(amount);
@@ -106,6 +120,16 @@ export function RecordPaymentSheet({ messId, memberId, studentName, businessDate
 
   return (
     <Sheet title={`Record payment — ${studentName}`} onClose={pending ? () => undefined : onClose}>
+      {capturing ? <PaymentProofCamera messId={messId} onResult={applyScan} onCancel={() => setCapturing(false)} /> : null}
+      {!capturing ? <Button label="Scan payment proof" variant="secondary" onPress={() => setCapturing(true)} disabled={pending} /> : null}
+      {scanned && !capturing ? (
+        <View style={{ backgroundColor: scanned.status === "FAILED" ? "#fbe9e7" : "#fbf0dc", borderRadius: 12, padding: 12, gap: 4 }}>
+          <Text style={{ fontWeight: "700", color: scanned.status === "FAILED" ? colors.danger : colors.warning700 }}>{scanned.status === "FAILED" ? "Nothing could be read" : "Check what was read"}</Text>
+          <Text style={{ fontSize: 13, color: colors.charcoal }}>{scanned.status === "FAILED" ? "Enter the payment by hand." : "The form was filled from the picture. Nothing is recorded until you press Record payment."}</Text>
+          {scanned.warnings.map((w) => <Text key={w} style={{ fontSize: 13, color: colors.charcoal }}>{`• ${w}`}</Text>)}
+        </View>
+      ) : null}
+      {capturing ? null : (<>
       <Field label="Amount (₹)" keyboardType="decimal-pad" value={amount} onChangeText={(v) => (setAmount(v), edited())} error={errors["amount"] ?? null} placeholder="2500" />
       <View style={{ gap: 4 }}>
         <Text style={{ fontSize: 13, fontWeight: "600", color: colors.charcoal }}>Method</Text>
@@ -133,6 +157,7 @@ export function RecordPaymentSheet({ messId, memberId, studentName, businessDate
       {described?.requestId ? <Text style={{ fontSize: 12, color: colors.muted }}>Reference: {described.requestId}</Text> : null}
       <Button label={matches && matches.length > 0 ? "Record anyway" : "Record payment"} onPress={submit} busy={pending} />
       <Button label="Cancel" variant="secondary" onPress={onClose} disabled={pending} />
+      </>)}
     </Sheet>
   );
 }

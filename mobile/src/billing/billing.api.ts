@@ -1,5 +1,6 @@
 import { IDEMPOTENCY_KEY_HEADER } from "@aaharvatika/shared";
 import type {
+  PaymentScanResponse,
   AccountDetailResponse,
   AccountListResponse,
   CycleListResponse,
@@ -35,5 +36,7 @@ export const getBillQr = (messId: string, memberId: string, signal?: AbortSignal
 
 // ── Writes: payments:record. Every one carries an Idempotency-Key. ──
 export const checkPayment = (messId: string, memberId: string, body: PaymentCheckRequest) => api<PaymentCheckResponse>(`${b(messId)}/accounts/${e(memberId)}/payments/check`, { method: "POST", body });
+/** Reads a picture of a payment proof into SUGGESTED fields. Records nothing; the picture is not stored. */
+export const scanPaymentProof = (messId: string, body: { mimeType: "image/jpeg"; data: string }) => api<PaymentScanResponse>(`${b(messId)}/payment-scan`, { method: "POST", body });
 export const recordPayment = (messId: string, memberId: string, body: RecordPaymentRequest, key: string) => api<RecordPaymentResponse>(`${b(messId)}/accounts/${e(memberId)}/payments`, { method: "POST", body, ...keyed(key) });
 export const reverseEntry = (messId: string, entryId: string, body: ReverseEntryRequest, key: string) => api<LedgerEntryResponse>(`${b(messId)}/ledger/${e(entryId)}/reverse`, { method: "POST", body, ...keyed(key) });

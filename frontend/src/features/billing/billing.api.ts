@@ -29,6 +29,7 @@ import {
   type OutboxRetryResponse,
   type PaymentCheckRequest,
   type PaymentCheckResponse,
+  type PaymentScanResponse,
   type PlanListResponse,
   type PlanMonthBreakdown,
   type RecentLedgerResponse,
@@ -102,6 +103,8 @@ export const checkPayment = (messId: string, memberId: string, body: PaymentChec
   api<PaymentCheckResponse>(`${b(messId)}/accounts/${e(memberId)}/payments/check`, { method: "POST", body });
 export const recordPayment = (messId: string, memberId: string, body: RecordPaymentRequest, key: string) =>
   api<RecordPaymentResponse>(`${b(messId)}/accounts/${e(memberId)}/payments`, { method: "POST", body, ...keyed(key) });
+/** Reads a picture of a payment proof into SUGGESTED fields. Records nothing. */
+export const scanPaymentProof = (messId: string, body: { mimeType: string; data: string }) => api<PaymentScanResponse>(`${b(messId)}/payment-scan`, { method: "POST", body });
 export const recordRefund = (messId: string, memberId: string, body: RecordRefundRequest, key: string) =>
   api<RecordRefundResponse>(`${b(messId)}/accounts/${e(memberId)}/refunds`, { method: "POST", body, ...keyed(key) });
 export const recordLedgerAdjustment = (messId: string, memberId: string, body: LedgerAdjustmentRequest, key: string) =>

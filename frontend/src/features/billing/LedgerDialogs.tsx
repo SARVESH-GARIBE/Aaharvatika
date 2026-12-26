@@ -7,13 +7,15 @@ import {
   type AccountDetailResponse,
   type LedgerEntryView,
   type PaymentMethod,
+  type PaymentScanResponse,
   type PaymentView,
 } from "@aaharvatika/shared";
 import { useState } from "react";
 import { Alert } from "../../components/ui/Alert";
 import * as billingApi from "./billing.api";
 import { useBillingMutation, useIdempotencyKey } from "./billing.queries";
-import { formatPaise, parseRupees } from "./money";
+import { formatPaise, paiseToInput, parseRupees } from "./money";
+import { ScanDocumentButtons } from "../scan/ScanDocumentButtons";
 import { Amount, ENTRY_LABEL, FormDialog, Select, TextArea, TextInput, formatDay } from "./ui";
 
 const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: "Cash", UPI: "UPI", BANK_TRANSFER: "Bank transfer", OTHER: "Other" };
@@ -43,7 +45,17 @@ export function RecordPaymentDialog({ messId, memberId, studentName, businessDat
   const [receivedOn, setReceivedOn] = useState(businessDate);
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [matches, setMatches] = useState<PaymentView[] | null>(null);
+  const [scanned, setScanned] = useState<PaymentScanResponse | null>(null);
   const idem = useIdempotencyKey();
+  /** A picture only FILLS the form. The messwala checks it and records the payment as usual (duplicate check included). */
+  function applyScan(r: PaymentScanResponse) {
+    setScanned(r);
+    setMatches(null);
+    if (r.draft.amountPaise !== null) setAmount(paiseToInput(r.draft.amountPaise));
+    if (r.draft.method) setMethod(r.draft.method);
+    if (r.draft.reference) setReference(r.draft.reference);
+    if (r.draft.receivedOn && r.draft.receivedOn <= businessDate) setReceivedOn(r.draft.receivedOn);
+  }
   const check = useBillingMutation(messId, (body: { amountPaise: number; method: PaymentMethod; reference: string | null }) => billingApi.checkPayment(messId, memberId, body));
   const record = useBillingMutation(messId, (v: { body: { amountPaise: number; method: PaymentMethod; reference: string | null; receivedOn: string }; key: string }) =>
     billingApi.recordPayment(messId, memberId, v.body, v.key),
@@ -107,6 +119,13 @@ export function RecordPaymentDialog({ messId, memberId, studentName, businessDat
       submitLabel={matches && matches.length > 0 ? "Record anyway" : "Record payment"}
       onSubmit={submit}
     >
+      <ScanDocumentButtons label="the payment" read={(photo) => billingApi.scanPaymentProof(messId, photo)} onRead={applyScan} />
+      {scanned ? (
+        <Alert tone={scanned.status === "FAILED" ? "error" : scanned.status === "OK" && scanned.warnings.length === 0 ? "info" : "warning"} title={scanned.status === "FAILED" ? "Nothing could be read" : "Check what was read"}>
+          <p>{scanned.status === "FAILED" ? "Enter the payment by hand." : "The form was filled from the picture. Nothing is recorded until you press the button below."}</p>
+          {scanned.warnings.length > 0 ? <ul className="mt-1 list-disc pl-5">{scanned.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
+        </Alert>
+      ) : null}
       <TextInput label="Amount (₹)" inputMode="decimal" value={amount} onChange={(v) => (setAmount(v), changed())} error={errors["amount"]} placeholder="2500.00" />
       <Select label="Method" value={method} onChange={(v) => (setMethod(v as PaymentMethod), changed())} options={methodOptions} />
       <TextInput label="Reference (optional)" value={reference} onChange={(v) => (setReference(v), changed())} error={errors["reference"]} hint="UPI transaction id, cheque number… Never a password or PIN." />

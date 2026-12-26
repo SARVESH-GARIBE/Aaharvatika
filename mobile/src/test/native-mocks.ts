@@ -30,6 +30,8 @@ export const camera = {
   permission: { granted: true, canAskAgain: true } as { granted: boolean; canAskAgain: boolean },
   request: jest.fn(async () => ({ granted: true })),
   onScan: null as null | ((e: { data: string }) => void),
+  /** What CameraView.takePictureAsync answers (a base64 JPEG), for document scanning. */
+  takePicture: jest.fn(async (_options?: unknown): Promise<{ base64?: string } | undefined> => ({ base64: "AAAA" })),
   scan(data: string) {
     camera.onScan?.({ data });
   },
@@ -38,4 +40,6 @@ export function resetCameraMocks() {
   camera.permission = { granted: true, canAskAgain: true };
   camera.onScan = null;
   camera.request.mockClear();
+  camera.takePicture.mockReset();
+  camera.takePicture.mockImplementation(async () => ({ base64: "AAAA" }));
 }

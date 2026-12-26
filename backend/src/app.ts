@@ -14,6 +14,8 @@ import { STUDENT_IMPORT_UPLOAD_PATH, studentImportRouter } from "./modules/stude
 import { createDemoImportService } from "./modules/demo-import/demo-import.service.js";
 import { studentAttendanceRouter } from "./modules/student-attendance/student-attendance.routes.js";
 import { DEMO_IMPORT_UPLOAD_PATH, demoImportRouter } from "./modules/demo-import/demo-import.routes.js";
+import { paymentScanRouter, PAYMENT_SCAN_PATH } from "./modules/payment-scan/payment-scan.routes.js";
+import { createPaymentScanService } from "./modules/payment-scan/payment-scan.service.js";
 import { expenseRouter, RECEIPT_UPLOAD_PATH } from "./modules/expenses/expense.routes.js";
 import { createExpenseService } from "./modules/expenses/expense.service.js";
 import { createTesseractOcr, type OcrEngine } from "./modules/expenses/receipt-ocr.js";
@@ -258,7 +260,7 @@ export function createApp(deps: AppDependencies): Express {
   }
   app.use(requireJsonForMutations);
   const json = express.json({ limit: JSON_BODY_LIMIT });
-  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) || DEMO_IMPORT_UPLOAD_PATH.test(req.path) || STUDENT_IMPORT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
+  app.use((req, res, next) => (RECEIPT_UPLOAD_PATH.test(req.path) || PAYMENT_SCAN_PATH.test(req.path) || DEMO_IMPORT_UPLOAD_PATH.test(req.path) || STUDENT_IMPORT_UPLOAD_PATH.test(req.path) ? next() : json(req, res, next)));
 
   // Public routes.
   app.use("/api/v1/health", healthRouter(deps.checkDatabase));
@@ -329,6 +331,7 @@ export function createApp(deps: AppDependencies): Express {
   const ocrEngine = deps.ocr ?? createTesseractOcr();
   const expenseService = createExpenseService(prisma, { ocr: ocrEngine, structurer: deps.receiptStructurer ?? null, vision: deps.receiptVision ?? null, logger: deps.logger });
   app.use("/api/v1/messes", expenseRouter(prisma, expenseService));
+  app.use("/api/v1/messes", paymentScanRouter(prisma, createPaymentScanService(prisma, { ocr: ocrEngine, logger: deps.logger })));
   app.use("/api/v1/messes", studentImportRouter(prisma, createStudentImportService(prisma, { students: studentService, ocr: ocrEngine, logger: deps.logger })));
   app.use(
     "/api/v1/messes",

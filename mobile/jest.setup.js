@@ -15,10 +15,11 @@ jest.mock("expo-camera", () => {
   const { View } = require("react-native");
   const { camera } = require("./src/test/native-mocks");
   return {
-    CameraView: ({ onBarcodeScanned }) => {
+    CameraView: React.forwardRef(({ onBarcodeScanned }, ref) => {
       camera.onScan = onBarcodeScanned ?? null;
+      React.useImperativeHandle(ref, () => ({ takePictureAsync: (options) => camera.takePicture(options) }));
       return React.createElement(View, { testID: "camera-view" });
-    },
+    }),
     useCameraPermissions: () => [camera.permission, camera.request],
   };
 });

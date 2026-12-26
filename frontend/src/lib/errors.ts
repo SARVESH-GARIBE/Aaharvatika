@@ -23,7 +23,7 @@ const KNOWN: Record<string, string> = {
   EXPENSE_VOIDED: "This expense was voided.",
   LINE_ALREADY_STOCKED: "An item already in inventory cannot be changed or removed.",
   ALREADY_STOCKED: "This item is already in inventory.",
-  INVALID_IMAGE: "Use a clear JPEG or PNG photo of the receipt.",
+  INVALID_IMAGE: "Use a clear JPEG, PNG, WebP or HEIC photo.",
   IMAGE_TOO_LARGE: "That photo is too large.",
   OCR_BUSY: "Other receipts are being read. Try again in a moment.",
   DEMO_READ_ONLY: "The demo account is read-only. Nothing was changed.",
@@ -42,7 +42,7 @@ const KNOWN: Record<string, string> = {
   MESS_SUSPENDED: "This mess has been suspended.",
   NOT_FOUND: "That could not be found.",
   // Student import
-  FILE_TYPE_NOT_SUPPORTED: "Upload a PDF, XLSX, CSV, JPG or PNG file.",
+  FILE_TYPE_NOT_SUPPORTED: "Upload a PDF, XLSX, CSV, JPG, PNG, WebP or HEIC file.",
   FILE_TOO_LARGE: "The file is empty or larger than 6 MB.",
   NO_STUDENTS_FOUND: "No students were found in this file. Each student needs at least a mobile number. Check the column headings.",
   TOO_MANY_ROWS: "This file has too many students. Split it into smaller files.",
