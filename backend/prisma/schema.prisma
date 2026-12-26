@@ -46,16 +46,16 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sessions          Session[]
-  studentLoginCodes StudentLoginCode[]
-  passwordResetTokens PasswordResetToken[]
-  memberships       MessMember[]
-  joinDecisions     JoinRequest[]
-  agentJobs         AgentJob[]
-  conversationTurns ConversationTurn[]
-  auditLogs         AuditLog[]         @relation("AuditActor")
-  staffInvitationsCreated  StaffInvitation[] @relation("StaffInvitationCreator")
-  staffInvitationsAccepted StaffInvitation[] @relation("StaffInvitationAccepter")
+  sessions                 Session[]
+  studentLoginCodes        StudentLoginCode[]
+  passwordResetTokens      PasswordResetToken[]
+  memberships              MessMember[]
+  joinDecisions            JoinRequest[]
+  agentJobs                AgentJob[]
+  conversationTurns        ConversationTurn[]
+  auditLogs                AuditLog[]           @relation("AuditActor")
+  staffInvitationsCreated  StaffInvitation[]    @relation("StaffInvitationCreator")
+  staffInvitationsAccepted StaffInvitation[]    @relation("StaffInvitationAccepter")
 
   windowsSet      MealServiceWindow[]
   overridesEdited MenuDayOverride[]
@@ -97,16 +97,21 @@ model User {
   shortagesDecided         MealShortage[]                 @relation("ShortageDecider")
   cookingStatusesUpdated   MealCookingStatus[]            @relation("CookingStatusUpdater")
 
-  notificationReads       NotificationRead[]
-  inventoryItemsCreated   InventoryItem[]    @relation("InventoryItemCreator")
-  stockMovementsRecorded  StockMovement[]    @relation("StockMovementRecorder")
-  expensesCreated         Expense[]          @relation("ExpenseCreator")
-  expensesVoided          Expense[]          @relation("ExpenseVoider")
-  expenseReceipts         ExpenseReceipt[]
-  expenseRevisions        ExpenseRevision[]
-  batchesCleared          InventoryBatch[]   @relation("BatchClearer")
-  razorpayOrdersCreated   RazorpayOrder[]    @relation("RazorpayOrderCreator")
-  studentBillLinksCreated StudentBillLink[]  @relation("StudentBillLinkCreator")
+  notificationReads        NotificationRead[]
+  inventoryItemsCreated    InventoryItem[]          @relation("InventoryItemCreator")
+  stockMovementsRecorded   StockMovement[]          @relation("StockMovementRecorder")
+  expensesCreated          Expense[]                @relation("ExpenseCreator")
+  expensesVoided           Expense[]                @relation("ExpenseVoider")
+  expenseReceipts          ExpenseReceipt[]
+  expenseRevisions         ExpenseRevision[]
+  batchesCleared           InventoryBatch[]         @relation("BatchClearer")
+  razorpayOrdersCreated    RazorpayOrder[]          @relation("RazorpayOrderCreator")
+  platformOrdersCreated    PlatformOrder[]          @relation("PlatformOrderCreator")
+  studentBillLinksCreated  StudentBillLink[]        @relation("StudentBillLinkCreator")
+  deliveryTripsCreated     DeliveryTrip[]           @relation("DeliveryTripCreator")
+  deliveryDelaysReported   DeliveryDelay[]          @relation("DeliveryDelayReporter")
+  deliveryLinksCreated     DeliveryLink[]           @relation("DeliveryLinkCreator")
+  deliveryAddressesUpdated StudentDeliveryAddress[] @relation("DeliveryAddressUpdater")
 
   shortageReportsMade    ShortageReport[] @relation("ReportReporter")
   shortageReportsHandled ShortageReport[] @relation("ReportHandler")
@@ -256,6 +261,9 @@ model Mess {
   inventoryBatches            InventoryBatch[]
   razorpayOrders              RazorpayOrder[]
   razorpayPayments            RazorpayPayment[]
+  platformInvoices            PlatformInvoice[]
+  platformOrders              PlatformOrder[]
+  platformPayments            PlatformPayment[]
   upiAccounts                 MessUpiAccount[]
   studentBillLinks            StudentBillLink[]
 
@@ -1710,6 +1718,8 @@ model WhatsAppOwnerLink {
   /// "MESS <n>": the mess later commands use, remembered for a few hours only (re-checked against live memberships).
   selectedMessId String?   @map("selected_mess_id") @db.Uuid
   selectedAt     DateTime? @map("selected_at") @db.Timestamptz(3)
+  /// en, hi or mr. Exists in production (migration 20261231090000_whatsapp_owner_language); nothing reads it yet.
+  lang           String?   @db.VarChar(2)
 
   user     User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   messages WhatsAppOwnerMessage[]
@@ -2656,7 +2666,8 @@ model StudentDeliveryAddress {
   createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  member MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  member  MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  updater User?      @relation("DeliveryAddressUpdater", fields: [updatedBy], references: [id], onDelete: Restrict)
 
   @@unique([messId, memberId])
   @@map("student_delivery_addresses")
@@ -2703,6 +2714,7 @@ model DeliveryTrip {
 
   mess    Mess                    @relation(fields: [messId], references: [id], onDelete: Restrict)
   partner MessMember              @relation(fields: [messId, partnerMemberId], references: [messId, id], onDelete: Restrict)
+  creator User                    @relation("DeliveryTripCreator", fields: [createdBy], references: [id], onDelete: Restrict)
   stops   DeliveryStop[]
   points  DeliveryLocationPoint[]
   delays  DeliveryDelay[]
@@ -2785,8 +2797,9 @@ model DeliveryDelay {
   reportedBy String   @map("reported_by") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  trip DeliveryTrip  @relation(fields: [messId, tripId], references: [messId, id], onDelete: Restrict)
-  stop DeliveryStop? @relation(fields: [stopId], references: [id], onDelete: Restrict)
+  trip     DeliveryTrip  @relation(fields: [messId, tripId], references: [messId, id], onDelete: Restrict)
+  stop     DeliveryStop? @relation(fields: [stopId], references: [id], onDelete: Restrict)
+  reporter User          @relation("DeliveryDelayReporter", fields: [reportedBy], references: [id], onDelete: Restrict)
 
   @@index([messId, tripId, createdAt])
   @@map("delivery_delays")
@@ -2815,9 +2828,103 @@ model DeliveryLink {
   createdBy String           @map("created_by") @db.Uuid
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  member MessMember    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
-  stop   DeliveryStop? @relation(fields: [messId, stopId], references: [messId, id], onDelete: Restrict)
+  member  MessMember    @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  stop    DeliveryStop? @relation(fields: [messId, stopId], references: [messId, id], onDelete: Restrict)
+  creator User          @relation("DeliveryLinkCreator", fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@index([messId, memberId, kind])
   @@map("delivery_links")
+}
+
+// ───────────── Platform billing: what a messwala pays AaharVatika. Never mixed with a student's dues (payments/ledger_entries). ─────────────
+
+enum PlatformInvoiceStatus {
+  DUE
+  PAID
+  VOID
+
+  @@map("platform_invoice_status")
+}
+
+enum PlatformPaymentStatus {
+  PENDING
+  FAILED
+  SUCCEEDED
+  NEEDS_REVIEW
+
+  @@map("platform_payment_status")
+}
+
+/// One mess's monthly platform fee: billable students x the rate that applied, fixed when the invoice is issued.
+/// At most one per mess and month. The money fields never change afterwards (trigger); only DUE -> PAID | VOID.
+model PlatformInvoice {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  messId            String                @map("mess_id") @db.Uuid
+  /// First and last day of the calendar month (the mess's own dates).
+  periodStart       DateTime              @map("period_start") @db.Date
+  periodEnd         DateTime              @map("period_end") @db.Date
+  billableStudents  Int                   @map("billable_students")
+  /// Which memberships were counted, kept so the count can always be checked.
+  billableMemberIds String[]              @map("billable_member_ids") @db.Uuid
+  ratePaise         BigInt                @map("rate_paise")
+  amountPaise       BigInt                @map("amount_paise")
+  status            PlatformInvoiceStatus @default(DUE)
+  dueOn             DateTime              @map("due_on") @db.Date
+  issuedAt          DateTime              @default(now()) @map("issued_at") @db.Timestamptz(3)
+  paidAt            DateTime?             @map("paid_at") @db.Timestamptz(3)
+
+  mess     Mess              @relation(fields: [messId], references: [id], onDelete: Restrict)
+  orders   PlatformOrder[]
+  payments PlatformPayment[]
+
+  @@unique([messId, periodStart])
+  @@unique([messId, id])
+  @@index([messId, status])
+  @@map("platform_invoices")
+}
+
+/// A Razorpay order for exactly one invoice's amount.
+model PlatformOrder {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  messId          String   @map("mess_id") @db.Uuid
+  invoiceId       String   @map("invoice_id") @db.Uuid
+  providerOrderId String   @unique @map("provider_order_id") @db.VarChar(64)
+  amountPaise     BigInt   @map("amount_paise")
+  createdBy       String   @map("created_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess     Mess              @relation(fields: [messId], references: [id], onDelete: Restrict)
+  invoice  PlatformInvoice   @relation(fields: [messId, invoiceId], references: [messId, id], onDelete: Restrict)
+  creator  User              @relation("PlatformOrderCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  payments PlatformPayment[]
+
+  @@unique([messId, id])
+  @@index([messId, invoiceId, createdAt])
+  @@map("platform_orders")
+}
+
+/// One payment attempt, as reported by a signed webhook. SUCCEEDED is the only state that pays an invoice, and at most
+/// one attempt per invoice can reach it (partial unique index).
+model PlatformPayment {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  messId            String                @map("mess_id") @db.Uuid
+  invoiceId         String                @map("invoice_id") @db.Uuid
+  orderId           String                @map("order_id") @db.Uuid
+  providerPaymentId String                @unique @map("provider_payment_id") @db.VarChar(64)
+  status            PlatformPaymentStatus
+  amountPaise       BigInt                @map("amount_paise")
+  currency          String                @db.VarChar(8)
+  method            String                @db.VarChar(32)
+  paidAt            DateTime              @map("paid_at") @db.Timestamptz(3)
+  /// Why an attempt needs a person to look at it. A code, never provider text.
+  problem           String?               @db.VarChar(64)
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess    Mess            @relation(fields: [messId], references: [id], onDelete: Restrict)
+  invoice PlatformInvoice @relation(fields: [messId, invoiceId], references: [messId, id], onDelete: Restrict)
+  order   PlatformOrder   @relation(fields: [messId, orderId], references: [messId, id], onDelete: Restrict)
+
+  @@index([messId, invoiceId, createdAt])
+  @@map("platform_payments")
 }

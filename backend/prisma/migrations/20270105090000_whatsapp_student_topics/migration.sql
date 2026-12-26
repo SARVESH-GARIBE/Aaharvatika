@@ -2,8 +2,14 @@
 -- Written after the Phase 3 and student-login migrations: each of them rewrote the two check constraints below, so
 -- this one restates the COMPLETE lists (Phase 3 commands and PAYMENTS, LOGIN, plus the new ones).
 
+-- Idempotent on purpose. The production database (Neon) already ran an earlier version of this change, recorded as
+-- 20261222090000_whatsapp_student_topics (commit 5290dab, not in this repository's migration folder), which created the
+-- column and constraint below. IF NOT EXISTS / DROP ... IF EXISTS make this file safe on both a fresh database and
+-- that one; the constraint is recreated with the same definition, so the result is identical either way.
+
 -- The language the student wrote in (en, hi or mr). Wording only: it never decides what is answered or for whom.
-ALTER TABLE "whatsapp_messages" ADD COLUMN "info_lang" VARCHAR(2);
+ALTER TABLE "whatsapp_messages" ADD COLUMN IF NOT EXISTS "info_lang" VARCHAR(2);
+ALTER TABLE "whatsapp_messages" DROP CONSTRAINT IF EXISTS "whatsapp_messages_info_lang_chk";
 ALTER TABLE "whatsapp_messages" ADD CONSTRAINT "whatsapp_messages_info_lang_chk"
   CHECK ("info_lang" IS NULL OR ("info_lang" IN ('en', 'hi', 'mr') AND "kind"::text = 'STUDENT_INFO'));
 
