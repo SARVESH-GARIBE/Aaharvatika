@@ -160,7 +160,10 @@ export function whatsappWebhookRouter(o: WebhookOptions): Router {
         // The tenant comes from OUR registration of the number, never from anything else in the payload.
         const messId = await o.numbers.messForNumber(phoneNumberId);
         if (messId) await o.inbound.handleInbound({ ...m, messId });
+        // A message for a number we have not registered changes nothing; say so, or it looks like Meta sent nothing.
+        else o.logger.warn({ phoneNumberIdEnd: phoneNumberId.slice(-4) }, "WhatsApp webhook: a message arrived for a number that is not connected to any mess");
       }
+      if (events.messages.length > 0 || events.statuses.length > 0) o.logger.info({ messages: events.messages.length, statuses: events.statuses.length }, "WhatsApp webhook: events received");
       let redeliver = false;
       for (const { phoneNumberId, ...s } of events.statuses) {
         if (!(await o.numbers.messForNumber(phoneNumberId))) continue;
