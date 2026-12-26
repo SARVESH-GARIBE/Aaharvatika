@@ -11,6 +11,13 @@ const KNOWN: Record<string, string> = {
   MESS_SUSPENDED: "This mess has been suspended.",
   NOT_FOUND: "That could not be found.",
   INTERNAL_ERROR: "Something went wrong on the server. Please try again.",
+  EMAIL_TAKEN: "An account with this email already exists. Go back and sign in instead.",
+  EMAIL_VERIFICATION_REQUIRED: "This server needs the emailed code to create an account.",
+  OTP_INVALID: "That code is not right. Check it and try again.",
+  OTP_EXPIRED: "That code has expired. Go back and ask for a new one.",
+  OTP_ATTEMPTS_EXCEEDED: "Too many wrong codes. Go back and ask for a new one.",
+  RESEND_COOLDOWN: "Wait a moment before asking for another code.",
+  EMAIL_NOT_CONFIGURED: "This server cannot send email right now. Try again later.",
   VALIDATION_ERROR: "Some details are not valid. Check them and try again.",
 };
 
