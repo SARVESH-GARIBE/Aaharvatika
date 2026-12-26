@@ -89,6 +89,9 @@ Needs the test backend plus a routing server: set `EXPO_PUBLIC_OSRM_URL` (your o
 
 10. **Sign out mid-trip.** Start a trip, then press Sign out on the Trips screen. The foreground-service notification must disappear within a few seconds and the status-bar location icon must go; the owner must see the partner as "last seen", not live. Signing in again as a different partner must not upload the first partner's positions.
 
+11. **Refused account.** Start a trip, then on the laptop deactivate that partner (owner → staff) while the phone tracks with the screen off. Within a minute: the foreground-service notification disappears, the status-bar location icon goes, and the trip screen says "Sharing stopped: this account is not allowed to share this trip". It must not come back by itself when you reopen the app. Reactivate the partner, press "Try sharing again": a fresh session starts and the owner sees the position move.
+12. **Weak network is not a refusal.** Walk through a dead zone (or airplane mode) for 3 minutes: sharing must continue and the queued positions must arrive afterwards; the notification must stay.
+
 ## Cleanup
 
 Stop the tunnel (Ctrl-C), stop the backend (`~/aaharvatika-device-test/stop.sh`), and leave the database as it is: it is disposable. Nothing was written to production.
@@ -111,3 +114,5 @@ Stop the tunnel (Ctrl-C), stop the backend (`~/aaharvatika-device-test/stop.sh`)
 | 4 student on the web: delivery card, confirm | | | |
 | 4 battery over one hour, screen off | | | |
 | 4 sign out mid-trip stops tracking | | | |
+| 4 refused account stops tracking, no auto restart | | | |
+| 4 dead zone keeps tracking and delivers later | | | |

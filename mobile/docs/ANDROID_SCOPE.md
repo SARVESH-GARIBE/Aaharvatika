@@ -63,7 +63,7 @@ and for the next stop (OSRM legs; no traffic, always worded as an estimate), and
 map draws the road route between the partner and their address and says when the position was last updated. A routing outage or
 no routing server falls back to a labelled straight-line guide with no time. The signed-in student on the **website** now sees the
 same delivery panel (status, estimate, map, "Yes, received") on their home page, through the existing `/student/messes/:id/delivery`
-routes. Signing out now stops location tracking (one bounded upload attempt, then the session is discarded). No backend change, no migration. Not built, and why: **pause** (the server has no paused trip state), and any **kitchen**
+routes. Signing out now stops location tracking (one bounded upload attempt, then the session is discarded). A 401/403 on a location upload (sign-in lost, or the account is not allowed to share this trip) stops the foreground watcher and the background task at once and discards the queued positions; no network, a timeout, 5xx and 429 do not (the queue is kept and retried). Each tracking session belongs to the signed-in account: another account never inherits a queue, and signing in again clears an earlier refusal. After a refusal the screen does not restart sharing by itself: the partner presses "Try sharing again". No backend change, no migration. Not built, and why: **pause** (the server has no paused trip state), and any **kitchen**
 delivery view (kitchen staff have no delivery permission; adding one is a role decision, not a UI task).
 
 ## Needs a new APK (native change)

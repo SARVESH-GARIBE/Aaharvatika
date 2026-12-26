@@ -4,13 +4,13 @@ import * as Network from "expo-network";
 import { flushQueue } from "./tracking-core";
 import { getPermissionState, readTrackingStatus, startTracking, finishTracking, type TrackingMode, type TrackingStatus } from "./tracking";
 
-const OFF: TrackingStatus = { mode: "off", pending: 0, lastFixAt: null, lastUploadAt: null, needsLogin: false, position: null };
+const OFF: TrackingStatus = { mode: "off", pending: 0, lastFixAt: null, lastUploadAt: null, position: null };
 
 /**
  * The tracking state of one trip, read from the phone itself every few seconds (so a permission taken back, a
  * switched-off GPS or an upload that keeps failing shows up), plus the actions the trip screen needs.
  */
-export function useTracking(messId: string, tripId: string, tripStatus: string | undefined) {
+export function useTracking(messId: string, tripId: string, tripStatus: string | undefined, userId: string | null) {
   const [status, setStatus] = useState<TrackingStatus>(OFF);
   const [online, setOnline] = useState(true);
   // A refusal leaves no session behind, so it is remembered here to be shown (until the partner returns from settings).
@@ -29,12 +29,17 @@ export function useTracking(messId: string, tripId: string, tripStatus: string |
     await refresh();
   }, [refresh]);
 
-  const turnOn = useCallback(async (): Promise<TrackingMode> => {
-    const mode = await startTracking(messId, tripId);
-    setRefused(mode === "denied" || mode === "services-off" ? mode : null);
-    await refresh();
-    return mode;
-  }, [messId, tripId, refresh]);
+  /** `fresh`: the partner asked for it (a button), which lifts an earlier refusal; automatic restarts never do. */
+  const turnOn = useCallback(
+    async (fresh = false): Promise<TrackingMode> => {
+      if (!userId) return "off"; // who is signed in is not known yet: nothing may be tracked for "nobody"
+      const mode = await startTracking(messId, tripId, userId, { fresh });
+      setRefused(mode === "denied" || mode === "services-off" ? mode : null);
+      await refresh();
+      return mode;
+    },
+    [messId, tripId, userId, refresh],
+  );
 
   const turnOff = useCallback(async () => {
     await finishTracking();
@@ -75,7 +80,7 @@ export function useTracking(messId: string, tripId: string, tripStatus: string |
   // After an app restart a running trip resumes sharing by itself, but only if the permission is already there:
   // a permission dialog must never appear without the partner having asked for it.
   useEffect(() => {
-    if (tripStatus !== "ACTIVE" || status.mode !== "off" || refused) return;
+    if (tripStatus !== "ACTIVE" || status.mode !== "off" || refused || !userId) return;
     let cancelled = false;
     void getPermissionState().then(async (p) => {
       if (!cancelled && p.foreground) await turnOn();
@@ -83,7 +88,7 @@ export function useTracking(messId: string, tripId: string, tripStatus: string |
     return () => {
       cancelled = true;
     };
-  }, [tripStatus, status.mode, refused, turnOn]);
+  }, [tripStatus, status.mode, refused, userId, turnOn]);
 
   // A trip that is over must not keep the phone tracking.
   useEffect(() => {

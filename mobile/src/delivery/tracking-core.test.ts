@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { installFakeApi } from "../test/fake-api";
-import { flushQueue, recordFixes } from "./tracking-core";
-import { newSession, readSession, writeSession } from "./tracking-store";
+import { flushQueue, recordFixes, setNativeStop } from "./tracking-core";
+import { newSession, readRevoked, readSession, writeSession } from "./tracking-store";
 import type { RawFix } from "./location-queue";
 
 const TRIP = "11111111-1111-4111-8111-111111111111";
@@ -66,16 +66,6 @@ describe("uploading", () => {
     expect(fake).not.toHaveBeenCalled();
   });
 
-  it("keeps the queue and asks for a sign-in on 401", async () => {
-    await recordFixes([raw(10)]);
-    installFakeApi({ [PATH]: err(401, "UNAUTHENTICATED") });
-    expect(await flushQueue({ force: true })).toMatchObject({ outcome: "needs-login", pending: 1 });
-    expect((await readSession())?.needsLogin).toBe(true);
-    installFakeApi({ [PATH]: { body: { accepted: 1, duplicates: 0 } } });
-    expect(await flushQueue({ force: true })).toMatchObject({ outcome: "ok", pending: 0 });
-    expect((await readSession())?.needsLogin).toBe(false);
-  });
-
   it("drops only a batch the server will never accept (400) so it cannot block later fixes", async () => {
     await recordFixes([raw(10)]);
     installFakeApi({ [PATH]: err(400, "BAD_REQUEST") });
@@ -88,12 +78,82 @@ describe("uploading", () => {
     installFakeApi({ [PATH]: err(409, "DELIVERY_STATE") });
     const onStopped = jest.fn(async () => undefined);
     expect(await flushQueue({ force: true, onStopped })).toMatchObject({ outcome: "stopped" });
-    expect(onStopped).toHaveBeenCalled();
+    expect(onStopped).toHaveBeenCalledWith("trip-ended");
+    expect(await readSession()).toBeNull(); // a finished trip leaves nothing queued behind
+    expect(await readRevoked()).toBeNull(); // and it is not a refusal
   });
 
   it("a repeated upload is harmless: the server reports duplicates and the queue still empties", async () => {
     await recordFixes([raw(10)]);
     installFakeApi({ [PATH]: { body: { accepted: 0, duplicates: 1 } } });
     expect(await flushQueue({ force: true })).toMatchObject({ pending: 0 });
+  });
+});
+
+describe("when the server refuses this account (401 / 403)", () => {
+  const nativeStop = jest.fn(async () => undefined);
+  beforeEach(() => {
+    nativeStop.mockClear();
+    setNativeStop(nativeStop);
+  });
+
+  it.each([401, 403])("%s stops tracking at once, discards the whole queue and never sends it again", async (status) => {
+    await recordFixes([raw(30), raw(20), raw(10)]);
+    const { fake } = installFakeApi({ [PATH]: err(status, "NOPE") });
+    expect(await flushQueue({ force: true })).toMatchObject({ outcome: "unauthorized", pending: 0 });
+    expect(fake).toHaveBeenCalledTimes(1); // one refused attempt, no retry, no replay
+    expect(nativeStop).toHaveBeenCalledTimes(1); // the phone stops collecting, whoever asked for the flush
+    expect(await readSession()).toBeNull(); // queue and position are gone with the session
+    expect(await readRevoked()).toMatchObject({ tripId: TRIP });
+    // Nothing recorded afterwards is kept, and a later flush has nothing to send.
+    expect(await recordFixes([raw(1)])).toBe(false);
+    fake.mockClear();
+    expect(await flushQueue({ force: true })).toMatchObject({ outcome: "idle" });
+    expect(fake).not.toHaveBeenCalled();
+  });
+
+  it("a refusal after some batches were already accepted still discards the rest", async () => {
+    await recordFixes(Array.from({ length: 150 }, (_, i) => raw(500 - i)));
+    let calls = 0;
+    installFakeApi({ [PATH]: () => (++calls === 1 ? { body: { accepted: 100, duplicates: 0 } } : err(403)) });
+    expect(await flushQueue({ force: true })).toMatchObject({ outcome: "unauthorized", sent: 100, pending: 0 });
+    expect(await readSession()).toBeNull();
+  });
+
+  it.each([500, 503, 429, 408])("status %s is temporary: tracking continues and the queue is kept", async (status) => {
+    await recordFixes([raw(10)]);
+    installFakeApi({ [PATH]: err(status) });
+    expect(await flushQueue({ force: true })).toMatchObject({ outcome: "retry-later", pending: 1 });
+    expect((await readSession())?.queue.points).toHaveLength(1);
+    expect(nativeStop).not.toHaveBeenCalled();
+    expect(await readRevoked()).toBeNull();
+  });
+
+  it("no network is temporary: tracking continues and the queue is kept", async () => {
+    await recordFixes([raw(10)]);
+    globalThis.fetch = jest.fn(async () => {
+      throw new TypeError("Network request failed");
+    }) as unknown as typeof fetch;
+    expect(await flushQueue({ force: true })).toMatchObject({ outcome: "retry-later", pending: 1 });
+    expect((await readSession())?.queue.points).toHaveLength(1);
+    expect(nativeStop).not.toHaveBeenCalled();
+    expect(await readRevoked()).toBeNull();
+  });
+
+  it("a request that times out is temporary: tracking continues and the queue is kept", async () => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
+    try {
+      await recordFixes([raw(10)]);
+      // A server that never answers: the request only ends when the client's own 30 s timer aborts it.
+      globalThis.fetch = jest.fn((_url: unknown, init?: RequestInit) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))))) as unknown as typeof fetch;
+      const flushing = flushQueue({ force: true });
+      await jest.advanceTimersByTimeAsync(31_000);
+      expect(await flushing).toMatchObject({ outcome: "retry-later", pending: 1 });
+      expect((await readSession())?.queue.points).toHaveLength(1);
+      expect(nativeStop).not.toHaveBeenCalled();
+      expect(await readRevoked()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

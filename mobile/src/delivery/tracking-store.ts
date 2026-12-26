@@ -8,6 +8,8 @@ import { emptyQueue, type QueueState } from "./location-queue";
 export interface TrackingSession {
   messId: string;
   tripId: string;
+  /** Whose session this is. A different account never inherits it (missing in sessions written by older versions). */
+  userId?: string | null;
   queue: QueueState;
   /** When the last fix was taken / uploaded (ms since epoch), for the status line. */
   lastFixAt: number | null;
@@ -15,13 +17,11 @@ export interface TrackingSession {
   /** The newest fix, for the partner's own dot on the map. */
   lastPosition: { latitude: number; longitude: number } | null;
   failures: number;
-  /** The server said the session ended: uploads wait until the partner signs in again. */
-  needsLogin: boolean;
 }
 
 const KEY = "aaharvatika.delivery.tracking.v1";
 
-export const newSession = (messId: string, tripId: string): TrackingSession => ({ messId, tripId, queue: emptyQueue(), lastFixAt: null, lastUploadAt: null, lastPosition: null, failures: 0, needsLogin: false });
+export const newSession = (messId: string, tripId: string, userId: string | null = null): TrackingSession => ({ messId, tripId, userId, queue: emptyQueue(), lastFixAt: null, lastUploadAt: null, lastPosition: null, failures: 0 });
 
 /** Every read-modify-write goes through here one at a time: the location task and the screen both write. */
 let chain: Promise<unknown> = Promise.resolve();
@@ -49,3 +49,28 @@ export async function readSession(): Promise<TrackingSession | null> {
 
 export const writeSession = (s: TrackingSession) => AsyncStorage.setItem(KEY, JSON.stringify(s));
 export const clearSession = () => AsyncStorage.removeItem(KEY);
+
+/**
+ * The server refused this account's uploads (401/403) and tracking was stopped. Kept so the screen does not restart
+ * tracking by itself and can say why; it holds no positions. Cleared by an explicit "try again", a new sign-in, signing
+ * out, or the end of the trip.
+ */
+export interface RevokedMarker {
+  tripId: string;
+  userId: string | null;
+  at: number;
+}
+const REVOKED_KEY = "aaharvatika.delivery.tracking.revoked.v1";
+
+export async function readRevoked(): Promise<RevokedMarker | null> {
+  try {
+    const raw = await AsyncStorage.getItem(REVOKED_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as Partial<RevokedMarker> | null;
+    return v && typeof v.tripId === "string" ? { tripId: v.tripId, userId: typeof v.userId === "string" ? v.userId : null, at: typeof v.at === "number" ? v.at : 0 } : null;
+  } catch {
+    return null;
+  }
+}
+export const writeRevoked = (m: RevokedMarker) => AsyncStorage.setItem(REVOKED_KEY, JSON.stringify(m));
+export const clearRevoked = () => AsyncStorage.removeItem(REVOKED_KEY);
