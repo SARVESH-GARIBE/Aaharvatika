@@ -8,6 +8,7 @@ import type {
   IssuedLinkResponse,
   PublicAddressView,
   PublicTrackingView,
+  StudentDeliveryResponse,
   TripListResponse,
   TripView,
 } from "@aaharvatika/shared";
@@ -44,6 +45,11 @@ export const getPublicTracking = (token: string, signal?: AbortSignal) => api<Pu
 export const confirmReceipt = (token: string) => api<ConfirmReceiptResponse>(`${publicBase}/track/${encodeURIComponent(token)}/confirm`, { method: "POST", body: {} });
 export const getPublicAddress = (token: string, signal?: AbortSignal) => api<PublicAddressView>(`${publicBase}/address/${encodeURIComponent(token)}`, withSignal(signal));
 export const savePublicAddress = (token: string, body: DeliveryAddressInput) => api<PublicAddressView>(`${publicBase}/address/${encodeURIComponent(token)}`, { method: "PUT", body });
+
+// ── Student (signed in: the session says who they are; the server only ever answers about THEIR own delivery) ──
+const own = (messId: string) => `/student/messes/${encodeURIComponent(messId)}/delivery`;
+export const getOwnDelivery = (messId: string, signal?: AbortSignal) => api<StudentDeliveryResponse>(own(messId), withSignal(signal));
+export const confirmOwnReceipt = (messId: string, stopId: string) => api<ConfirmReceiptResponse>(`${own(messId)}/${encodeURIComponent(stopId)}/received`, { method: "POST", body: {} });
 
 /** The addresses the messwala shares: this site's own origin, so they work on any deployment. */
 export const absoluteUrl = (path: string) => `${window.location.origin}${path}`;

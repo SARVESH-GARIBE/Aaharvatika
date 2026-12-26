@@ -1,7 +1,7 @@
 import { ApiError } from "../api/client";
 import { uploadLocations } from "./api";
 import { ack, enqueue, nextBatch, retryDelayMs, verdictFor, type RawFix } from "./location-queue";
-import { locked, readSession, writeSession, type TrackingSession } from "./tracking-store";
+import { clearSession, locked, readSession, writeRevoked, writeSession, type TrackingSession } from "./tracking-store";
 
 /**
  * The part of tracking that is plain logic over storage and the API (no native module), so it can be tested without a
@@ -10,9 +10,23 @@ import { locked, readSession, writeSession, type TrackingSession } from "./track
 export interface FlushResult {
   sent: number;
   pending: number;
-  /** "stopped": the server says the trip is not running, so the session was ended. */
-  outcome: "idle" | "ok" | "retry-later" | "needs-login" | "stopped";
+  /**
+   * "stopped": the server says the trip is not running, so the session was ended.
+   * "unauthorized": the server refused this account (401/403): tracking stopped and the queue was discarded.
+   */
+  outcome: "idle" | "ok" | "retry-later" | "unauthorized" | "stopped";
 }
+
+export type StopReason = "trip-ended" | "unauthorized";
+
+/**
+ * What stops the phone's own location collection (the background task and the foreground watcher). It lives in
+ * tracking.ts, which needs this file, so it is registered from there rather than imported. A caller may pass its own.
+ */
+let nativeStop: (() => Promise<void>) | null = null;
+export const setNativeStop = (fn: () => Promise<void>) => {
+  nativeStop = fn;
+};
 
 /** Records fixes for the tracked trip. Returns false when no trip is being tracked (the fixes are then ignored). */
 export function recordFixes(raws: readonly RawFix[], now: number = Date.now()): Promise<boolean> {
@@ -33,7 +47,7 @@ export const inBackoff = (s: TrackingSession, now: number): boolean => s.failure
 let flushing: Promise<FlushResult> | null = null;
 
 /** Uploads queued fixes batch by batch until the queue is empty or one batch fails. One flush runs at a time. */
-export function flushQueue(options: { now?: () => number; force?: boolean; onStopped?: () => Promise<void> } = {}): Promise<FlushResult> {
+export function flushQueue(options: { now?: () => number; force?: boolean; onStopped?: (reason: StopReason) => Promise<void> } = {}): Promise<FlushResult> {
   if (flushing) return flushing;
   const now = options.now ?? Date.now;
   flushing = (async (): Promise<FlushResult> => {
@@ -49,7 +63,7 @@ export function flushQueue(options: { now?: () => number; force?: boolean; onSto
         await uploadLocations(s.messId, s.tripId, { points: batch });
         await locked(async () => {
           const cur = await readSession();
-          if (cur) await writeSession({ ...cur, queue: ack(cur.queue, batch), failures: 0, lastUploadAt: now(), needsLogin: false });
+          if (cur) await writeSession({ ...cur, queue: ack(cur.queue, batch), failures: 0, lastUploadAt: now() });
         });
         sent += batch.length;
       } catch (error) {
@@ -62,16 +76,24 @@ export function flushQueue(options: { now?: () => number; force?: boolean; onSto
           });
           continue;
         }
-        if (verdict === "stop-tracking") {
-          await options.onStopped?.();
-          return { sent, pending: 0, outcome: "stopped" };
+        if (verdict === "stop-tracking" || verdict === "unauthorized") {
+          const reason: StopReason = verdict === "unauthorized" ? "unauthorized" : "trip-ended";
+          // Discard the queue and the session FIRST, whoever called: nothing refused may be kept or sent again.
+          await locked(async () => {
+            const cur = await readSession();
+            if (cur && reason === "unauthorized") await writeRevoked({ tripId: cur.tripId, userId: cur.userId ?? null, at: now() });
+            await clearSession();
+          });
+          await (options.onStopped ?? (() => nativeStop?.()))(reason);
+          return { sent, pending: 0, outcome: reason === "unauthorized" ? "unauthorized" : "stopped" };
         }
+        // Only a failure that says nothing about permission (no network, timeout, 5xx, 429) keeps the queue.
         await locked(async () => {
           const cur = await readSession();
-          if (cur) await writeSession({ ...cur, failures: cur.failures + 1, lastUploadAt: now(), needsLogin: verdict === "needs-login" });
+          if (cur) await writeSession({ ...cur, failures: cur.failures + 1, lastUploadAt: now() });
         });
         const after = await readSession();
-        return { sent, pending: after?.queue.points.length ?? 0, outcome: verdict === "needs-login" ? "needs-login" : "retry-later" };
+        return { sent, pending: after?.queue.points.length ?? 0, outcome: "retry-later" };
       }
     }
   })().finally(() => {

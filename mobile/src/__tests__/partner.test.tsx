@@ -1,10 +1,11 @@
-import { fireEvent, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, waitFor } from "@testing-library/react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { resetLocationMocks } from "../test/native-mocks";
 import { installFakeApi, kitchenMe, messwalaMe } from "../test/fake-api";
 import { tree } from "../test/tree";
-import { readSession } from "../delivery/tracking-store";
+import { handleLocations } from "../delivery/tracking";
+import { newSession, readSession, writeSession } from "../delivery/tracking-store";
 
 const MESS = "m1";
 const partnerMe = { user: { id: "u9", email: "rider@test.dev", name: "Ravi Rider" }, memberships: [{ messId: MESS, messName: "Annapurna", messStatus: "ACTIVE", role: "DELIVERY_PARTNER" }] };
@@ -47,6 +48,117 @@ describe("roles", () => {
   });
 });
 
+const open0 = async (routes: Parameters<typeof installFakeApi>[0]) => {
+  const api = installFakeApi({ "GET /auth/me": { body: partnerMe }, ...routes });
+  applyOsrm();
+  await renderRouter(tree, { initialUrl: `/trip/t1?messId=${MESS}` });
+  return api;
+};
+
+/**
+ * Answers OSRM requests (and only those) in front of the fake backend. `null` = the routing server is down.
+ * It is applied by `open` AFTER the fake backend is installed, because installing that replaces `fetch`.
+ */
+let osrmLegs: { distance: number; duration: number }[] | null | undefined;
+const osrmAsked: string[] = [];
+function fakeOsrm(legs: { distance: number; duration: number }[] | null) {
+  process.env.EXPO_PUBLIC_OSRM_URL = "https://osrm.test";
+  osrmLegs = legs;
+  osrmAsked.length = 0;
+  return osrmAsked;
+}
+function applyOsrm() {
+  if (osrmLegs === undefined) return;
+  const legs = osrmLegs;
+  const backend = globalThis.fetch;
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    if (!url.startsWith("https://osrm.test/")) return backend(input as RequestInfo, init);
+    osrmAsked.push(url);
+    if (!legs) return new Response("{}", { status: 503 });
+    const body = { code: "Ok", routes: [{ distance: legs.reduce((a, l) => a + l.distance, 0), duration: legs.reduce((a, l) => a + l.duration, 0), legs, geometry: { type: "LineString", coordinates: [[73.8, 18.501], [73.8, 18.502]] } }] };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+}
+afterEach(() => {
+  delete process.env.EXPO_PUBLIC_OSRM_URL;
+  osrmLegs = undefined;
+});
+
+describe("a refused account on a running trip", () => {
+  it("says sharing stopped, does not restart by itself, and starts fresh only when the partner asks", async () => {
+    const { location } = require("../test/native-mocks");
+    await open0({
+      [`GET ${T}/t1`]: { body: trip("ACTIVE") },
+      [`POST ${T}/t1/locations`]: { status: 403, body: { error: { code: "FORBIDDEN", message: "no" } } },
+    });
+    // The screen resumes sharing for the signed-in partner by itself.
+    await waitFor(async () => expect((await readSession())?.userId).toBe("u9"), { timeout: 4000 });
+    expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
+
+    // The server refuses the first upload: everything stops and the queue is gone.
+    await handleLocations([{ coords: { latitude: 18.5, longitude: 73.8, accuracy: 8, speed: 3, heading: 10, altitude: 0, altitudeAccuracy: 0 }, timestamp: Date.now() }] as never);
+    expect(await readSession()).toBeNull();
+    expect(location.stopLocationUpdatesAsync).toHaveBeenCalled();
+    await screen.findByText(/Sharing stopped: this account is not allowed/, undefined, { timeout: 8000 });
+    expect(screen.getByText(/nothing is kept on the phone/)).toBeTruthy();
+
+    // It stays stopped: no automatic restart.
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => false);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(7000); // more than one full status poll
+    });
+    expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
+    expect(await readSession()).toBeNull();
+
+    // The partner asks again: a fresh session with an empty queue.
+    await fireEvent.press(screen.getByText("Try sharing again"));
+    await waitFor(async () => expect((await readSession())?.queue).toEqual({ nextSeq: 0, points: [] }));
+    expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(2);
+  }, 20_000);
+});
+
+describe("signing out while a trip is being tracked", () => {
+  it("uploads what is queued, then stops the location service and forgets the session, before the sign-out", async () => {
+    const { location } = require("../test/native-mocks");
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
+    const fix = { clientSeq: 0, latitude: 18.5, longitude: 73.8, accuracyM: 5, speedMps: null, headingDeg: null, recordedAt: new Date().toISOString() };
+    await writeSession({ ...newSession(MESS, "t1", "u9"), queue: { nextSeq: 1, points: [fix] } });
+    const { calls } = installFakeApi({
+      "GET /auth/me": { body: partnerMe },
+      [`GET ${T}`]: { body: { items: [] } },
+      [`POST ${T}/t1/locations`]: { body: { accepted: 1, duplicates: 0 } },
+      "POST /auth/logout": { status: 204 },
+    });
+    await renderRouter(tree, { initialUrl: "/trips" });
+    await fireEvent.press(await screen.findByText("Sign out"));
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /auth/logout")).toBe(true));
+    const order = calls.map((c) => c.key);
+    expect(order.indexOf(`POST ${T}/t1/locations`)).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf(`POST ${T}/t1/locations`)).toBeLessThan(order.indexOf("POST /auth/logout"));
+    expect(location.stopLocationUpdatesAsync).toHaveBeenCalled();
+    expect(await readSession()).toBeNull();
+  });
+  it("still signs out, and still stops tracking, when the upload cannot be made (offline)", async () => {
+    const { location } = require("../test/native-mocks");
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
+    const fix = { clientSeq: 0, latitude: 18.5, longitude: 73.8, accuracyM: 5, speedMps: null, headingDeg: null, recordedAt: new Date().toISOString() };
+    await writeSession({ ...newSession(MESS, "t1", "u9"), queue: { nextSeq: 1, points: [fix] } });
+    const { calls } = installFakeApi({
+      "GET /auth/me": { body: partnerMe },
+      [`GET ${T}`]: { body: { items: [] } },
+      [`POST ${T}/t1/locations`]: { status: 503, body: { error: { code: "DOWN", message: "down" } } },
+      "POST /auth/logout": { status: 204 },
+    });
+    await renderRouter(tree, { initialUrl: "/trips" });
+    await fireEvent.press(await screen.findByText("Sign out"));
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /auth/logout")).toBe(true));
+    expect(location.stopLocationUpdatesAsync).toHaveBeenCalled();
+    expect(await readSession()).toBeNull();
+  });
+});
+
 describe("trip list", () => {
   it("shows the running trip first with its stop count", async () => {
     installFakeApi({ "GET /auth/me": { body: partnerMe }, [`GET ${T}`]: { body: { items: [{ ...trip("COMPLETED"), id: "t0" }, trip("ACTIVE")] } } });
@@ -59,6 +171,7 @@ describe("trip list", () => {
 describe("trip screen", () => {
   const open = async (routes: Parameters<typeof installFakeApi>[0]) => {
     const api = installFakeApi({ "GET /auth/me": { body: partnerMe }, ...routes });
+    applyOsrm();
     await renderRouter(tree, { initialUrl: `/trip/t1?messId=${MESS}` });
     return api;
   };
@@ -72,6 +185,47 @@ describe("trip screen", () => {
     expect(screen.getByText(/OpenStreetMap contributors/)).toBeTruthy();
     expect(screen.getByText(/Straight-line guide/)).toBeTruthy();
     expect(screen.getByText("Start trip")).toBeTruthy();
+  });
+
+  it("shows where to pick the meals up, using the mess the partner delivers for", async () => {
+    await open({ [`GET ${T}/t1`]: { body: trip("PLANNED") } });
+    await screen.findByText("Pick up from");
+    expect(screen.getByText("Annapurna")).toBeTruthy();
+  });
+
+  it("draws the road route before the trip starts but gives no time: it does not know where the partner is yet", async () => {
+    const asked = fakeOsrm([{ distance: 1200, duration: 1500 }]);
+    await open({ [`GET ${T}/t1`]: { body: trip("PLANNED") } });
+    await screen.findByText("Road route about 1.2 km");
+    expect(asked[0]).toContain("/route/v1/driving/73.8,18.501;73.8,18.502");
+    expect(screen.queryByText(/for all stops by road/)).toBeNull();
+    expect(screen.queryByText(/away by road/)).toBeNull();
+  });
+
+  it("falls back to a straight-line guide with no invented time when the routing server is down", async () => {
+    fakeOsrm(null);
+    await open({ [`GET ${T}/t1`]: { body: trip("PLANNED") } });
+    await screen.findByText(/Road route unavailable right now/);
+    expect(screen.queryByText(/for all stops by road/)).toBeNull();
+    expect(screen.getByText("Start trip")).toBeTruthy();
+  });
+
+  it("on a running trip shows the time to the next stop from the partner's own position, and when the last position was taken", async () => {
+    fakeOsrm([{ distance: 800, duration: 290 }, { distance: 400, duration: 200 }]);
+    await writeSession({ ...newSession(MESS, "t1", "u9"), lastPosition: { latitude: 18.5, longitude: 73.8 }, lastFixAt: Date.now() - 30_000 });
+    await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") } });
+    await screen.findByText("About 5 min away by road (estimate, no traffic)");
+    expect(screen.getByText(/About 9 min for all stops by road \(estimate, no traffic\)/)).toBeTruthy();
+    expect(screen.getByText(/Last position taken 30 sec ago/)).toBeTruthy();
+  });
+
+  it("gives no road time from an old position, though the route is still drawn", async () => {
+    fakeOsrm([{ distance: 800, duration: 290 }, { distance: 400, duration: 200 }]);
+    await writeSession({ ...newSession(MESS, "t1", "u9"), lastPosition: { latitude: 18.5, longitude: 73.8 }, lastFixAt: Date.now() - 10 * 60_000 });
+    await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") } });
+    await screen.findByText("Road route about 1.2 km");
+    expect(screen.queryByText(/away by road/)).toBeNull();
+    expect(screen.queryByText(/for all stops by road/)).toBeNull();
   });
 
   it("starts the trip, then shares the location and says exactly how", async () => {

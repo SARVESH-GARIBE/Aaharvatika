@@ -1,6 +1,7 @@
 import { useIsFocused } from "expo-router";
 import { RefreshControl, ScrollView, Text } from "react-native";
 import { describeError } from "../lib/errors";
+import { formatAgo } from "../delivery/routing";
 import { formatBusinessDate } from "../lib/time";
 import { Body, Button, Card, EmptyState, ErrorState, Pill, Splash } from "../ui/components";
 import { colors, space } from "../ui/theme";
@@ -32,6 +33,7 @@ export default function StudentDeliveryScreen() {
             {d.status === "ON_THE_WAY" && d.stopsAhead !== null && d.stopsAhead > 0 ? <Text style={{ color: colors.muted }}>{`${d.stopsAhead} ${d.stopsAhead === 1 ? "delivery" : "deliveries"} before yours`}</Text> : null}
             {d.status === "ON_THE_WAY" && d.eta ? <Text style={{ fontSize: 20, fontWeight: "700", color: colors.charcoal }}>{`About ${d.eta.minutes} min (estimate)`}</Text> : null}
             {d.status === "ON_THE_WAY" && !d.eta && d.etaUnavailableReason && ETA_REASON[d.etaUnavailableReason] ? <Text style={{ color: colors.muted }}>{ETA_REASON[d.etaUnavailableReason]}</Text> : null}
+            {d.status === "ON_THE_WAY" && d.partnerLocation ? <Text style={{ color: colors.muted }}>{`Location updated ${formatAgo(d.partnerLocation.ageSeconds)}`}</Text> : null}
             {d.status === "ON_THE_WAY" && !d.partnerLocation ? <Text style={{ color: colors.muted }}>The partner's live position is not available right now.</Text> : null}
           </Card>
           {d.status === "ON_THE_WAY" || d.status === "NOT_STARTED" ? <StudentMap partner={d.partnerLocation} destination={d.destination} /> : null}

@@ -1,8 +1,8 @@
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { Linking } from "react-native";
-import { flushQueue, recordFixes } from "./tracking-core";
-import { clearSession, locked, newSession, readSession, writeSession } from "./tracking-store";
+import { flushQueue, recordFixes, setNativeStop } from "./tracking-core";
+import { clearRevoked, clearSession, locked, newSession, readRevoked, readSession, writeSession } from "./tracking-store";
 import type { RawFix } from "./location-queue";
 
 export const LOCATION_TASK = "aaharvatika-delivery-location";
@@ -18,7 +18,9 @@ export type TrackingMode =
   /** Location permission is denied (or was taken back). */
   | "denied"
   /** Location is switched off on the phone. */
-  | "services-off";
+  | "services-off"
+  /** The server refused this account's uploads (401/403): tracking was stopped and the queue discarded. */
+  | "unauthorized";
 
 export interface PermissionState {
   foreground: boolean;
@@ -59,8 +61,13 @@ const toRaw = (l: Location.LocationObject): RawFix => ({
 /** Called by the location task and by the foreground watcher with whatever the system delivered. */
 export async function handleLocations(locations: readonly Location.LocationObject[]): Promise<void> {
   if (locations.length === 0) return;
-  if (!(await recordFixes(locations.map(toRaw)))) return;
-  await flushQueue({ onStopped: stopTracking });
+  if (!(await recordFixes(locations.map(toRaw)))) {
+    // A fix arrived but nobody is being tracked: the session ended while the system kept the service running (or a stop
+    // failed). Stop it now rather than keep collecting positions that are thrown away.
+    if (!(await readSession())) await stopNative();
+    return;
+  }
+  await flushQueue();
 }
 
 /**
@@ -68,7 +75,13 @@ export async function handleLocations(locations: readonly Location.LocationObjec
  * The foreground-service notification ("Aaharvatika is sharing your location for this delivery") is what keeps
  * Android from stopping the app while the screen is off. It is a requirement of the system, not decoration.
  */
-export async function startTracking(messId: string, tripId: string): Promise<TrackingMode> {
+export async function startTracking(messId: string, tripId: string, userId: string, options: { fresh?: boolean } = {}): Promise<TrackingMode> {
+  // `fresh` is the partner pressing the button: it lifts a refusal. Anything automatic must not restart refused tracking.
+  if (options.fresh) await clearRevoked();
+  else {
+    const revoked = await readRevoked();
+    if (revoked && revoked.tripId === tripId && revoked.userId === userId) return "unauthorized";
+  }
   if (!(await Location.hasServicesEnabledAsync())) return "services-off";
   let perm = await getPermissionState();
   if (!perm.foreground) perm = await requestTrackingPermissions();
@@ -76,8 +89,9 @@ export async function startTracking(messId: string, tripId: string): Promise<Tra
 
   await locked(async () => {
     const existing = await readSession();
-    // The same trip keeps its queue (and clientSeq counter) across a restart; a different trip starts fresh.
-    if (!existing || existing.tripId !== tripId || existing.messId !== messId) await writeSession(newSession(messId, tripId));
+    // The same trip, for the same account, keeps its queue (and clientSeq counter) across a restart; a different trip or
+    // a different account starts fresh and never inherits what the other left behind.
+    if (!existing || existing.tripId !== tripId || existing.messId !== messId || (existing.userId ?? null) !== userId) await writeSession(newSession(messId, tripId, userId));
   });
 
   if (perm.background) {
@@ -116,23 +130,63 @@ async function stopForegroundWatcher() {
   watcher = null;
 }
 
-/** Stops everything and forgets the session. Fixes not yet uploaded are flushed first (one try) so a finished trip loses none. */
-export async function stopTracking(): Promise<void> {
+/** Stops the phone collecting positions: the foreground watcher and the background task. Tries twice; never throws. */
+export async function stopNative(): Promise<void> {
   await stopForegroundWatcher();
-  try {
-    if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
-  } catch {
-    // Already stopped.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+      return;
+    } catch {
+      // Try once more; if it still fails, the next fix that arrives finds no session and stops the task (handleLocations).
+    }
   }
+}
+setNativeStop(stopNative);
+
+/** Stops everything and forgets the session and its queue. A refusal marker (if any) is kept: see clearRevoked. */
+export async function stopTracking(): Promise<void> {
+  await stopNative();
   await clearSession();
 }
 
-/** Ends a trip's tracking after one last upload attempt. */
+/** Ends a trip's tracking after one last upload attempt, so a finished trip loses none. */
 export async function finishTracking(): Promise<void> {
   try {
     await flushQueue({ force: true });
   } finally {
     await stopTracking();
+    await clearRevoked();
+  }
+}
+
+/**
+ * Called when someone signs in. A refusal from an earlier sign-in is forgotten, and a tracking session that belongs to
+ * another account is thrown away with its queue, so the new account starts clean and can never upload (or see) it.
+ */
+export async function prepareForSignIn(userId: string): Promise<void> {
+  try {
+    await clearRevoked();
+    const s = await readSession();
+    if (s && (s.userId ?? null) !== userId) await stopTracking();
+  } catch {
+    // Signing in must never fail because of tracking housekeeping.
+  }
+}
+
+/**
+ * Signing out ends tracking for good: the phone must not keep collecting a signed-out person's position. One bounded
+ * attempt to upload what is queued comes first (the session cookie is still valid at that moment); anything that does
+ * not make it is discarded with the session. Never throws and never delays the sign-out by more than `timeoutMs`.
+ */
+export async function stopForSignOut(timeoutMs = 4_000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([flushQueue({ force: true }).catch(() => undefined), new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs)))]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    await stopTracking().catch(() => undefined);
+    await clearRevoked().catch(() => undefined);
   }
 }
 
@@ -141,16 +195,18 @@ export interface TrackingStatus {
   pending: number;
   lastFixAt: number | null;
   lastUploadAt: number | null;
-  needsLogin: boolean;
   position: { latitude: number; longitude: number } | null;
 }
 
 /** Reads the real state from the system and storage each time, so a revoked permission is noticed. */
 /** `tripId` set: a session for another trip counts as "off" for this one. */
 export async function readTrackingStatus(tripId?: string): Promise<TrackingStatus> {
-  const s = await readSession();
-  const base = { pending: s?.queue.points.length ?? 0, lastFixAt: s?.lastFixAt ?? null, lastUploadAt: s?.lastUploadAt ?? null, needsLogin: s?.needsLogin ?? false, position: s?.lastPosition ?? null };
-  if (!s || (tripId && s.tripId !== tripId)) return { mode: "off", ...base };
+  // Read together: this runs every few seconds, and a refusal marker is only needed when there is no session.
+  const [s, revoked] = await Promise.all([readSession(), readRevoked()]);
+  const base = { pending: s?.queue.points.length ?? 0, lastFixAt: s?.lastFixAt ?? null, lastUploadAt: s?.lastUploadAt ?? null, position: s?.lastPosition ?? null };
+  if (!s || (tripId && s.tripId !== tripId)) {
+    return { mode: !s && revoked && (!tripId || revoked.tripId === tripId) ? "unauthorized" : "off", ...base };
+  }
   if (!(await Location.hasServicesEnabledAsync())) return { mode: "services-off", ...base };
   const perm = await getPermissionState();
   if (!perm.foreground) return { mode: "denied", ...base };
@@ -169,6 +225,8 @@ export function describeMode(mode: TrackingMode): { text: string; tone: "success
       return { text: "Location is not allowed. Students cannot see you", tone: "danger" };
     case "services-off":
       return { text: "Location is switched off on this phone", tone: "danger" };
+    case "unauthorized":
+      return { text: "Sharing stopped: this account is not allowed to share this trip", tone: "danger" };
     default:
       return { text: "Not sharing your location", tone: "neutral" };
   }

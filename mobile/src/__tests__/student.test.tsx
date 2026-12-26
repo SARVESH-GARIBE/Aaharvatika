@@ -161,6 +161,28 @@ describe("student delivery", () => {
     await screen.findByText("About 12 min (estimate)");
     expect(screen.getByText("1 delivery before yours")).toBeTruthy();
   });
+  it("shows when the partner's position was last updated", async () => {
+    installFakeApi({ ...base, "GET /student/messes/m1/delivery": view({ partnerLocation: { latitude: 18.5, longitude: 73.8, ageSeconds: 90 } }) });
+    await renderRouter(tree, { initialUrl: "/student-delivery" });
+    await screen.findByText("Location updated 2 min ago");
+  });
+  it("draws the road route to the student's address when a routing server is set up, and says so when it is not", async () => {
+    installFakeApi({ ...base, "GET /student/messes/m1/delivery": view() });
+    await renderRouter(tree, { initialUrl: "/student-delivery" });
+    await screen.findByText(/Road routes are not set up/);
+    process.env.EXPO_PUBLIC_OSRM_URL = "https://osrm.test";
+    try {
+      const backend = globalThis.fetch;
+      globalThis.fetch = (async (input: unknown, init?: RequestInit) =>
+        String(input).startsWith("https://osrm.test/")
+          ? new Response(JSON.stringify({ code: "Ok", routes: [{ distance: 2300, duration: 400, legs: [], geometry: { type: "LineString", coordinates: [[73.8, 18.5], [73.81, 18.51]] } }] }), { status: 200 })
+          : backend(input as RequestInfo, init)) as typeof fetch;
+      await renderRouter(tree, { initialUrl: "/student-delivery" });
+      await screen.findByText("Road route about 2.3 km");
+    } finally {
+      delete process.env.EXPO_PUBLIC_OSRM_URL;
+    }
+  });
   it("explains why there is no estimate instead of inventing one", async () => {
     installFakeApi({ ...base, "GET /student/messes/m1/delivery": view({ eta: null, etaUnavailableReason: "STALE_LOCATION", partnerLocation: null }) });
     await renderRouter(tree, { initialUrl: "/student-delivery" });

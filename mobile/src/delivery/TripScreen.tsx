@@ -1,27 +1,36 @@
-import { DELAY_REASONS, type DelayReason, type PartnerStopView } from "@aaharvatika/shared";
+import { DELAY_REASONS, type DelayReason, type PartnerStopView, type PartnerTripView } from "@aaharvatika/shared";
 import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useMe } from "../auth/auth.hooks";
 import { describeError } from "../lib/errors";
 import { formatDay } from "../lib/format";
 import { Body, Button, Card, Chip, ErrorState, Field, Pill, SectionTitle, Sheet, Splash, StaleBanner } from "../ui/components";
 import { colors, radius, space, type as t } from "../ui/theme";
 import { useEndTrip, useMarkDelivered, useMyTrip, useReportDelay, useStartTrip } from "./queries";
 import { describeMode, isStaleFix, openPhoneSettings, requestTrackingPermissions } from "./tracking";
+import { formatAgo } from "./routing";
 import { TripMap } from "./TripMap";
 import { useTracking } from "./useTracking";
+import { useTripRoute } from "./useTripRoute";
 import { DELAY_LABEL, isPending, nextStop, orderedStops, plural, progress, STOP_STATUS, TRIP_STATUS } from "./view";
+
+const EMPTY_TRIP: PartnerTripView = { id: "", serviceDate: "", status: "PLANNED", startedAt: null, endedAt: null, stops: [] };
 
 /** One trip: where to go, what to do at each stop, and whether the phone is sharing its position. */
 export function TripScreen({ messId, tripId }: { messId: string; tripId: string }) {
   const q = useMyTrip(messId, tripId);
   const trip = q.data;
-  const tracking = useTracking(messId, tripId, trip?.status);
+  const me = useMe().data;
+  const tracking = useTracking(messId, tripId, trip?.status, me?.user.id ?? null);
   const start = useStartTrip(messId, tripId);
   const end = useEndTrip(messId, tripId);
   const deliver = useMarkDelivered(messId, tripId);
   const [delaySheet, setDelaySheet] = useState(false);
   const [endSheet, setEndSheet] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const messName = me?.memberships.find((m) => m.messId === messId)?.messName ?? null;
+  const fresh = tracking.status.lastFixAt !== null && !isStaleFix(tracking.status.lastFixAt, Date.now());
+  const route = useTripRoute(trip ?? EMPTY_TRIP, tracking.status.position, fresh);
 
   if (q.isPending) return <Splash />;
   if (!trip) return <ErrorState title="Could not load this trip" message={describeError(q.error).message} requestId={describeError(q.error).requestId ?? null} onRetry={() => void q.refetch()} />;
@@ -41,7 +50,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
       // Ask for location first: a trip that cannot be seen is better started knowingly than silently.
       await requestTrackingPermissions();
       await start.mutateAsync();
-      await tracking.turnOn();
+      await tracking.turnOn(true);
     } catch (e) {
       fail(e);
     }
@@ -73,20 +82,27 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
         </View>
         <Text style={s.muted}>{`${p.done} of ${plural(p.total, "stop")} delivered`}</Text>
 
+        {messName && trip.status !== "COMPLETED" && trip.status !== "CANCELLED" ? (
+          <Card title="Pick up from" label="Pickup point">
+            <Text style={s.name}>{messName}</Text>
+            <Text style={s.muted}>Collect the meals here, then deliver the stops below in order.</Text>
+          </Card>
+        ) : null}
+
         <TrackingCard
+          lastFixAt={tracking.status.lastFixAt}
           trackingText={mode.text}
           tone={mode.tone}
           mode={tracking.status.mode}
           pending={tracking.status.pending}
           online={tracking.online}
           stale={stale}
-          needsLogin={tracking.status.needsLogin}
           tripActive={trip.status === "ACTIVE"}
-          onTurnOn={() => void tracking.turnOn()}
+          onTurnOn={() => void tracking.turnOn(true)}
           onSync={() => void tracking.syncNow()}
         />
 
-        {trip.status === "ACTIVE" || trip.status === "PLANNED" ? <TripMap trip={trip} position={tracking.status.position} /> : null}
+        {trip.status === "ACTIVE" || trip.status === "PLANNED" ? <TripMap trip={trip} position={tracking.status.position} positionFresh={fresh} /> : null}
 
         {actionError ? <Body tone="error">{actionError}</Body> : null}
 
@@ -97,6 +113,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
             <Text style={s.name}>{next.studentName}</Text>
             <Text style={s.address}>{next.address}</Text>
             {next.instructions ? <Text style={s.note}>{`Note: ${next.instructions}`}</Text> : null}
+            {route.times.nextMin !== null ? <Text style={s.note}>{`About ${route.times.nextMin} min away by road (estimate, no traffic)`}</Text> : null}
             <Button label="Mark delivered" onPress={() => onDeliver(next)} busy={deliver.isPending && deliver.variables === next.id} />
           </Card>
         ) : null}
@@ -140,18 +157,20 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
   );
 }
 
-function TrackingCard(props: { trackingText: string; tone: "success" | "warning" | "danger" | "neutral"; mode: string; pending: number; online: boolean; stale: boolean; needsLogin: boolean; tripActive: boolean; onTurnOn: () => void; onSync: () => void }) {
+function TrackingCard(props: { lastFixAt: number | null; trackingText: string; tone: "success" | "warning" | "danger" | "neutral"; mode: string; pending: number; online: boolean; stale: boolean; tripActive: boolean; onTurnOn: () => void; onSync: () => void }) {
   const denied = props.mode === "denied" || props.mode === "services-off";
   return (
     <Card title="Location sharing" label="Location sharing status">
       <Pill text={props.trackingText} tone={props.tone} />
+      {props.tripActive && props.mode !== "off" ? <Text style={s.muted}>{props.lastFixAt ? `Last position taken ${formatAgo((Date.now() - props.lastFixAt) / 1000)}` : "Waiting for the first GPS position…"}</Text> : null}
       {!props.online ? <Text style={s.warn}>No internet. Your position is saved on this phone and sent when you are back online.</Text> : null}
       {props.pending > 0 ? <Text style={s.muted}>{`${plural(props.pending, "position")} waiting to be sent`}</Text> : null}
       {props.stale ? <Text style={s.warn}>No new GPS position for a while. Check that location is on and you have a clear sky view.</Text> : null}
-      {props.needsLogin ? <Text style={s.warn}>Your sign-in has expired, so positions are not being sent. Sign out and sign in again; nothing saved is lost.</Text> : null}
       {props.mode === "foreground-only" ? <Text style={s.muted}>Keep this screen open. To share with the screen off, set Location to “Allow all the time” in phone settings.</Text> : null}
       {denied ? <Button label="Open phone settings" variant="secondary" onPress={() => void openPhoneSettings()} /> : null}
+      {props.mode === "unauthorized" ? <Text style={s.warn}>The server did not accept your location for this trip, so sharing stopped and nothing is kept on the phone. If this is a mistake, ask your mess, then try again.</Text> : null}
       {props.tripActive && props.mode === "off" ? <Button label="Share my location" onPress={props.onTurnOn} /> : null}
+      {props.tripActive && props.mode === "unauthorized" ? <Button label="Try sharing again" variant="secondary" onPress={props.onTurnOn} /> : null}
       {props.pending > 0 && props.online ? <Button label="Send now" variant="secondary" onPress={props.onSync} /> : null}
     </Card>
   );

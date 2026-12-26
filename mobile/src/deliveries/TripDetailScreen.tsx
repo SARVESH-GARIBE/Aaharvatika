@@ -56,7 +56,7 @@ export default function TripDetailScreen() {
         <Text style={{ color: colors.muted }}>{formatBusinessDate(t.serviceDate)}</Text>
         {last ? <Text style={{ color: last.stale ? colors.warning700 : colors.success600, fontWeight: "600" }}>{last.stale ? `Last seen ${Math.max(1, Math.round(last.ageSeconds / 60))} min ago (not live)` : "Live position"}</Text> : <Text style={{ color: colors.muted }}>No position received yet.</Text>}
       </Card>
-      <TripMap trip={mapTrip} position={last ? { latitude: last.latitude, longitude: last.longitude } : null} />
+      <TripMap trip={mapTrip} position={last ? { latitude: last.latitude, longitude: last.longitude } : null} positionFresh={last ? !last.stale : false} />
       {confirm.isError || cancel.isError || complete.isError || reopen.isError ? <Body tone="error">{describeError(confirm.error ?? cancel.error ?? complete.error ?? reopen.error).message}</Body> : null}
       {[...t.stops].sort((a, b) => a.sequence - b.sequence).map((s) => (
         <Card key={s.id} label={`Stop ${s.sequence} ${s.studentName}`}>

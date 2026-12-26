@@ -5,6 +5,7 @@ import { Button } from "../../components/ui/Button";
 import { LogoMark } from "../../components/ui/icons";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useLogout } from "../../features/auth/auth.hooks";
+import { StudentDelivery } from "../../features/delivery/StudentDelivery";
 import { useStudentMe } from "../../features/student-auth/student-auth.hooks";
 import { describeError } from "../../lib/errors";
 
@@ -38,6 +39,7 @@ export function StudentHomePage() {
       {memberships.length === 0 ? (
         <Alert tone="info" title="No active mess">You are not an active student of any mess right now. Ask your mess to check your number.</Alert>
       ) : chosen ? (
+        <>
         <section aria-label="Your mess" className="rounded-2xl border border-[#efe6da] bg-white p-5 shadow-card">
           <p className="text-sm text-stone-600">Namaste{chosen.displayName ? `, ${chosen.displayName}` : ""}!</p>
           <h1 className="mt-1 text-xl font-semibold">Welcome to {chosen.messName}</h1>
@@ -46,6 +48,8 @@ export function StudentHomePage() {
             <button type="button" className="mt-4 text-sm font-medium text-brand-700 underline-offset-4 hover:underline" onClick={() => setParams({}, { replace: true })}>Switch mess</button>
           ) : null}
         </section>
+        <StudentDelivery key={chosen.messId} messId={chosen.messId} />
+        </>
       ) : (
         <section aria-label="Choose your mess" className="space-y-3">
           <h1 className="text-xl font-semibold">Choose your mess</h1>
