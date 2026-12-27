@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeAll, describe, expect, it } from "vitest";
 import { fail, MESS_A, ok, signedIn } from "../../test/fake-api";
 import { renderApp } from "../../test/render";
 
@@ -11,6 +11,18 @@ const scan = {
 };
 /** A rupee receipt that does not say how it was paid: the form labels are in rupees. */
 const rupees = { ...scan, fields: { spentOn: "MISSING", paymentMethod: "MISSING" }, draft: { ...scan.draft, currency: "INR", paymentMethod: null, check: [] } };
+
+beforeAll(() => {
+  URL.createObjectURL = () => "blob:preview";
+  URL.revokeObjectURL = () => undefined;
+});
+
+/** Choose a picture (it is previewed first), then confirm it to have it read. */
+async function pickAndRead(user: ReturnType<typeof renderApp>["user"], file: File) {
+  const input = screen.queryByLabelText("Receipt photo") ?? (await screen.findByLabelText("Receipt photo"));
+  await user.upload(input, file);
+  await user.click(await screen.findByRole("button", { name: "Read this receipt" }));
+}
 
 function setup() {
   const api = signedIn();
@@ -25,7 +37,7 @@ describe("expenses", () => {
     const api = setup();
     api.on("POST", M, fail(409, "POSSIBLE_DUPLICATE"));
     const { user } = renderApp(`/m/${MESS_A}/expenses`);
-    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo"], "r.jpg", { type: "image/jpeg" }));
     const form = within(await screen.findByRole("region", { name: "New expense" }));
     expect((form.getByLabelText("Vendor") as HTMLInputElement).value).toBe("Shree Ganesh Traders");
     expect((form.getByLabelText("Date") as HTMLInputElement).value).toBe(""); // not read, so not guessed
@@ -55,26 +67,26 @@ describe("expenses", () => {
     const api = setup();
     api.on("POST", `${M}/receipts`, ok({ ...scan, status: "LOW_QUALITY", warnings: ["Could not be read clearly, so left blank: total. Please enter it yourself, or upload a sharper photo."], fields: { totalPaise: "UNREAD" }, draft: { ...scan.draft, totalPaise: null, check: [], unread: ["totalPaise"] } }, 201));
     const { user } = renderApp(`/m/${MESS_A}/expenses`);
-    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo"], "r.jpg", { type: "image/jpeg" }));
     const form = within(await screen.findByRole("region", { name: "New expense" }));
     expect((form.getByLabelText(/^Total/) as HTMLInputElement).value).toBe(""); // not read reliably, so not filled
     expect(form.getByText("Could not be read clearly. Please enter it yourself.")).toBeTruthy();
 
     // A clearer photo is tried; this one cannot be read at all: nothing is added and the person is told plainly.
     api.on("POST", `${M}/receipts`, ok({ receiptId: "r2", status: "FAILED", warnings: [SAID], duplicateExpenseId: null, fields: { vendor: "MISSING", spentOn: "MISSING", totalPaise: "MISSING", paymentMethod: "MISSING" }, draft: { vendor: null, spentOn: null, currency: null, taxPaise: null, totalPaise: null, lines: [], invoiceNumber: null, gstin: null, paymentMethod: null, category: null, check: [], unread: [] } }, 201));
-    await user.upload(screen.getByLabelText("Receipt photo"), new File(["photo2"], "r2.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo2"], "r2.jpg", { type: "image/jpeg" }));
     expect(await screen.findByText(SAID)).toBeTruthy();
     expect(screen.getByText("This bill could not be read")).toBeTruthy();
     const again = within(screen.getByRole("region", { name: "New expense" }));
     expect((again.getByLabelText("Vendor") as HTMLInputElement).value).toBe("");
     expect((again.getByLabelText(/^Total/) as HTMLInputElement).value).toBe("");
     expect(again.queryByText("Could not be read clearly. Please enter it yourself.")).toBeNull();
-    expect(screen.getByRole("button", { name: "Try another photo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retake photo" })).toBeTruthy();
   });
   it("flags what could not be read, fills the rest, and clears a flag once the person has dealt with it", async () => {
     setup().on("POST", `${M}/receipts`, ok(rupees, 201));
     const { user } = renderApp(`/m/${MESS_A}/expenses`);
-    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo"], "r.jpg", { type: "image/jpeg" }));
     const form = within(await screen.findByRole("region", { name: "New expense" }));
     expect((form.getByLabelText("Total (₹)") as HTMLInputElement).value).toBe("1800.00");
     expect(form.getByLabelText("Date").getAttribute("aria-describedby")).toBe("expense-date-flag");
@@ -90,7 +102,7 @@ describe("expenses", () => {
     const api = setup();
     api.on("POST", `${M}/receipts`, ok({ ...scan, status: "OK", warnings: [], fields: { totalPaise: "CHECK" }, draft: { ...scan.draft, spentOn: "2026-12-12", paymentMethod: "UPI" } }, 201));
     const { user } = renderApp(`/m/${MESS_A}/expenses`);
-    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo"], "r.jpg", { type: "image/jpeg" }));
     const form = within(await screen.findByRole("region", { name: "New expense" }));
     expect((form.getByLabelText("Payment method") as HTMLSelectElement).value).toBe("UPI");
     expect((form.getByLabelText("Date") as HTMLInputElement).value).toBe("2026-12-12");
@@ -102,7 +114,7 @@ describe("expenses", () => {
     const api = setup();
     api.on("POST", `${M}/receipts`, ok({ receiptId: "r2", status: "FAILED", duplicateExpenseId: null, fields: { vendor: "MISSING", spentOn: "MISSING", totalPaise: "MISSING", paymentMethod: "MISSING" }, warnings: ["Reading the photo took too long. Enter the details yourself; the photo will be kept with the expense."], draft: { vendor: null, spentOn: null, taxPaise: null, totalPaise: null, paymentMethod: null, lines: [] } }, 201));
     const { user } = renderApp(`/m/${MESS_A}/expenses`);
-    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo"], "r.jpg", { type: "image/jpeg" }));
     const form = within(await screen.findByRole("region", { name: "New expense" }));
     expect(screen.getByText("This bill could not be read")).toBeTruthy();
     expect(form.getByText(/took too long/)).toBeTruthy();
@@ -114,7 +126,7 @@ describe("expenses", () => {
     const api = setup();
     api.on("POST", `${M}/receipts`, fail(503, "OCR_BUSY"));
     const { user } = renderApp(`/m/${MESS_A}/expenses`);
-    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo"], "r.jpg", { type: "image/jpeg" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "New expense" })).toBeNull();
   });
@@ -123,13 +135,13 @@ describe("expenses", () => {
     const api = setup();
     api.on("POST", `${M}/receipts`, ok(rupees, 201));
     const { user } = renderApp(`/m/${MESS_A}/expenses`);
-    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo"], "r.jpg", { type: "image/jpeg" }));
     let form = within(await screen.findByRole("region", { name: "New expense" }));
     const vendor = form.getByLabelText("Vendor") as HTMLInputElement;
     await user.clear(vendor);
     await user.type(vendor, "My own vendor name");
     api.on("POST", `${M}/receipts`, ok({ ...scan, receiptId: "r2", warnings: [], fields: {}, draft: { ...rupees.draft, vendor: "Other Shop", spentOn: "2026-12-10", totalPaise: 25000, paymentMethod: "CARD", lines: [] } }, 201));
-    await user.upload(screen.getByLabelText("Receipt photo"), new File(["photo2"], "r2.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo2"], "r2.jpg", { type: "image/jpeg" }));
     await waitFor(() => expect((screen.getByLabelText("Date") as HTMLInputElement).value).toBe("2026-12-10"));
     form = within(screen.getByRole("region", { name: "New expense" }));
     expect((form.getByLabelText("Vendor") as HTMLInputElement).value).toBe("My own vendor name"); // typed value survives
@@ -153,7 +165,7 @@ describe("expenses", () => {
     const api = setup();
     api.on("POST", `${M}/receipts`, fail(503, "OCR_BUSY"));
     const { user } = renderApp(`/m/${MESS_A}/expenses`);
-    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    await pickAndRead(user, new File(["photo"], "r.jpg", { type: "image/jpeg" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Add expense" }));
     const form = within(await screen.findByRole("region", { name: "New expense" }));
@@ -168,5 +180,27 @@ describe("expenses", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await screen.findByText("Add one by hand, or scan a receipt.")).toBeTruthy();
     expect(api.callsTo("GET", M).at(-1)?.query ?? {}).not.toHaveProperty("category");
+  });
+});
+
+describe("choosing a receipt photo", () => {
+  it("previews the picture first, reads nothing until confirmed, and lets the person cancel", async () => {
+    const api = setup();
+    const { user } = renderApp(`/m/${MESS_A}/expenses`);
+    await user.upload(await screen.findByLabelText("Receipt photo"), new File(["photo"], "r.jpg", { type: "image/jpeg" }));
+    expect(await screen.findByRole("img", { name: "Chosen receipt" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retake" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose another" })).toBeTruthy();
+    expect(api.calls.filter((c: { method: string; path: string }) => c.method === "POST" && c.path.endsWith("/receipts"))).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("img", { name: "Chosen receipt" })).toBeNull();
+  });
+
+  it("says plainly why an unusable file was refused, without sending it", async () => {
+    setup();
+    renderApp(`/m/${MESS_A}/expenses`);
+    fireEvent.change(await screen.findByLabelText("Receipt photo"), { target: { files: [new File(["x"], "bill.pdf", { type: "application/pdf" })] } });
+    expect(await screen.findByText(/not a photo/)).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Chosen receipt" })).toBeNull();
   });
 });

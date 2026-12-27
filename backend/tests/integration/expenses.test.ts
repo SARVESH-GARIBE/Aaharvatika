@@ -94,7 +94,7 @@ describe("receipt reading", () => {
     expect(noDate).toMatchObject({ status: "OK", draft: { spentOn: null, totalPaise: 84000 }, fields: { spentOn: "MISSING" } });
     expect(noDate.warnings.join(" ")).toContain("Not found on the receipt: date");
     ocrText = "KIRAN STORE\nDate 14/12/2026\nAtta";
-    expect((await upload()).body).toMatchObject({ status: "FAILED", draft: { totalPaise: null }, fields: { totalPaise: "MISSING" } }); // items with no total do not add up: nothing is kept
+    expect((await upload()).body).toMatchObject({ status: "LOW_QUALITY", draft: { totalPaise: null, spentOn: "2026-12-14" }, fields: { totalPaise: "MISSING" } }); // no total: what was read is kept for review, the total is left for the person to enter
     ocrText = "KIRAN STORE\nDate 14/12/2020\nTOTAL 840.00\nPaid by UPI";
     expect((await upload()).body).toMatchObject({ draft: { paymentMethod: "UPI" }, fields: { spentOn: "CHECK" } }); // years old: read, but doubtful
     ocrText = TEXT;
@@ -417,7 +417,7 @@ describe("unclear photos", () => {
     expect(result.body).toMatchObject({ status: "FAILED", warnings: [SAID], draft: { vendor: null, totalPaise: null, lines: [] } });
   });
 
-  it("blanks the whole bill when the items read cannot be matched to a total", async () => {
+  it("keeps what was read for review, with the total left blank, when the items cannot be matched to a total", async () => {
     fresh(undefined, engine([
       line(["SHREE", 95], ["GANESH", 95], ["TRADERS", 95]),
       line(["Date:", 95], ["12/12/2026", 95]),
@@ -426,7 +426,9 @@ describe("unclear photos", () => {
       line(["GRAND", 95], ["TOTAL", 95], ["4068.76", 40]),
     ]));
     const result = (await upload(await variant(61))).body;
-    expect(result).toMatchObject({ status: "FAILED", warnings: [SAID], draft: { vendor: null, totalPaise: null, lines: [] } });
+    expect(result).toMatchObject({ status: "LOW_QUALITY", draft: { totalPaise: null, spentOn: "2026-12-12" }, fields: { totalPaise: "UNREAD" } });
+    expect(result.draft.lines).toHaveLength(2);
+    expect(result.warnings.join(" ")).not.toContain("No information has been added");
   });
 
   it("keeps a bill whose items add up to the total, and leaves a doubtful vendor and date blank", async () => {
