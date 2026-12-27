@@ -1740,7 +1740,10 @@ model WhatsAppOwnerLink {
 /// A reply to a messwala (read-only assistant). The text is built at send time from live data and is never stored.
 model WhatsAppOwnerMessage {
   id                String                @id @default(uuid(7)) @db.Uuid
-  linkId            String                @map("link_id") @db.Uuid
+  /// Null only for LINK_FAILED / LINK_LIMIT: the reply to a number that tried "LINK <code>" and has no link (see toPhone).
+  linkId            String?               @map("link_id") @db.Uuid
+  /// LINK_FAILED / LINK_LIMIT only: the sender's own number (they have no link row to hang the reply on). Never anyone else's.
+  toPhone           String?               @map("to_phone") @db.VarChar(20)
   /// The mess the answer is about; null for answers about the link itself (help, the list of messes).
   messId            String?               @map("mess_id") @db.Uuid
   /// HELP | LINKED | UNLINKED | NO_ACCESS | NO_PENDING | MESS_LIST | MESS_SET | TODAY | ATTENDANCE | REVENUE | DUES | STUDENT | MENU | STOCK | SHORTAGES | ASK_CONFIRM | ACTION_RESULT
@@ -1769,7 +1772,7 @@ model WhatsAppOwnerMessage {
   createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  link    WhatsAppOwnerLink    @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  link    WhatsAppOwnerLink?   @relation(fields: [linkId], references: [id], onDelete: Restrict)
   mess    Mess?                @relation(fields: [messId], references: [id], onDelete: Restrict)
   inbound WhatsAppInbound?     @relation(fields: [inboundId], references: [id], onDelete: Restrict)
   action  WhatsAppOwnerAction? @relation(fields: [actionId], references: [id], onDelete: Restrict)
