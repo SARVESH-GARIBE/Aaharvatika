@@ -20,3 +20,22 @@ export async function notifyTripAssigned(prisma: PrismaClient, trip: { messId: s
   });
   return count > 0;
 }
+
+/**
+ * Tells the trip's partner, on their linked number, that the messwala cancelled, ended or reopened their trip. Same rules as
+ * the assignment notice: queued only for a partner of THIS mess with a live link, re-checked and worded when it is sent
+ * (the text holds the date and a count, never a student's name or address), best effort, and a repeated press within a
+ * minute notifies once (the cancel notice, once per trip).
+ */
+export async function notifyTripChanged(prisma: PrismaClient, trip: { messId: string; tripId: string }, event: "CANCELLED" | "ENDED" | "REOPENED"): Promise<boolean> {
+  const row = await prisma.deliveryTrip.findFirst({ where: { id: trip.tripId, messId: trip.messId }, select: { serviceDate: true, partner: { select: { userId: true, role: true } } } });
+  if (!row || row.partner.role !== "DELIVERY_PARTNER" || !(await loadPartnerAccess(prisma, row.partner.userId, trip.messId))) return false;
+  const link = await prisma.whatsAppOwnerLink.findFirst({ where: { userId: row.partner.userId, revokedAt: null }, select: { id: true } });
+  if (!link) return false;
+  const bucket = event === "CANCELLED" ? "once" : String(Math.floor(Date.now() / 60_000));
+  const { count } = await prisma.whatsAppOwnerMessage.createMany({
+    data: [{ linkId: link.id, topic: `DRIVER_${event}`, messId: trip.messId, date: row.serviceDate, arg: trip.tripId, dedupeKey: `driver-${event.toLowerCase()}:${trip.tripId}:${bucket}`, nextAttemptAt: new Date() }],
+    skipDuplicates: true,
+  });
+  return count > 0;
+}

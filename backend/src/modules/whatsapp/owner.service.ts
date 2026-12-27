@@ -13,6 +13,7 @@ import {
 import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
+import type { LinkFailure } from "./owner-text.js";
 import { createShortageReportService } from "../shortage-reports/shortage-report.service.js";
 import { createOwnerOperations } from "../agents/owner-operations.js";
 import { recordAudit } from "../audit/audit.service.js";
@@ -22,7 +23,7 @@ import { recordSelfCheckout, recordSelfPresent } from "../attendance/attendance.
 import { readMessToday } from "../billing/billing-tx.js";
 import { whatsAppEligibleWhere } from "../students/eligibility.js";
 import { assertClockSeamAllowed, isLockTimeout, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
-import { formatInviteCode, hashSender, newInviteCode, normalizeInviteCode, normalizeSender, WHATSAPP_JOIN_FAILURES_PER_HOUR } from "./domain.js";
+import { formatInviteCode, hashInviteCode, hashSender, newInviteCode, normalizeInviteCode, normalizeSender, parseCommand, WHATSAPP_JOIN_FAILURES_PER_HOUR } from "./domain.js";
 import { createInventoryService } from "../inventory/inventory.service.js";
 import { createShortageService } from "../shortages/shortage.service.js";
 import { actionParam, loadOwnerAccesses, WHATSAPP_OWNER_ACTION_TTL_MINUTES, loadStaffAccess, loadPartnerAccess, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
@@ -231,22 +232,31 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
   async function link(tx: Tx, now: Date, inboundId: string, phone: string, senderHash: string, typed: string, existing: { id: string; userId: string } | null, scope?: string) {
     const since = new Date(now.getTime() - 3_600_000);
     const failures = await tx.whatsAppInbound.count({ where: { senderHash, command: "LINK", outcome: { in: ["LINK_NO_MATCH", "LINK_RATE_LIMITED"] }, receivedAt: { gt: since } } });
-    if (failures >= WHATSAPP_JOIN_FAILURES_PER_HOUR) return { outcome: "LINK_RATE_LIMITED" as const, userId: null };
+    if (failures >= WHATSAPP_JOIN_FAILURES_PER_HOUR) return { outcome: "LINK_RATE_LIMITED" as const, userId: null, reason: undefined as LinkFailure | undefined };
+    const no = (userId: string | null, reason: LinkFailure) => ({ outcome: "LINK_NO_MATCH" as const, userId, reason });
     const code = normalizeInviteCode(typed);
-    if (!code) return { outcome: "LINK_NO_MATCH" as const, userId: null };
+    if (!code) return no(null, "INVALID");
     const found = await tx.whatsAppOwnerLinkCode.findUnique({ where: { codeHash: hashOwnerLinkCode(code) }, select: { id: true, userId: true } });
-    if (!found) return { outcome: "LINK_NO_MATCH" as const, userId: null };
+    if (!found) return no(null, "INVALID");
 
     const locked = await tx.$queryRaw<{ used_at: Date | null; revoked_at: Date | null; expires_at: Date }[]>`
       SELECT used_at, revoked_at, expires_at FROM whatsapp_owner_link_codes WHERE id = ${found.id}::uuid FOR UPDATE`;
     const c = locked[0];
-    if (!c || c.used_at || c.revoked_at || c.expires_at.getTime() <= now.getTime()) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
+    if (!c) return no(found.userId, "INVALID");
+    if (c.used_at) return no(found.userId, "USED");
+    if (c.revoked_at) return no(found.userId, "REVOKED");
+    if (c.expires_at.getTime() <= now.getTime()) return no(found.userId, "EXPIRED");
     // The code's owner must still be an active messwala, or kitchen staff of the mess that was written to; a number that is already linked to someone else is
     // never taken over (the same "no match", nothing is revealed).
     const accesses = await scopedAccesses(tx, found.userId, scope);
     const staff = accesses.length === 0 && scope ? await loadStaffAccess(tx, found.userId, scope) : null;
     const partner = accesses.length === 0 && !staff && scope ? await loadPartnerAccess(tx, found.userId, scope) : null;
-    if ((accesses.length === 0 && !staff && !partner) || (existing && existing.userId !== found.userId)) return { outcome: "LINK_NO_MATCH" as const, userId: found.userId };
+    if (accesses.length === 0 && !staff && !partner) {
+      // Told apart only by whether the code's owner has a role somewhere else: the reply never says where.
+      const elsewhere = scope ? (await loadOwnerAccesses(tx, found.userId)).length > 0 || (await tx.messMember.count({ where: { userId: found.userId, deactivatedAt: null, role: { in: ["KITCHEN_STAFF", "DELIVERY_PARTNER"] } } })) > 0 : false;
+      return no(found.userId, elsewhere ? "OTHER_MESS" : "NO_ACCESS");
+    }
+    if (existing && existing.userId !== found.userId) return no(found.userId, "TAKEN");
 
     await tx.whatsAppOwnerLinkCode.update({ where: { id: found.id }, data: { usedAt: now } });
     // One live link per person: a new number replaces the old one.
@@ -258,7 +268,25 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       await recordAudit(tx, { action: "whatsapp.owner_linked", actorUserId: found.userId, targetType: "user", targetId: found.userId, metadata: { inboundId, messes: accesses.length } });
     }
     await queueReply(tx, now, inboundId, linkId, partner ? "DRIVER_LINKED" : staff ? "STAFF_LINKED" : "LINKED", partner ? { messId: partner.messId } : staff ? { messId: staff.messId } : {});
-    return { outcome: "LINKED" as const, userId: found.userId };
+    return { outcome: "LINKED" as const, userId: found.userId, reason: undefined as LinkFailure | undefined };
+  }
+
+  /**
+   * The answer to a "LINK <code>" that did not work. It goes only to the number that sent it (it has no link row, so the
+   * reply carries that number), says why in general terms and never names a mess, an account or another number.
+   * Bounded: a failed attempt is answered at most WHATSAPP_JOIN_FAILURES_PER_HOUR times an hour, and once more (once an
+   * hour) with "too many attempts".
+   */
+  async function queueLinkFailure(tx: Tx, now: Date, inboundId: string, phone: string, senderHash: string, r: { outcome: "LINK_NO_MATCH" | "LINK_RATE_LIMITED"; reason?: LinkFailure }) {
+    let topic = "LINK_FAILED";
+    if (r.outcome === "LINK_RATE_LIMITED") {
+      const earlier = await tx.whatsAppInbound.count({ where: { senderHash, command: "LINK", outcome: "LINK_RATE_LIMITED", receivedAt: { gt: new Date(now.getTime() - 3_600_000) }, NOT: { id: inboundId } } });
+      if (earlier > 0) return;
+      topic = "LINK_LIMIT";
+    }
+    await tx.whatsAppOwnerMessage.create({
+      data: { toPhone: phone, topic, detail: topic === "LINK_FAILED" ? (r.reason ?? "INVALID") : null, messId: null, dedupeKey: `owner:${inboundId}`, inboundId, nextAttemptAt: now, createdAt: now },
+    });
   }
 
   async function status(userId: string): Promise<WhatsAppOwnerLinkStatusResponse> {
@@ -318,8 +346,20 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     async handleInbound(msg: InboundMessage): Promise<{ outcome: OwnerInboundOutcome; inboundId: string | null } | null> {
       const phone = normalizeSender(msg.from);
       if (!phone || msg.providerMessageId.length === 0 || msg.providerMessageId.length > 128) return null;
-      if (isStudentOnlyCommand(msg.text)) return null;
-      let cmd = parseOwnerCommand(msg.text);
+      // JOIN, STOP and PASS are the student path's. One exception: STOP from a number linked to a messwala, kitchen member or
+      // delivery partner who has no student membership with messages to stop means "stop messaging me": it unlinks the number.
+      let stopUnlinks = false;
+      if (isStudentOnlyCommand(msg.text)) {
+        if (parseCommand(msg.text).command !== "STOP") return null;
+        const linked = await prisma.whatsAppOwnerLink.findFirst({ where: { phone, revokedAt: null }, select: { id: true } });
+        if (!linked) return null;
+        const asStudent = await prisma.messMember.count({
+          where: { user: { phone }, role: "STUDENT", wrongNumberAt: null, whatsappOptedOutAt: null, OR: [{ whatsappConfirmedAt: { not: null } }, { whatsappInvites: { some: { usedAt: null, revokedAt: null } } }] },
+        });
+        if (asStudent > 0) return null;
+        stopUnlinks = true;
+      }
+      let cmd = stopUnlinks ? ({ command: "UNLINK" } as OwnerCommand) : parseOwnerCommand(msg.text);
       let more: OwnerCommand[] = [];
       const senderHash = hashSender(phone);
       // Not understood by the keywords: a language model may pick a READ-ONLY question for a linked messwala (never a
@@ -353,6 +393,12 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
           select: { id: true, userId: true, selectedMessId: true, selectedAt: true, user: { select: { status: true } } },
         });
         if (!live && cmd.command !== "LINK") return null;
+        // "LINK <code>" from someone who is not a linked messwala, with a code that is a STUDENT's invite (not a messwala link
+        // code): it is the student's JOIN, typed with the wrong word. Leave it, unrecorded, for the student path.
+        if (!live && cmd.command === "LINK") {
+          const typed = normalizeInviteCode(cmd.code);
+          if (typed && !(await tx.whatsAppOwnerLinkCode.findUnique({ where: { codeHash: hashOwnerLinkCode(typed) }, select: { id: true } })) && (await tx.whatsAppInvite.findUnique({ where: { codeHash: hashInviteCode(typed) }, select: { id: true } }))) return null;
+        }
         // On another mess's number (where this person is, say, a student) they are not its owner: the student path decides.
         if (live && msg.messId && cmd.command !== "LINK" && cmd.command !== "UNLINK" && (await scopedAccesses(tx, live.userId, msg.messId)).length === 0) {
           // …unless they are kitchen staff there and sent one of the staff keywords.
@@ -381,6 +427,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
           const r = await link(tx, now, inboundId, phone, senderHash, cmd.code, live ? { id: live.id, userId: live.userId } : null, msg.messId);
           outcome = r.outcome;
           userId = r.userId ?? userId;
+          if (r.outcome === "LINK_NO_MATCH" || r.outcome === "LINK_RATE_LIMITED") await queueLinkFailure(tx, now, inboundId, phone, senderHash, { outcome: r.outcome, ...(r.reason ? { reason: r.reason } : {}) });
         } else if (!live || live.user.status !== "ACTIVE") {
           outcome = "IGNORED";
         } else if (cmd.command === "UNLINK") {

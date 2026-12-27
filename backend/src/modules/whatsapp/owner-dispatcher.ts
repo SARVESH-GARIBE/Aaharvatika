@@ -8,9 +8,9 @@ import { retryDelayMs, WHATSAPP_MAX_ATTEMPTS, WHATSAPP_STALE_SENDING_MS } from "
 import { ROLE_PERMISSIONS } from "@aaharvatika/shared";
 import { AppError } from "../../shared/errors/app-error.js";
 import { createDeliveryService } from "../delivery/delivery.service.js";
-import { driverAssignedText, driverHelpText, driverLinkedText, driverResultText, tripsText } from "./driver-text.js";
+import { driverAssignedText, driverCancelledText, driverEndedText, driverHelpText, driverLinkedText, driverReopenedText, driverResultText, tripsText } from "./driver-text.js";
 import { createOwnerInfoReader, isOwnerDataTopic, loadOwnerAccesses, loadPartnerAccess, loadStaffAccess } from "./owner-info.js";
-import { staffHelpText, staffLinkedText, staffReportHelpText, staffMonthText, staffTodayText, linkedText, messListText, messSetText, noAccessText, noPendingText, ownerHelpText, unlinkedText } from "./owner-text.js";
+import { staffHelpText, staffLinkedText, staffReportHelpText, staffMonthText, staffTodayText, linkedText, linkFailedText, linkLimitText, messListText, messSetText, noAccessText, noPendingText, ownerHelpText, unlinkedText } from "./owner-text.js";
 import { WhatsAppSendError, type WhatsAppProvider } from "./provider.js";
 import { hasOpenWindow, NEEDS_TEMPLATE } from "./session-window.js";
 import { asSenders, type WhatsAppSenders } from "./senders.js";
@@ -30,7 +30,10 @@ import type { DeliveryStatus, DispatchResult } from "./dispatcher.js";
 
 interface ClaimedRow {
   id: string;
-  link_id: string;
+  link_id: string | null;
+  /** LINK_FAILED / LINK_LIMIT: the sender's own number (they have no link). */
+  to_phone: string | null;
+  detail: string | null;
   mess_id: string | null;
   topic: string;
   date: Date | null;
@@ -51,11 +54,16 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
 
   /** Only the runner that claimed the row (still SENDING) records its result; the search text goes with it. */
   async function finish(id: string, data: Prisma.WhatsAppOwnerMessageUpdateManyMutationInput, final = true): Promise<void> {
-    await prisma.whatsAppOwnerMessage.updateMany({ where: { id, status: "SENDING" }, data: final ? { ...data, arg: null } : data });
+    await prisma.whatsAppOwnerMessage.updateMany({ where: { id, status: "SENDING" }, data: final ? { ...data, arg: null, toPhone: null } : data });
   }
 
   async function processRow(row: ClaimedRow, result: DispatchResult): Promise<void> {
     const now = await nowOf();
+    // The reply to a failed "LINK <code>": to the sender's own number, nothing about any mess or account.
+    if (row.link_id === null) {
+      if (!row.to_phone || (row.topic !== "LINK_FAILED" && row.topic !== "LINK_LIMIT")) return notAllowed(row, now, result);
+      return deliver(row, now, row.to_phone, row.topic === "LINK_LIMIT" ? linkLimitText() : linkFailedText(row.detail ?? "INVALID"), result);
+    }
     const link = await prisma.whatsAppOwnerLink.findUnique({ where: { id: row.link_id }, select: { userId: true, phone: true, revokedAt: true, selectedMessId: true, user: { select: { status: true } } } });
     const mayReply = link && link.user.status === "ACTIVE" && (link.revokedAt === null || row.topic === "UNLINKED");
     if (!link || !mayReply) {
@@ -98,6 +106,18 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
           if (err instanceof AppError) return notAllowed(row, now, result);
           throw err;
         }
+        break;
+      }
+      case "DRIVER_CANCELLED":
+      case "DRIVER_ENDED":
+      case "DRIVER_REOPENED": {
+        if (!row.arg) return notAllowed(row, now, result);
+        // Only this partner's own trip, and only while it still is what the notice says (a later change makes it stale).
+        const trip = await prisma.deliveryTrip.findFirst({ where: { id: row.arg, messId: driver!.messId, partnerMemberId: driver!.membershipId }, select: { status: true, serviceDate: true, _count: { select: { stops: true } } } });
+        const wanted = row.topic === "DRIVER_CANCELLED" ? ["CANCELLED"] : row.topic === "DRIVER_ENDED" ? ["COMPLETED"] : ["PLANNED", "ACTIVE"];
+        if (!trip || !wanted.includes(trip.status)) return notAllowed(row, now, result);
+        const date = fromDbDate(trip.serviceDate);
+        text = row.topic === "DRIVER_CANCELLED" ? driverCancelledText(driver!.messName, date) : row.topic === "DRIVER_ENDED" ? driverEndedText(driver!.messName, date) : driverReopenedText(driver!.messName, date, trip._count.stops);
         break;
       }
       case "STAFF_HELP":
@@ -177,6 +197,11 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
       }
     }
 
+    return deliver(row, now, link.phone, text, result);
+  }
+
+  /** Hands one finished reply to the mess's own provider and records what happened. */
+  async function deliver(row: ClaimedRow, now: Date, to: string, text: string, result: DispatchResult): Promise<void> {
     const provider = row.via_mess_id || senders.name !== "meta" ? await senders.forMess(row.via_mess_id ?? "") : null;
     if (!provider) {
       await finish(row.id, { status: "QUEUED", attempts: row.attempts - 1, nextAttemptAt: new Date(now.getTime() + 60_000), lastError: "NOT_CONNECTED" }, false);
@@ -185,7 +210,7 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
     }
 
     // An alert nobody asked for just now: free text, so only inside the messwala's own 24-hour window.
-    if (row.topic === "SHORTAGE_ALERT" && row.via_mess_id && provider.needsOpenWindow?.({ kind: "OWNER_INFO", to: link.phone, text }) && !(await hasOpenWindow(prisma, row.via_mess_id, link.phone, await nowOf()))) {
+    if (row.topic === "SHORTAGE_ALERT" && row.via_mess_id && provider.needsOpenWindow?.({ kind: "OWNER_INFO", to: to, text }) && !(await hasOpenWindow(prisma, row.via_mess_id, to, await nowOf()))) {
       await finish(row.id, { status: "TEMPLATE_REQUIRED", lastError: "TEMPLATE_REQUIRED" });
       result.templateRequired += 1;
       return;
@@ -195,9 +220,9 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
     if (begun.count === 0) return;
 
     try {
-      const accepted = await provider.send({ kind: "OWNER_INFO", to: link.phone, text }, `owner:${row.id}:${row.attempts}`);
+      const accepted = await provider.send({ kind: "OWNER_INFO", to: to, text }, `owner:${row.id}:${row.attempts}`);
       const sentAt = await nowOf();
-      await prisma.whatsAppOwnerMessage.updateMany({ where: { id: row.id, status: { in: ["SENDING", "UNCERTAIN"] } }, data: { status: "SENT", sentAt, providerMessageId: accepted.providerMessageId, lastError: null, arg: null } });
+      await prisma.whatsAppOwnerMessage.updateMany({ where: { id: row.id, status: { in: ["SENDING", "UNCERTAIN"] } }, data: { status: "SENT", sentAt, providerMessageId: accepted.providerMessageId, lastError: null, arg: null, toPhone: null } });
       result.sent += 1;
     } catch (err) {
       const at = await nowOf();
@@ -259,7 +284,7 @@ export function createOwnerDispatcher(prisma: PrismaClient, sender: WhatsAppProv
         UPDATE whatsapp_owner_messages m
            SET status = 'SENDING', attempts = m.attempts + 1, last_attempt_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
           FROM due WHERE m.id = due.id
-        RETURNING m.id::text, m.link_id::text, m.mess_id::text, m.topic, m.date, m.arg, m.action_id::text, m.attempts,
+        RETURNING m.id::text, m.link_id::text, m.to_phone, m.detail, m.mess_id::text, m.topic, m.date, m.arg, m.action_id::text, m.attempts,
           COALESCE((SELECT i.mess_id FROM whatsapp_inbound i WHERE i.id = m.inbound_id), m.mess_id)::text AS via_mess_id`;
       for (const row of claimed) {
         try {

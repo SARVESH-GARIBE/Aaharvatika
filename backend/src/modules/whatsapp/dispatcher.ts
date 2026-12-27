@@ -18,6 +18,7 @@ import { hasOpenWindow, NEEDS_TEMPLATE } from "./session-window.js";
 import { isLang } from "./lang.js";
 import { asSenders, type WhatsAppSenders } from "./senders.js";
 import { createStudentInfoReader, isInfoTopic } from "./student-info.js";
+import { joinHelpText } from "./info-text.js";
 
 /**
  * The outbound WhatsApp queue (W2). Rows are claimed with FOR UPDATE SKIP LOCKED (QUEUED → SENDING, attempt counted),
@@ -112,7 +113,11 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
         mess: { select: { name: true, status: true, timeZone: true } },
       },
     });
-    const allowed = member && canReceiveWhatsApp(member) && member.mess.status !== "SUSPENDED" && member.user.status === "ACTIVE" && member.user.phone;
+    // The one reply to someone who has not opted in: "how to join" / "that code did not work", to their own message.
+    // Never after STOP, never for a wrong number or an ended membership, and it carries no mess data.
+    const joinHelp = row.kind === "STUDENT_INFO" && (row.detail === "JOIN_FAILED" || row.detail === "PRE_OPT_IN");
+    const eligible = joinHelp ? member !== null && member.role === "STUDENT" && member.deactivatedAt === null && member.wrongNumberAt === null && member.whatsappOptedOutAt === null : member !== null && canReceiveWhatsApp(member);
+    const allowed = member && eligible && member.mess.status !== "SUSPENDED" && member.user.status === "ACTIVE" && member.user.phone;
     if (!member || !allowed) {
       await finish(row.id, { status: "CANCELLED", cancelledAt: now, detail: member?.whatsappOptedOutAt ? "OPTED_OUT" : "NOT_ALLOWED" });
       result.cancelled += 1;
@@ -195,7 +200,9 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
         result.failed += 1;
         return;
       }
-      const text = await info.render({ messId: row.mess_id, memberId: row.member_id, messName: member.mess.name, topic: row.info_topic, date: row.date ? fromDbDate(row.date) : null, page: row.info_page, lang: isLang(row.info_lang) ? row.info_lang : "en" });
+      const text = row.detail === "JOIN_FAILED" || row.detail === "PRE_OPT_IN"
+        ? joinHelpText(member.mess.name, row.detail, isLang(row.info_lang) ? row.info_lang : "en")
+        : await info.render({ messId: row.mess_id, memberId: row.member_id, messName: member.mess.name, topic: row.info_topic, date: row.date ? fromDbDate(row.date) : null, page: row.info_page, lang: isLang(row.info_lang) ? row.info_lang : "en" });
       message = { kind: "STUDENT_INFO", to, messName: member.mess.name, text };
     } else if (row.kind === "FEE_REMINDER") {
       // Built now from the live ledger: a student who has paid since the click is not reminded.

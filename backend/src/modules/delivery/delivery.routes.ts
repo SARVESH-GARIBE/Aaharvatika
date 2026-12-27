@@ -19,7 +19,7 @@ import type { Actor } from "../mess/mess.service.js";
 import type { RateLimitRule } from "../auth/rate-limits.js";
 import type { DeliveryLinksService } from "./delivery-links.service.js";
 import type { DeliveryService } from "./delivery.service.js";
-import { notifyTripAssigned } from "../whatsapp/driver-notify.js";
+import { notifyTripAssigned, notifyTripChanged } from "../whatsapp/driver-notify.js";
 
 const actorOf = (req: Request): Actor => ({ userId: authOf(req).userId, ipAddress: req.ip });
 const noStore: RequestHandler = (_req, res, next) => {
@@ -97,13 +97,19 @@ export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, l
     res.json(await service.getTrip(tenantOf(req), tripOf(req)));
   });
   router.post("/:messId/delivery/trips/:tripId/cancel", manage, noStore, async (req, res) => {
-    res.json(await service.cancelTrip(tenantOf(req), tripOf(req), actorOf(req)));
+    const done = await service.cancelTrip(tenantOf(req), tripOf(req), actorOf(req));
+    await notifyTripChanged(prisma, { messId: tenantOf(req).messId, tripId: tripOf(req) }, "CANCELLED").catch(() => undefined); // best effort
+    res.json(done);
   });
   router.post("/:messId/delivery/trips/:tripId/complete", manage, noStore, async (req, res) => {
-    res.json(await service.completeTrip(tenantOf(req), tripOf(req), actorOf(req)));
+    const done = await service.completeTrip(tenantOf(req), tripOf(req), actorOf(req));
+    await notifyTripChanged(prisma, { messId: tenantOf(req).messId, tripId: tripOf(req) }, "ENDED").catch(() => undefined); // best effort
+    res.json(done);
   });
   router.post("/:messId/delivery/trips/:tripId/reopen", manage, noStore, async (req, res) => {
-    res.json(await service.reopenTrip(tenantOf(req), tripOf(req), actorOf(req)));
+    const done = await service.reopenTrip(tenantOf(req), tripOf(req), actorOf(req));
+    await notifyTripChanged(prisma, { messId: tenantOf(req).messId, tripId: tripOf(req) }, "REOPENED").catch(() => undefined); // best effort
+    res.json(done);
   });
   router.post("/:messId/delivery/trips/:tripId/stops/:stopId/confirm", manage, noStore, async (req, res) => {
     const p = stopOf(req);

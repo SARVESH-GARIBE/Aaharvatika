@@ -36,6 +36,31 @@ export function ownerHelpText(multipleMesses: boolean): string {
 export const linkedText = (messNames: readonly string[]): string =>
   cap(`This number is now linked to your Aaharvatika account${messNames.length > 0 ? ` (${messNames.map(clean).join(", ")})` : ""}.\nSend HELP to see what you can ask. Send UNLINK to disconnect.`);
 
+/** Why a "LINK <code>" did not work. Says nothing about any mess, account or other number. */
+export type LinkFailure = "INVALID" | "EXPIRED" | "USED" | "REVOKED" | "OTHER_MESS" | "NO_ACCESS" | "TAKEN";
+
+export function linkFailedText(reason: string): string {
+  const next = "Open WhatsApp in the Aaharvatika dashboard, create a new code, then send LINK followed by the code from this number. A code works once and for 15 minutes.";
+  switch (reason) {
+    case "EXPIRED":
+      return cap(`That code has expired.\n${next}`);
+    case "USED":
+      return cap(`That code has already been used.\n${next}`);
+    case "REVOKED":
+      return cap(`That code is no longer valid: a newer code replaced it, or it was cancelled.\n${next}`);
+    case "OTHER_MESS":
+      return cap(`That code is not valid for this WhatsApp number. Create the code from the mess whose number you are messaging.\n${next}`);
+    case "NO_ACCESS":
+      return cap("The account behind that code cannot use this assistant (no active mess role). Check your role with the person who runs the mess.");
+    case "TAKEN":
+      return cap("This number is already linked to a different account. Send UNLINK from the linked account first, or use another number.");
+    default:
+      return cap(`I could not find that code. Check it and try again.\n${next}`);
+  }
+}
+
+export const linkLimitText = (): string => "Too many link attempts from this number. Please wait an hour, then try again with a fresh code.";
+
 export const unlinkedText = (): string => "This number is no longer linked. You can link it again from the Aaharvatika dashboard.";
 
 export const noAccessText = (): string => "Your account has no active mess to answer for right now. Please sign in to the Aaharvatika dashboard.";

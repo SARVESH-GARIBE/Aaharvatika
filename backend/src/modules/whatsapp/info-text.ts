@@ -298,6 +298,17 @@ export function paymentsText(messName: string, payments: readonly PaymentFact[],
   return `${messName}: ${head}\n${lines.join("\n")}${foot}`;
 }
 
+/**
+ * The only reply to someone who has not opted in yet. It names the mess and says how to join; it holds no mess data.
+ * (English for every language: the student wrote to a number that does not know them yet.)
+ */
+export function joinHelpText(messName: string, why: "JOIN_FAILED" | "PRE_OPT_IN", _lang: Lang = "en"): string {
+  const how = "Ask your mess for a new code, then send:\nJOIN <your code>\n(for example JOIN ABCD-EFGH). To stop messages at any time, send STOP.";
+  return why === "JOIN_FAILED"
+    ? `${messName}: that code did not work. It may be wrong, already used or expired, or made for a different phone number.\n${how}`
+    : `${messName}: you have not joined this WhatsApp service yet, so I cannot answer questions or send your meal pass.\n${how}`;
+}
+
 export function helpText(messName: string, lang: Lang = "en"): string {
   return W[lang].help(messName).join("\n");
 }

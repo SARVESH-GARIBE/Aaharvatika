@@ -373,6 +373,11 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       // The mess whose number received the message. Everything below is limited to it. (Undefined only for direct calls.)
       const scope = msg.messId;
       let parsed = parseCommand(msg.text);
+      // "LINK <code>" is the messwala's own command; the router passes it on to this path only when the code is a STUDENT's
+      // invite (owner.service). A student who typed the wrong word still means JOIN. (Never read by parseCommand itself: the
+      // owner path uses that to decide what is a student-only message.)
+      const linkTyped = parsed.command === "OTHER" ? /^LINK\s+(.+)$/i.exec(msg.text.trim().replace(/\s+/g, " ")) : null;
+      if (linkTyped?.[1]) parsed = { command: "JOIN", code: linkTyped[1] };
       let lang: Lang = detectLang(msg.text);
       let more: InfoCommand[] = [];
       // Not understood by the keywords: a language model may read the sentence (see intent-model.ts). Only an opted-in
@@ -416,7 +421,11 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
 
         let outcome: InboundOutcome;
         if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, lang, scope);
-        else if (parsed.command === "JOIN") outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code, scope);
+        else if (parsed.command === "JOIN") {
+          outcome = await join(tx, now, inboundId, userId, senderHash, parsed.code, scope);
+          // A registered student whose code did not work is told so (and what to do), instead of silence.
+          if (outcome === "JOIN_NO_MATCH") await preOptInReply(tx, now, inboundId, userId, scope, "JOIN_FAILED", lang);
+        }
         else if (parsed.command === "STOP") outcome = await stop(tx, now, inboundId, userId, scope);
         else if (parsed.command === "PASS") outcome = await requestPass(tx, now, inboundId, userId, scope);
         else if (parsed.command === "YES" || parsed.command === "NO") {
@@ -578,7 +587,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, lang: Lang, scope?: string, more: readonly InfoCommand[] = []): Promise<InboundOutcome> {
     if (!userId) return "INFO_NOT_ALLOWED";
     const memberships = await answerableMemberships(tx, userId, scope);
-    if (memberships.length === 0) return "INFO_NOT_ALLOWED";
+    // Not yet opted in: the only answer is how to join (never the mess's data).
+    if (memberships.length === 0) return (await preOptInReply(tx, now, inboundId, userId, scope, "PRE_OPT_IN", lang)) ? "HELP_FALLBACK" : "INFO_NOT_ALLOWED";
     if (await infoRateLimited(tx, now, senderHash, scope)) return "INFO_RATE_LIMITED";
     for (const [slot, c] of [cmd, ...more].entries()) {
       for (const m of c.command === "HELP" || c.command === "LOGIN" ? memberships.slice(0, 1) : memberships) {
@@ -599,11 +609,34 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     return "INFO_QUEUED";
   }
 
+  /**
+   * A student of THIS mess's number who has not opted in yet (and has not said STOP) wrote to it: the one thing they may be
+   * answered is how to join. The reply goes to their own conversation and holds no mess data. A person who is not a student
+   * of this mess gets nothing (there is no membership to attach a message to), so numbers cannot be probed.
+   * At most one "how to join" an hour, and three "that code did not work" an hour, per membership.
+   */
+  async function preOptInReply(tx: Tx, now: Date, inboundId: string, userId: string | null, scope: string | undefined, why: "JOIN_FAILED" | "PRE_OPT_IN", lang: Lang): Promise<boolean> {
+    if (!userId || !scope) return false;
+    const member = await tx.messMember.findFirst({
+      where: { messId: scope, userId, role: "STUDENT", deactivatedAt: null, wrongNumberAt: null, whatsappOptedOutAt: null, whatsappConfirmedAt: null, mess: { status: { not: "SUSPENDED" } } },
+      select: { id: true },
+    });
+    if (!member) return false;
+    const recent = await tx.whatsAppMessage.count({
+      where: { messId: scope, memberId: member.id, kind: "STUDENT_INFO", detail: why, createdAt: { gt: new Date(now.getTime() - 3_600_000) } },
+    });
+    if (recent >= (why === "JOIN_FAILED" ? 3 : 1)) return false;
+    await tx.whatsAppMessage.create({
+      data: { messId: scope, memberId: member.id, kind: "STUDENT_INFO", infoTopic: "HELP", infoLang: lang, detail: why, dedupeKey: `preopt:${inboundId}`, inboundId, nextAttemptAt: now, createdAt: now },
+    });
+    return true;
+  }
+
   /** An opted-in student wrote something we do not understand: show what they can ask, at most once an hour. */
   async function helpFallback(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, lang: Lang, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "IGNORED";
     const [first] = await answerableMemberships(tx, userId, scope);
-    if (!first) return "IGNORED";
+    if (!first) return (await preOptInReply(tx, now, inboundId, userId, scope, "PRE_OPT_IN", lang)) ? "HELP_FALLBACK" : "IGNORED";
     if (await infoRateLimited(tx, now, senderHash, scope)) return "IGNORED";
     const recent = await tx.whatsAppMessage.findFirst({
       where: { messId: first.messId, memberId: first.id, kind: "STUDENT_INFO", infoTopic: "HELP", createdAt: { gt: new Date(now.getTime() - WHATSAPP_HELP_FALLBACK_INTERVAL_MS) } },

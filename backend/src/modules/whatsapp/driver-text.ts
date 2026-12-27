@@ -58,3 +58,7 @@ export function driverResultText(mess: string, code: string, trips: PartnerTripV
 }
 
 export const driverAssignedText = (mess: string, date: string, stops: number) => `${mess}: a delivery trip was assigned to you for ${date} (${stops} stop${stops === 1 ? "" : "s"}). Send TRIPS to see it, or START to begin.`;
+
+export const driverCancelledText = (mess: string, date: string) => `${mess}: your delivery trip for ${date} was cancelled by the mess. Nothing more to do for it. Send TRIPS to see what is left.`;
+export const driverEndedText = (mess: string, date: string) => `${mess}: your delivery trip for ${date} was ended by the mess. Send TRIPS to check.`;
+export const driverReopenedText = (mess: string, date: string, stops: number) => `${mess}: your delivery trip for ${date} was reopened (${stops} stop${stops === 1 ? "" : "s"}). Send TRIPS to see the stops.`;
