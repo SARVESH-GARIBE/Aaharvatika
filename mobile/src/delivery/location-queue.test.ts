@@ -72,7 +72,7 @@ describe("retry", () => {
     [503, "retry"],
     [429, "retry"],
     [408, "retry"],
-    [401, "unauthorized"],
+    [401, "session-expired"],
     [403, "unauthorized"],
     [409, "stop-tracking"],
     [400, "drop-batch"],

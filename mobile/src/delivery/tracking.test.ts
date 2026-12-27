@@ -118,7 +118,7 @@ describe("a refused account stops collecting positions", () => {
     location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
   };
 
-  it.each([401, 403])("%s: the background task is stopped, the queue is gone and the screen is told why", async (status) => {
+  it.each([403])("%s: the background task is stopped, the queue is gone and the screen is told why", async (status) => {
     await startBackground();
     installFakeApi({ [LOCATIONS]: refuse(status) });
     await handleLocations([fixAt()]);
@@ -210,7 +210,7 @@ describe("a new sign-in never inherits another session", () => {
   it("after a refusal, signing in again lets the same account start a fresh session without any button", async () => {
     await startTracking(MESS, TRIP, USER);
     location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
-    installFakeApi({ [LOCATIONS]: refuse(401) });
+    installFakeApi({ [LOCATIONS]: refuse(403) });
     await handleLocations([fix(1)]);
     expect(await readRevoked()).not.toBeNull();
 

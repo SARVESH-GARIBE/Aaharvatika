@@ -89,19 +89,27 @@ export function ack(state: QueueState, sent: readonly Fix[]): QueueState {
 /** Retry delay after `failures` failed uploads in a row: 5 s, 10 s, 20 s ... capped at 2 minutes. */
 export const retryDelayMs = (failures: number): number => Math.min(120_000, 5_000 * 2 ** Math.max(0, failures - 1));
 
-export type UploadVerdict = "retry" | "drop-batch" | "stop-tracking" | "unauthorized";
+export type UploadVerdict = "retry" | "drop-batch" | "stop-tracking" | "unauthorized" | "session-expired";
 
 /**
  * What to do with a batch the server did not accept:
  *  - no answer / 5xx / 429 / timeout: keep it, retry later;
- *  - 401 / 403: the session is gone or this account may no longer do this: stop tracking and DISCARD the queue (a phone
- *    must not keep collecting, or holding, the positions of someone who is not allowed to share them);
+ *  - 401: the SESSION is gone (it ran out, or was ended elsewhere). The positions are the partner's own and still
+ *    valid, so they are KEPT on the phone, uploading pauses, and they go up after the same person signs in again;
+ *  - 403: this account may not do this: stop tracking and DISCARD the queue (a phone must not keep collecting, or
+ *    holding, the positions of someone who is not allowed to share them);
  *  - 409 (the trip is not active any more): nothing more can be accepted, so stop tracking;
  *  - another 4xx (a fix the server will never take): drop only this batch so one bad fix cannot block the rest.
  */
 export function verdictFor(status: number | null): UploadVerdict {
   if (status === null || status >= 500 || status === 429 || status === 408) return "retry";
-  if (status === 401 || status === 403) return "unauthorized";
+  if (status === 401) return "session-expired";
+  if (status === 403) return "unauthorized";
   if (status === 409) return "stop-tracking";
   return "drop-batch";
 }
+
+/** While the session is expired the phone still keeps collecting (bounded by the queue limits), but only for this long. */
+export const EXPIRED_COLLECT_MS = 2 * 60 * 60_000;
+/** While the session is expired, one quiet attempt this often: it succeeds by itself if the session came back. */
+export const EXPIRED_PROBE_MS = 5 * 60_000;

@@ -90,14 +90,14 @@ describe("uploading", () => {
   });
 });
 
-describe("when the server refuses this account (401 / 403)", () => {
+describe("when the server refuses this account (403)", () => {
   const nativeStop = jest.fn(async () => undefined);
   beforeEach(() => {
     nativeStop.mockClear();
     setNativeStop(nativeStop);
   });
 
-  it.each([401, 403])("%s stops tracking at once, discards the whole queue and never sends it again", async (status) => {
+  it.each([403])("%s stops tracking at once, discards the whole queue and never sends it again", async (status) => {
     await recordFixes([raw(30), raw(20), raw(10)]);
     const { fake } = installFakeApi({ [PATH]: err(status, "NOPE") });
     expect(await flushQueue({ force: true })).toMatchObject({ outcome: "unauthorized", pending: 0 });

@@ -20,6 +20,8 @@ export function resetLocationMocks() {
   location.requestForegroundPermissionsAsync.mockImplementation(async () => ({ granted: true, canAskAgain: true }));
   location.requestBackgroundPermissionsAsync.mockImplementation(async () => ({ granted: true }));
   location.hasStartedLocationUpdatesAsync.mockImplementation(async () => false);
+  location.requestForegroundPermissionsAsync.mockClear();
+  location.requestBackgroundPermissionsAsync.mockClear();
   location.startLocationUpdatesAsync.mockClear();
   location.stopLocationUpdatesAsync.mockClear();
   location.watchPositionAsync.mockClear();

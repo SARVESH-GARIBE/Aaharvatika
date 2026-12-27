@@ -1,6 +1,6 @@
 import { ApiError } from "../api/client";
 import { uploadLocations } from "./api";
-import { ack, enqueue, nextBatch, retryDelayMs, verdictFor, type RawFix } from "./location-queue";
+import { ack, enqueue, EXPIRED_PROBE_MS, nextBatch, retryDelayMs, verdictFor, type RawFix } from "./location-queue";
 import { clearSession, locked, readSession, writeRevoked, writeSession, type TrackingSession } from "./tracking-store";
 
 /**
@@ -12,9 +12,10 @@ export interface FlushResult {
   pending: number;
   /**
    * "stopped": the server says the trip is not running, so the session was ended.
-   * "unauthorized": the server refused this account (401/403): tracking stopped and the queue was discarded.
+   * "unauthorized": the server refused this account (403): tracking stopped and the queue was discarded.
+   * "session-expired": the server said 401. NOTHING was discarded: the queue waits for the same account to sign in again.
    */
-  outcome: "idle" | "ok" | "retry-later" | "unauthorized" | "stopped";
+  outcome: "idle" | "ok" | "retry-later" | "unauthorized" | "stopped" | "session-expired";
 }
 
 export type StopReason = "trip-ended" | "unauthorized";
@@ -56,14 +57,22 @@ export function flushQueue(options: { now?: () => number; force?: boolean; onSto
       const s = await readSession();
       if (!s) return { sent, pending: 0, outcome: "idle" };
       if (s.queue.points.length === 0) return { sent, pending: 0, outcome: sent > 0 ? "ok" : "idle" };
-      if (!options.force && inBackoff(s, now())) return { sent, pending: s.queue.points.length, outcome: "retry-later" };
+      // Expired session: do not hammer the server with requests that will be refused. One quiet probe now and then (or
+      // when the partner asks) finds out whether the session came back.
+      if (s.authExpiredAt && !options.force && now() - (s.lastProbeAt ?? 0) < EXPIRED_PROBE_MS) return { sent, pending: s.queue.points.length, outcome: "session-expired" };
+      if (!options.force && !s.authExpiredAt && inBackoff(s, now())) return { sent, pending: s.queue.points.length, outcome: "retry-later" };
+      if (s.authExpiredAt) await locked(async () => {
+        const cur = await readSession();
+        if (cur?.authExpiredAt) await writeSession({ ...cur, lastProbeAt: now() });
+      });
       const batch = nextBatch(s.queue);
       try {
         // Sent in the order the phone took them; the server stores each clientSeq once, so a retry cannot double a point.
         await uploadLocations(s.messId, s.tripId, { points: batch });
         await locked(async () => {
           const cur = await readSession();
-          if (cur) await writeSession({ ...cur, queue: ack(cur.queue, batch), failures: 0, lastUploadAt: now() });
+          // An accepted upload proves the session works: any "expired" mark is lifted.
+          if (cur) await writeSession({ ...cur, queue: ack(cur.queue, batch), failures: 0, lastUploadAt: now(), authExpiredAt: null, lastProbeAt: null });
         });
         sent += batch.length;
       } catch (error) {
@@ -75,6 +84,15 @@ export function flushQueue(options: { now?: () => number; force?: boolean; onSto
             if (cur) await writeSession({ ...cur, queue: ack(cur.queue, batch), failures: 0 });
           });
           continue;
+        }
+        if (verdict === "session-expired") {
+          // Keep every queued position. Remember when it started (for the screen and for the collection limit).
+          await locked(async () => {
+            const cur = await readSession();
+            if (cur) await writeSession({ ...cur, authExpiredAt: cur.authExpiredAt ?? now(), lastProbeAt: now() });
+          });
+          const after = await readSession();
+          return { sent, pending: after?.queue.points.length ?? 0, outcome: "session-expired" };
         }
         if (verdict === "stop-tracking" || verdict === "unauthorized") {
           const reason: StopReason = verdict === "unauthorized" ? "unauthorized" : "trip-ended";
@@ -100,4 +118,18 @@ export function flushQueue(options: { now?: () => number; force?: boolean; onSto
     flushing = null;
   });
   return flushing;
+}
+
+/**
+ * The same account signed in again: lift the "expired" mark, keeping the queue, so the saved positions go up in their
+ * original order (the server stores each clientSeq once). Returns whether a session was waiting. Another account's
+ * session is never touched here: see prepareForSignIn, which discards it.
+ */
+export function resumeAfterSignIn(userId: string): Promise<boolean> {
+  return locked(async () => {
+    const s = await readSession();
+    if (!s || !s.authExpiredAt || (s.userId ?? null) !== userId) return false;
+    await writeSession({ ...s, authExpiredAt: null, lastProbeAt: null, failures: 0 });
+    return true;
+  });
 }

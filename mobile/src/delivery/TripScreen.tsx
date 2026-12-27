@@ -1,5 +1,5 @@
 import { DELAY_REASONS, type DelayReason, type PartnerStopView, type PartnerTripView } from "@aaharvatika/shared";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useMe } from "../auth/auth.hooks";
 import { describeError } from "../lib/errors";
@@ -7,7 +7,9 @@ import { formatDay } from "../lib/format";
 import { Body, Button, Card, Chip, ErrorState, Field, Pill, SectionTitle, Sheet, Splash, StaleBanner } from "../ui/components";
 import { colors, radius, space, type as t } from "../ui/theme";
 import { useEndTrip, useMarkDelivered, useMyTrip, useReportDelay, useStartTrip } from "./queries";
-import { describeMode, isStaleFix, openPhoneSettings, requestTrackingPermissions } from "./tracking";
+import { acknowledgeDisclosure, hasSeenDisclosure, needsDisclosure } from "./disclosure";
+import { LocationDisclosure } from "./LocationDisclosure";
+import { describeMode, getPermissionState, isStaleFix, openPhoneSettings, requestTrackingPermissions } from "./tracking";
 import { formatAgo } from "./routing";
 import { TripMap } from "./TripMap";
 import { useTracking } from "./useTracking";
@@ -28,6 +30,18 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
   const [delaySheet, setDelaySheet] = useState(false);
   const [endSheet, setEndSheet] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // What to do once the partner has read the location explanation and agreed (null: the explanation is not showing).
+  const [afterDisclosure, setAfterDisclosure] = useState<(() => Promise<void>) | null>(null);
+  const userId = me?.user.id ?? null;
+  /** Runs `action` at once if the partner has already seen the explanation (or already allowed location), else shows it first. */
+  const withDisclosure = useCallback(
+    async (action: () => Promise<void>) => {
+      const seen = userId ? await hasSeenDisclosure(userId) : false;
+      if (needsDisclosure(seen, await getPermissionState())) setAfterDisclosure(() => action);
+      else await action();
+    },
+    [userId],
+  );
   const messName = me?.memberships.find((m) => m.messId === messId)?.messName ?? null;
   const fresh = tracking.status.lastFixAt !== null && !isStaleFix(tracking.status.lastFixAt, Date.now());
   const route = useTripRoute(trip ?? EMPTY_TRIP, tracking.status.position, fresh);
@@ -44,7 +58,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
 
   const fail = (e: unknown) => setActionError(describeError(e).message);
 
-  const onStart = async () => {
+  const startTrip = async () => {
     setActionError(null);
     try {
       // Ask for location first: a trip that cannot be seen is better started knowingly than silently.
@@ -54,6 +68,17 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
     } catch (e) {
       fail(e);
     }
+  };
+  const onStart = () => void withDisclosure(startTrip);
+  const shareNow = () => void withDisclosure(async () => {
+    await requestTrackingPermissions();
+    await tracking.turnOn(true);
+  });
+  const agree = async () => {
+    const action = afterDisclosure;
+    setAfterDisclosure(null);
+    if (userId) await acknowledgeDisclosure(userId);
+    if (action) await action();
   };
   const onEnd = async () => {
     setActionError(null);
@@ -74,6 +99,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
 
   return (
     <>
+      {afterDisclosure ? <LocationDisclosure onContinue={() => void agree()} onCancel={() => setAfterDisclosure(null)} /> : null}
       <ScrollView style={s.screen} contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={colors.brand600} />}>
         {q.isError ? <StaleBanner onRetry={() => void q.refetch()} busy={q.isRefetching} /> : null}
         <View style={s.row}>
@@ -98,7 +124,8 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
           online={tracking.online}
           stale={stale}
           tripActive={trip.status === "ACTIVE"}
-          onTurnOn={() => void tracking.turnOn(true)}
+          onTurnOn={shareNow}
+          onStop={() => void tracking.stopSharing()}
           onSync={() => void tracking.syncNow()}
         />
 
@@ -157,7 +184,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
   );
 }
 
-function TrackingCard(props: { lastFixAt: number | null; trackingText: string; tone: "success" | "warning" | "danger" | "neutral"; mode: string; pending: number; online: boolean; stale: boolean; tripActive: boolean; onTurnOn: () => void; onSync: () => void }) {
+function TrackingCard(props: { lastFixAt: number | null; trackingText: string; tone: "success" | "warning" | "danger" | "neutral"; mode: string; pending: number; online: boolean; stale: boolean; tripActive: boolean; onTurnOn: () => void; onStop: () => void; onSync: () => void }) {
   const denied = props.mode === "denied" || props.mode === "services-off";
   return (
     <Card title="Location sharing" label="Location sharing status">
@@ -168,9 +195,11 @@ function TrackingCard(props: { lastFixAt: number | null; trackingText: string; t
       {props.stale ? <Text style={s.warn}>No new GPS position for a while. Check that location is on and you have a clear sky view.</Text> : null}
       {props.mode === "foreground-only" ? <Text style={s.muted}>Keep this screen open. To share with the screen off, set Location to “Allow all the time” in phone settings.</Text> : null}
       {denied ? <Button label="Open phone settings" variant="secondary" onPress={() => void openPhoneSettings()} /> : null}
+      {props.mode === "session-expired" ? <Text style={s.warn}>Your sign-in ended. The positions saved on this phone are kept and will be sent after you sign in again with the same account. Positions are not sent for anyone else.</Text> : null}
       {props.mode === "unauthorized" ? <Text style={s.warn}>The server did not accept your location for this trip, so sharing stopped and nothing is kept on the phone. If this is a mistake, ask your mess, then try again.</Text> : null}
       {props.tripActive && props.mode === "off" ? <Button label="Share my location" onPress={props.onTurnOn} /> : null}
       {props.tripActive && props.mode === "unauthorized" ? <Button label="Try sharing again" variant="secondary" onPress={props.onTurnOn} /> : null}
+      {props.tripActive && ["background", "foreground-only", "session-expired", "services-off", "denied"].includes(props.mode) ? <Button label="Stop sharing" variant="secondary" onPress={props.onStop} /> : null}
       {props.pending > 0 && props.online ? <Button label="Send now" variant="secondary" onPress={props.onSync} /> : null}
     </Card>
   );

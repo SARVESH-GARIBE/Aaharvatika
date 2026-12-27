@@ -251,10 +251,53 @@ describe("trip screen", () => {
       [`POST ${T}/t1/start`]: () => ((started = true), { body: trip("ACTIVE") }),
     });
     await fireEvent.press(await screen.findByText("Start trip"));
+    await fireEvent.press(await screen.findByText("Continue")); // the explanation comes first, then Android's own prompt
     await screen.findByText(/Location is not allowed/);
     expect(screen.getByText("Open phone settings")).toBeTruthy();
     expect(screen.getByText("Next: stop 1")).toBeTruthy();
   });
+
+  it("explains location BEFORE Android asks, and 'Not now' asks for nothing and starts nothing", async () => {
+    const { location } = require("../test/native-mocks");
+    location.getBackgroundPermissionsAsync.mockImplementation(async () => ({ granted: false }));
+    const { calls } = await open({ [`GET ${T}/t1`]: () => ({ body: trip("PLANNED") }), [`POST ${T}/t1/start`]: () => ({ body: trip("ACTIVE") }) });
+    await fireEvent.press(await screen.findByText("Start trip"));
+    await screen.findByText("Share your location during deliveries");
+    for (const heading of ["Why background location", "When it is collected", "Who can see it", "When it stops", "How to stop it"]) expect(screen.getByText(heading)).toBeTruthy();
+    expect(screen.getAllByText(/Allow all the time/).length).toBeGreaterThan(0);
+    expect(location.requestForegroundPermissionsAsync).not.toHaveBeenCalled(); // nothing asked yet
+    await fireEvent.press(screen.getByText("Not now"));
+    expect(screen.queryByText("Share your location during deliveries")).toBeNull();
+    expect(location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+    expect(calls.some((c: { key: string }) => c.key === `POST ${T}/t1/start`)).toBe(false);
+    expect(await readSession()).toBeNull();
+  });
+
+  it("Continue shows Android's permission prompts, starts the trip, and does not show the explanation again", async () => {
+    const { location } = require("../test/native-mocks");
+    location.getBackgroundPermissionsAsync.mockImplementation(async () => ({ granted: false }));
+    let started = false;
+    await open({
+      [`GET ${T}/t1`]: () => ({ body: trip(started ? "ACTIVE" : "PLANNED") }),
+      [`POST ${T}/t1/start`]: () => ((started = true), { body: trip("ACTIVE") }),
+    });
+    await fireEvent.press(await screen.findByText("Start trip"));
+    await fireEvent.press(await screen.findByText("Continue"));
+    await screen.findByText("Next: stop 1");
+    expect(location.requestForegroundPermissionsAsync).toHaveBeenCalled();
+    expect(location.requestBackgroundPermissionsAsync).toHaveBeenCalled();
+    expect(screen.queryByText("Share your location during deliveries")).toBeNull();
+  });
+
+  it("tells a partner whose sign-in ended that their positions are kept, and offers 'Stop sharing'", async () => {
+    await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") }, [`POST ${T}/t1/locations`]: { status: 401, body: { error: { code: "UNAUTHENTICATED", message: "Sign in" } } } });
+    await waitFor(async () => expect((await readSession())?.userId).toBe("u9"), { timeout: 4000 });
+    await handleLocations([{ coords: { latitude: 18.5, longitude: 73.8, accuracy: 8, speed: 3, heading: 10, altitude: 0, altitudeAccuracy: 0 }, timestamp: Date.now() }] as never);
+    expect((await readSession())?.queue.points).toHaveLength(1); // kept, not discarded
+    await screen.findByText(/Your sign-in ended\. Sign in again to send your saved positions/, undefined, { timeout: 8000 });
+    expect(screen.getByText(/positions saved on this phone are kept/)).toBeTruthy();
+    expect(screen.getByText("Stop sharing")).toBeTruthy();
+  }, 20_000);
 
   it("marks a stop delivered and re-reads the trip", async () => {
     let delivered = false;

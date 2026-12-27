@@ -1,7 +1,8 @@
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { Linking } from "react-native";
-import { flushQueue, recordFixes, setNativeStop } from "./tracking-core";
+import { flushQueue, recordFixes, resumeAfterSignIn, setNativeStop } from "./tracking-core";
+import { EXPIRED_COLLECT_MS } from "./location-queue";
 import { clearRevoked, clearSession, locked, newSession, readRevoked, readSession, writeSession } from "./tracking-store";
 import type { RawFix } from "./location-queue";
 
@@ -19,8 +20,10 @@ export type TrackingMode =
   | "denied"
   /** Location is switched off on the phone. */
   | "services-off"
-  /** The server refused this account's uploads (401/403): tracking was stopped and the queue discarded. */
-  | "unauthorized";
+  /** The server refused this account's uploads (403): tracking was stopped and the queue discarded. */
+  | "unauthorized"
+  /** The sign-in ended (401). Positions are kept on the phone and go up after the same person signs in again. */
+  | "session-expired";
 
 export interface PermissionState {
   foreground: boolean;
@@ -67,6 +70,13 @@ export async function handleLocations(locations: readonly Location.LocationObjec
     if (!(await readSession())) await stopNative();
     return;
   }
+  // Signed out by the server: positions are kept for the same account, but collecting for ever with nobody able to send
+  // them helps no one. After a while the phone stops collecting (the queue is kept) until the partner signs in.
+  const s = await readSession();
+  if (s?.authExpiredAt && Date.now() - s.authExpiredAt > EXPIRED_COLLECT_MS) {
+    await stopNative();
+    return;
+  }
   await flushQueue();
 }
 
@@ -77,8 +87,11 @@ export async function handleLocations(locations: readonly Location.LocationObjec
  */
 export async function startTracking(messId: string, tripId: string, userId: string, options: { fresh?: boolean } = {}): Promise<TrackingMode> {
   // `fresh` is the partner pressing the button: it lifts a refusal. Anything automatic must not restart refused tracking.
-  if (options.fresh) await clearRevoked();
-  else {
+  if (options.fresh) {
+    await clearRevoked();
+    // The partner pressed the button, so they are signed in: let the next upload find out whether the session is good.
+    await resumeAfterSignIn(userId);
+  } else {
     const revoked = await readRevoked();
     if (revoked && revoked.tripId === tripId && revoked.userId === userId) return "unauthorized";
   }
@@ -169,6 +182,8 @@ export async function prepareForSignIn(userId: string): Promise<void> {
     await clearRevoked();
     const s = await readSession();
     if (s && (s.userId ?? null) !== userId) await stopTracking();
+    // The same account again: the positions saved while the session was out go up now, in their original order.
+    else if (s && (await resumeAfterSignIn(userId))) void flushQueue({ force: true }).catch(() => undefined);
   } catch {
     // Signing in must never fail because of tracking housekeeping.
   }
@@ -207,6 +222,7 @@ export async function readTrackingStatus(tripId?: string): Promise<TrackingStatu
   if (!s || (tripId && s.tripId !== tripId)) {
     return { mode: !s && revoked && (!tripId || revoked.tripId === tripId) ? "unauthorized" : "off", ...base };
   }
+  if (s.authExpiredAt) return { mode: "session-expired", ...base };
   if (!(await Location.hasServicesEnabledAsync())) return { mode: "services-off", ...base };
   const perm = await getPermissionState();
   if (!perm.foreground) return { mode: "denied", ...base };
@@ -227,6 +243,8 @@ export function describeMode(mode: TrackingMode): { text: string; tone: "success
       return { text: "Location is switched off on this phone", tone: "danger" };
     case "unauthorized":
       return { text: "Sharing stopped: this account is not allowed to share this trip", tone: "danger" };
+    case "session-expired":
+      return { text: "Your sign-in ended. Sign in again to send your saved positions", tone: "danger" };
     default:
       return { text: "Not sharing your location", tone: "neutral" };
   }

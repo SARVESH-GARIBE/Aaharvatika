@@ -17,6 +17,13 @@ export interface TrackingSession {
   /** The newest fix, for the partner's own dot on the map. */
   lastPosition: { latitude: number; longitude: number } | null;
   failures: number;
+  /**
+   * Set (ms since epoch) when the server answered 401: the session ended. The queue is KEPT and uploads pause until the
+   * same account signs in again (or a quiet probe succeeds). Cleared by a successful upload or a sign-in.
+   */
+  authExpiredAt?: number | null;
+  /** The last quiet probe while expired, so a stream of fixes does not retry on every one. */
+  lastProbeAt?: number | null;
 }
 
 const KEY = "aaharvatika.delivery.tracking.v1";
