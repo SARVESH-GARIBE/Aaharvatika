@@ -226,10 +226,12 @@ describe("two messes on one server", () => {
     await webhook(B.phone, OWNER, "TODAY");
     await dispatch();
     expect(await prisma.whatsAppOwnerMessage.findMany({ orderBy: { createdAt: "asc" }, select: { topic: true, messId: true } })).toEqual([
+      { topic: "LINK_FAILED", messId: null }, // the code on another mess's number: answered, from that number, to the sender only
       { topic: "LINKED", messId: null },
       { topic: "TODAY", messId: w.messA },
     ]);
     expect(sent()).toEqual([
+      { from: B.phone, token: B.token, to: OWNER.slice(1) },
       { from: A.phone, token: A.token, to: OWNER.slice(1) },
       { from: A.phone, token: A.token, to: OWNER.slice(1) },
     ]);

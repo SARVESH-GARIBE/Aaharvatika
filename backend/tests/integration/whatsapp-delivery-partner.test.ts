@@ -257,3 +257,86 @@ describe("telling the partner a trip was assigned", () => {
     expect(await prisma.whatsAppOwnerMessage.count({ where: { topic: "DRIVER_ASSIGNED" } })).toBe(0);
   });
 });
+
+describe("linking codes: expired, reused, foreign", () => {
+  it("an expired code, a reused code and another partner's code do not link; the right code links once", async () => {
+    const code = (await api(partner).post("/api/v1/whatsapp/owner-link/code")).body.code as string;
+    // Expired: push the code's life into the past (the table's own check allows expiry after creation only, so age both).
+    await prisma.$executeRaw`UPDATE whatsapp_owner_link_codes SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE user_id = ${partner.id}::uuid`;
+    expect((await say(P1, `LINK ${code}`))?.outcome).toBe("LINK_NO_MATCH");
+    expect(await prisma.whatsAppOwnerLink.count({ where: { userId: partner.id } })).toBe(0);
+    expect((await replies())[0]).toMatch(/expired/i); // answered, not silent
+
+    const [hello] = await link(partner, P1); // a fresh code from the partner's own login
+    expect(hello).toMatch(/linked for deliveries/);
+    // Reused: the spent code cannot link a second number, nor the same number again.
+    const spent = (await prisma.whatsAppOwnerLinkCode.findFirstOrThrow({ where: { userId: partner.id, usedAt: { not: null } } })).id;
+    expect(spent).toBeTruthy();
+    const fresh = (await api(partner).post("/api/v1/whatsapp/owner-link/code")).body.code as string;
+    expect((await say(P2, `LINK ${fresh}`))?.outcome).toBe("LINKED"); // a new number MAY link with a new code (moves the link)...
+    expect((await say(COOK, `LINK ${fresh}`))?.outcome).toBe("LINK_NO_MATCH"); // ...but only once
+    // Another partner's code never links someone else's number to this partner.
+    const theirs = (await api(partner2).post("/api/v1/whatsapp/owner-link/code")).body.code as string;
+    expect((await say(P1, `LINK ${theirs}`))?.outcome).not.toBe("LINK_NO_MATCH");
+    expect((await prisma.whatsAppOwnerLink.findFirstOrThrow({ where: { phone: P1, revokedAt: null } })).userId).toBe(partner2.id);
+  });
+});
+
+describe("HELP and STOP for a partner", () => {
+  it("HELP lists delivery commands; STOP unlinks the number, cancels queued messages and nothing more is sent", async () => {
+    await link(partner, P1);
+    expect((await say(P1, "help"))?.outcome).toBeTruthy();
+    const [help] = await replies();
+    expect(help).toMatch(/TRIPS/);
+    await makeTrip(partnerMember, [w.ravi], false); // an assignment notice is now queued
+    expect((await say(P1, "  Stop "))?.outcome).toBe("UNLINKED");
+    expect(await prisma.whatsAppOwnerLink.count({ where: { userId: partner.id, revokedAt: null } })).toBe(0);
+    const out = await replies();
+    expect(out.join(" ")).not.toMatch(/was assigned to you/); // the queued notice was cancelled with the link
+    // After STOP the number is nobody: no answer, and no new notices.
+    await say(P1, "TRIPS");
+    await makeTrip(partnerMember, [w.priya], false);
+    expect(await replies()).toEqual([]);
+  });
+});
+
+describe("telling the partner what the messwala did with the trip", () => {
+  it("cancelled, ended and reopened each notify the trip's own partner once, with a date and a count and no student detail", async () => {
+    await link(partner, P1);
+    await link(partner2, P2);
+    const a = await makeTrip(partnerMember, [w.ravi]);
+    const b = await makeTrip(partnerMember, [w.priya]);
+    const firstNotice = mock.sent.length;
+    expect((await api(w.boss).post(`${base()}/delivery/trips/${a.id}/cancel`)).status).toBe(200);
+    expect((await api(w.boss).post(`${base()}/delivery/trips/${a.id}/cancel`)).status).toBeGreaterThanOrEqual(200); // a repeat does not notify twice
+    const [cancelled] = await replies();
+    expect(cancelled).toMatch(/trip for 2027-01-15 was cancelled/);
+    expect(await prisma.whatsAppOwnerMessage.count({ where: { topic: "DRIVER_CANCELLED" } })).toBe(1);
+
+    expect((await api(partner).post(`${base()}/delivery/my/trips/${b.id}/start`)).status).toBe(200);
+    expect((await api(w.boss).post(`${base()}/delivery/trips/${b.id}/complete`)).status).toBe(200);
+    expect((await replies())[0]).toMatch(/was ended by the mess/);
+    expect((await api(w.boss).post(`${base()}/delivery/trips/${b.id}/reopen`)).status).toBe(200);
+    const [reopened] = await replies();
+    expect(reopened).toMatch(/was reopened \(1 stop\)/);
+    for (const text of [cancelled!, reopened!]) expect(text).not.toMatch(/Ravi|Priya|Rose Residency|Kothrud|\+91/);
+    // The other partner of the same mess heard nothing about these trips.
+    expect(mock.sent.slice(firstNotice).every((m) => (m as { to: string }).to === P1)).toBe(true);
+  });
+
+  it("a notice that is no longer true when it is sent is cancelled, not sent", async () => {
+    await link(partner, P1);
+    const t = await makeTrip(partnerMember, [w.ravi]);
+    // "Ended" is queued for a trip that is still planned (say the messwala reopened it first): it is stale.
+    const own = await prisma.whatsAppOwnerLink.findFirstOrThrow({ where: { userId: partner.id } });
+    const row = await prisma.whatsAppOwnerMessage.create({ data: { linkId: own.id, topic: "DRIVER_ENDED", messId: w.messA, date: new Date(`${DATE}T00:00:00Z`), arg: t.id, dedupeKey: "test:stale-ended", nextAttemptAt: new Date() } });
+    expect(await replies()).toEqual([]);
+    expect((await prisma.whatsAppOwnerMessage.findUniqueOrThrow({ where: { id: row.id } })).status).toBe("CANCELLED");
+  });
+
+  it("a partner without a linked number gets nothing, and the messwala's action still works", async () => {
+    const t = await makeTrip(partnerMember, [w.ravi]);
+    expect((await api(w.boss).post(`${base()}/delivery/trips/${t.id}/cancel`)).status).toBe(200);
+    expect(await driverRows()).toBe(0);
+  });
+});

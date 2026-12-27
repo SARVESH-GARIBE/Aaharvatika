@@ -637,10 +637,11 @@ describe("through the signed webhook", () => {
     expect(await prisma.whatsAppOwnerMessage.count()).toBe(2); // LINKED + DUES, nothing for Ravi
   });
 
-  it("a stranger's 'today' or 'LINK' with a wrong code gets nothing", async () => {
+  it("a stranger's 'today' gets nothing; a wrong LINK code gets one 'could not find that code' to that number only", async () => {
     expect((await post(STRANGER, "today")).status).toBe(200);
-    expect((await post(STRANGER, "LINK ABCD-EFGH")).status).toBe(200);
     expect(await prisma.whatsAppOwnerMessage.count()).toBe(0);
+    expect((await post(STRANGER, "LINK ABCD-EFGH")).status).toBe(200);
+    expect(await prisma.whatsAppOwnerMessage.findMany({ select: { topic: true, linkId: true, detail: true } })).toEqual([{ topic: "LINK_FAILED", linkId: null, detail: "INVALID" }]);
     expect(await prisma.whatsAppMessage.count()).toBe(0);
   });
 

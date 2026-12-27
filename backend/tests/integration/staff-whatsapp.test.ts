@@ -54,6 +54,9 @@ describe("linking", () => {
     const code = await makeCode();
     expect((await say(COOK, `LINK ${code}`, w.messB)).outcome).toBe("LINK_NO_MATCH");
     expect(await prisma.whatsAppOwnerLink.count()).toBe(0);
+    // The wrong number is answered (it used to be silent), without naming any mess.
+    const [refused] = await replies();
+    expect(refused).toMatch(/not valid for this WhatsApp number/);
     expect((await say(COOK, `LINK ${code}`)).outcome).toBe("LINKED");
     const [text] = await replies();
     console.log(`> LINK code\n${text}`);
