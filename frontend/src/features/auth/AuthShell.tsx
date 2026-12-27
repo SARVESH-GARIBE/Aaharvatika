@@ -1,5 +1,5 @@
 import type { FormEvent, ReactNode } from "react";
-import { Outlet } from "react-router";
+import { Link, Outlet } from "react-router";
 import { LogoMark } from "../../components/ui/icons";
 import { IMAGES } from "../../lib/images";
 
@@ -25,7 +25,14 @@ export function AuthLayout() {
           <Outlet />
         </div>
 
-        <p className="px-5 pb-6 text-xs text-stone-600 sm:px-10 lg:px-[5vw] xl:px-[7vw]">Students use WhatsApp, so they have nothing to install.</p>
+        <div className="space-y-1 px-5 pb-6 text-xs text-stone-600 sm:px-10 lg:px-[5vw] xl:px-[7vw]">
+          <p>Students use WhatsApp, so they have nothing to install.</p>
+          <p className="flex flex-wrap gap-x-4">
+            <Link to="/privacy" className="underline underline-offset-2">Privacy Policy</Link>
+            <Link to="/terms" className="underline underline-offset-2">Terms of Service</Link>
+            <Link to="/data-deletion" className="underline underline-offset-2">Data deletion</Link>
+          </p>
+        </div>
       </div>
 
       <PlatePanel />

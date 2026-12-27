@@ -40,6 +40,9 @@ const InventoryPage = lazyPage(loadInventoryPage, "InventoryPage");
 const InventoryItemPage = lazyPage(loadInventoryPage, "InventoryItemPage");
 const PublishedMenuPage = lazyPage(() => import("./pages/messwala/PublishedMenuPage"), "PublishedMenuPage");
 const StudentMenuLinkPage = lazyPage(() => import("./pages/messwala/StudentMenuLinkPage"), "StudentMenuLinkPage");
+const PrivacyPolicyPage = lazyPage(() => import("./pages/legal/PrivacyPolicyPage"), "PrivacyPolicyPage");
+const TermsPage = lazyPage(() => import("./pages/legal/TermsPage"), "TermsPage");
+const DataDeletionPage = lazyPage(() => import("./pages/legal/DataDeletionPage"), "DataDeletionPage");
 const JoinStaffPage = lazyPage(() => import("./pages/public/JoinStaffPage"), "JoinStaffPage");
 const StudentJoiningPage = lazyPage(() => import("./pages/messwala/StudentJoiningPage"), "StudentJoiningPage");
 const JoinPage = lazyPage(() => import("./pages/public/JoinPage"), "JoinPage");
@@ -114,6 +117,10 @@ export function AppRoutes() {
         <Route path="/student" element={<StudentHomePage />} />
         <Route path="/student/*" element={<Navigate to="/student" replace />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}
+        {/* Public policy pages (Meta and users need them without signing in). */}
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/data-deletion" element={<DataDeletionPage />} />
         <Route path="/menu/:token" element={<PublicMenuPage />} />
         {/* Kitchen staff: accepting an invitation from their messwala. Reading needs no account; joining does. */}
         <Route path="/join-staff/:token" element={<JoinStaffPage />} />
