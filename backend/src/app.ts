@@ -111,7 +111,7 @@ import type { RateLimitRule } from "./modules/auth/rate-limits.js";
 import { feeReminderRouter } from "./modules/fee-reminders/fee-reminders.routes.js";
 import { createFeeReminderService } from "./modules/fee-reminders/fee-reminders.service.js";
 import { whatsappRouter } from "./modules/whatsapp/whatsapp.routes.js";
-import { createWhatsAppService } from "./modules/whatsapp/whatsapp.service.js";
+import { createWhatsAppService, resolveDelivery } from "./modules/whatsapp/whatsapp.service.js";
 import { createStudentService } from "./modules/students/student.service.js";
 
 export interface AppConfig {
@@ -310,7 +310,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", deliveryRouter(prisma, delivery, deliveryLinks));
   app.use("/api/v1/staff-invitations", staffInvitationAcceptRouter(staffInvitations));
   app.use("/api/v1/messes", joinRouter(prisma, joinService));
-  app.use("/api/v1/messes", agentRouter(prisma, deps.agentModel !== undefined));
+  app.use("/api/v1/messes", agentRouter(prisma, deps.agentModel !== undefined, (messId) => resolveDelivery(deliveryEnabled, messId)));
   app.use("/api/v1/messes", connectionRouter(prisma, connections));
   app.use("/api/v1/whatsapp/owner-link", ownerLinkRouter(ownerService));
   app.use("/api/v1/messes", shortageRouter(prisma, shortageService));

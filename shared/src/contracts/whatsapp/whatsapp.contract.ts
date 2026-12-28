@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { phoneSchema } from "../auth/auth.contract.js";
 
 /**
  * WhatsApp W1–W2: student opt-in / opt-out and meal-pass delivery, as the MESSWALA sees them. Kitchen staff have no
@@ -134,6 +135,10 @@ export interface WhatsAppConnectionResponse {
   connection: {
     status: WhatsAppConnectionStatus;
     displayPhoneNumber: string;
+    /** The business name Meta shows for the number (its display name). Null until Meta has approved one. */
+    verifiedName: string | null;
+    /** When the number was connected (ISO). */
+    connectedAt: string;
     problem: string | null;
   } | null;
 }
@@ -143,6 +148,11 @@ export const completeWhatsAppSignupSchema = z.object({
   code: z.string().min(1).max(2048),
   wabaId: z.string().regex(/^\d{5,32}$/),
   phoneNumberId: z.string().regex(/^\d{5,32}$/).optional(),
+  /**
+   * The number the messwala typed before Meta's window opened, in international format. The server connects only if Meta
+   * returns exactly this number: typing a number never grants access to it, it only has to agree with what Meta proves.
+   */
+  phone: phoneSchema,
   /** Only when the number already has a two-step PIN of its own; otherwise the server picks one. Never stored. */
   pin: z.string().regex(/^\d{6}$/, "The PIN is six digits").optional(),
 });
@@ -154,6 +164,8 @@ export interface WhatsAppAgentStatusResponse {
   enabled: boolean;
   /** The server-wide switch. The assistant answers only while both are on. */
   available: boolean;
+  /** This mess has a working WhatsApp Business connection. The switch cannot be turned on without one. */
+  connected: boolean;
   limits: { perSenderPerMinute: number; perSenderPerDay: number; perMessPerDay: number; perMessTokensPerDay: number };
   /** WhatsApp messages the AI took today, and model tokens used today by this mess (dashboard assistant included). */
   today: { messages: number; tokens: number };

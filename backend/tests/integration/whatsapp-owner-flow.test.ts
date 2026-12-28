@@ -38,9 +38,9 @@ const webhook = (from: string, body: string, secret = APP_SECRET) => {
 };
 
 beforeEach(async () => {
-  w = await buildWorld(prisma);
+  w = await buildWorld(prisma, { whatsappConnected: true });
   await connectNumber(prisma, w.messA, PHONE_ID, w.boss.id);
-  hook = buildTestApp({ prisma, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "test-verify-token-0123456789" } } });
+  hook = buildTestApp({ prisma, config: { whatsappDeliveryEnabled: true, whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "test-verify-token-0123456789" } } });
 }, 60_000);
 
 describe("dashboard code → webhook → answer", () => {

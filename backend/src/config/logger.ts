@@ -26,6 +26,9 @@ export const SENSITIVE_KEYS = [
   "tokenCiphertext",
   "tokenNonce",
   "tokenTag",
+  // Embedded Signup: the one-time authorization code and the number's two-step verification PIN.
+  "code",
+  "pin",
 ];
 
 /**

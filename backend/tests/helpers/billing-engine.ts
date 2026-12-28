@@ -130,9 +130,10 @@ export async function publishRange(w: Pick<World, "server" | "boss" | "messA" | 
   await flush(to);
 }
 
-export async function buildWorld(prisma: PrismaClient): Promise<World> {
+/** `whatsappConnected`: the world behaves as if its messes have a connected WhatsApp Business number (owner link codes and AI replies need one). */
+export async function buildWorld(prisma: PrismaClient, options: { whatsappConnected?: boolean } = {}): Promise<World> {
   await resetDatabase(prisma);
-  const server = buildTestApp({ prisma }).app;
+  const server = buildTestApp({ prisma, ...(options.whatsappConnected ? { config: { whatsappDeliveryEnabled: true } } : {}) }).app;
   const [boss, bossB, kitchen] = (await Promise.all(["Boss", "BossB", "Kitchen"].map((n) => person(server, n)))) as [Person, Person, Person];
   const createMess = async (owner: Person, name: string) => {
     const res = await as(server, owner).post("/api/v1/messes", { name, timeZone: "UTC" });

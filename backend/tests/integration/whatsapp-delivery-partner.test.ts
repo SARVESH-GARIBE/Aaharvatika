@@ -34,7 +34,7 @@ let n = 0;
 const base = (messId = w.messA) => `/api/v1/messes/${messId}`;
 const api = (who: Person) => as(w.server, who);
 
-const owners = createOwnerService(prisma);
+const owners = createOwnerService(prisma, { deliveryEnabled: true });
 const queue = createAgentQueue(prisma, { model: fakeModel(() => call("my_attendance")).model });
 const router = createInboundRouter(owners, createWhatsAppService(prisma, { deliveryEnabled: true }), undefined, queue);
 const say = (from: string, text: string, messId = w.messA) => router.handleInbound({ providerMessageId: `wamid.d.${++seq}`, from, text, messId }) as Promise<{ outcome: string } | null>;
@@ -67,7 +67,7 @@ async function makeTrip(partnerId = partnerMember, students = [w.ravi, w.priya],
 const driverRows = () => prisma.whatsAppOwnerMessage.count({ where: { topic: { startsWith: "DRIVER_" } } });
 
 beforeEach(async () => {
-  w = await buildWorld(prisma);
+  w = await buildWorld(prisma, { whatsappConnected: true });
   mock = createMockProvider();
   partner = await person(w.server, "Partner");
   partner2 = await person(w.server, "PartnerTwo");

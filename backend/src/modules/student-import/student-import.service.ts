@@ -178,7 +178,7 @@ export function createStudentImportService(prisma: PrismaClient, deps: { student
         out = await extract(fileName, data, deps.ocr, input.mapping);
       } catch (err) {
         // Counts and codes only: never a name, a number or any text from the file.
-        deps.logger?.warn({ messId: tenant.messId, bytes: data.length, code: err instanceof AppError ? err.code : "UNEXPECTED", ms: Date.now() - started }, "Student import: the file could not be read");
+        deps.logger?.warn({ messId: tenant.messId, bytes: data.length, errorCode: err instanceof AppError ? err.code : "UNEXPECTED", ms: Date.now() - started }, "Student import: the file could not be read");
         throw err;
       }
       // A spreadsheet with a column that was not understood still returns its columns, so the messwala can match them by hand.

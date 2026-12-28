@@ -85,6 +85,13 @@ const signupConfig: ConnectionConfig | null =
       }
     : null;
 
+// Say plainly why the dashboard's "Connect WhatsApp Business" button is missing. Names only: never a value.
+{
+  const missing = (["WHATSAPP_APP_ID", "WHATSAPP_ES_CONFIG_ID", "WHATSAPP_TOKEN_KEYS"] as const).filter((k) => !env[k]);
+  if (missing.length > 0 && env.WHATSAPP_PROVIDER === "meta") logger.warn({ missing }, "WhatsApp self-service connection is OFF: messwalas cannot connect their own number until these are set");
+  else if (env.WHATSAPP_PROVIDER !== "meta") logger.info("WhatsApp self-service connection is OFF: WHATSAPP_PROVIDER is not meta");
+}
+
 const agentModel = env.AI_AGENT_ENABLED === "true" && env.GEMINI_API_KEY ? createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) : null;
 
 const app = createApp({
