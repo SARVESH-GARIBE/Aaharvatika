@@ -3,6 +3,7 @@ import type {
   CreateTripRequest,
   DelayView,
   DeliveryAddressInput,
+  TripRouteView,
   DeliveryAddressResponse,
   DeliveryPartnerView,
   IssuedLinkResponse,
@@ -53,3 +54,6 @@ export const confirmOwnReceipt = (messId: string, stopId: string) => api<Confirm
 
 /** The addresses the messwala shares: this site's own origin, so they work on any deployment. */
 export const absoluteUrl = (path: string) => `${window.location.origin}${path}`;
+
+// ── Road route (computed by the backend, which runs the routing server; the type is a shared contract) ──────────────
+export const getTripRoute = (messId: string, tripId: string, signal?: AbortSignal) => api<TripRouteView>(`${trip(messId, tripId)}/route`, withSignal(signal));

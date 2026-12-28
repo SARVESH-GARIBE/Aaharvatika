@@ -75,7 +75,7 @@ Use a real phone and walk or ride; optionally set the two students' addresses (o
 
 ## Check 4: road routes, times, last-update, permissions (added with GPS completion)
 
-Needs the test backend plus a routing server: set `EXPO_PUBLIC_OSRM_URL` (your own OSRM, https) in the test build. Without it the app must say "Road routes are not set up" and show no road time; that is also worth one pass.
+Needs the test backend plus a routing server: set `OSRM_BASE_URL` on the test **backend** (your own OSRM; nothing is set in the app). Without it the app must say "Road route unavailable right now" and show no road time; that is also worth one pass.
 
 1. **Pickup.** Partner trip screen before starting: a "Pick up from" card shows the mess name.
 2. **Road route and total time.** With OSRM set: the map line follows roads (not a straight dashed line) and the caption reads "Road route about N km" plus "About N min for all stops by road (estimate, no traffic)". Compare N with a maps app: OSRM ignores traffic, so a rush-hour difference is expected, a 3x difference is not.

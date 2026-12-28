@@ -168,8 +168,8 @@ Provider policy, checked against the providers' own published terms:
 - Attribution is always visible on the map: "© OpenStreetMap contributors · OpenFreeMap · OpenMapTiles" (plus MapLibre's own (i) button).
   If you switch provider, keep that line correct for the new provider.
 
-**Road routing (OSRM).** `EXPO_PUBLIC_OSRM_URL` (app, draws the road route) and `OSRM_BASE_URL` (backend, road distance for
-the student's ETA) are **unset by default**. The public OSRM demo (`router.project-osrm.org`) allows only "reasonable,
+**Road routing (OSRM).** Only the backend talks to the routing server: `OSRM_BASE_URL` (backend) is **unset by default**, and
+the app takes the road line and the times from the backend, so the app needs no routing setting (see `docs/GPS_ROUTING_LOCAL.md`). The public OSRM demo (`router.project-osrm.org`) allows only "reasonable,
 non-commercial use, ≤ 1 request/second, no guarantees" and `routing.openstreetmap.de` also forbids heavy use, so **neither
 is a production option: deploying road routing requires running your own OSRM** (open source; OpenStreetMap road data).
 Unset, or when the server is down, the app draws a dashed straight-line guide and says so, and the backend keeps its

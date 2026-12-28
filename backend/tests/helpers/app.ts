@@ -52,6 +52,7 @@ export interface TestAppOptions {
   razorpay?: { client: RazorpayClient; messIds: readonly string[] };
   platformBilling?: { client: RazorpayClient };
   roadDistance?: import("../../src/modules/delivery/osrm.js").RoadDistance;
+  roadRouter?: import("../../src/modules/delivery/road-router.js").RoadRouter;
 }
 
 export function buildTestApp(options: TestAppOptions = {}): { app: Express; lines: () => Record<string, unknown>[]; raw: () => string } {
@@ -71,6 +72,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     ...(options.razorpay ? { razorpay: options.razorpay } : {}),
     ...(options.platformBilling ? { platformBilling: options.platformBilling } : {}),
     ...(options.roadDistance ? { roadDistance: options.roadDistance } : {}),
+    ...(options.roadRouter ? { roadRouter: options.roadRouter } : {}),
     ...(options.demoImportMessIds ? { demoImportMessIds: options.demoImportMessIds } : {}),
   });
   return { app, lines: capture.lines, raw: capture.raw };

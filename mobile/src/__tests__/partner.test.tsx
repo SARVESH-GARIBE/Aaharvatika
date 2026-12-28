@@ -1,7 +1,7 @@
 import { act, fireEvent, waitFor } from "@testing-library/react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { resetLocationMocks } from "../test/native-mocks";
+import { location, resetLocationMocks } from "../test/native-mocks";
 import { installFakeApi, kitchenMe, messwalaMe } from "../test/fake-api";
 import { tree } from "../test/tree";
 import { handleLocations } from "../delivery/tracking";
@@ -50,44 +50,26 @@ describe("roles", () => {
 
 const open0 = async (routes: Parameters<typeof installFakeApi>[0]) => {
   const api = installFakeApi({ "GET /auth/me": { body: partnerMe }, ...routes });
-  applyOsrm();
   await renderRouter(tree, { initialUrl: `/trip/t1?messId=${MESS}` });
   return api;
 };
 
-/**
- * Answers OSRM requests (and only those) in front of the fake backend. `null` = the routing server is down.
- * It is applied by `open` AFTER the fake backend is installed, because installing that replaces `fetch`.
- */
-let osrmLegs: { distance: number; duration: number }[] | null | undefined;
-const osrmAsked: string[] = [];
-function fakeOsrm(legs: { distance: number; duration: number }[] | null) {
-  process.env.EXPO_PUBLIC_OSRM_URL = "https://osrm.test";
-  osrmLegs = legs;
-  osrmAsked.length = 0;
-  return osrmAsked;
-}
-function applyOsrm() {
-  if (osrmLegs === undefined) return;
-  const legs = osrmLegs;
-  const backend = globalThis.fetch;
-  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
-    const url = String(input);
-    if (!url.startsWith("https://osrm.test/")) return backend(input as RequestInfo, init);
-    osrmAsked.push(url);
-    if (!legs) return new Response("{}", { status: 503 });
-    const body = { code: "Ok", routes: [{ distance: legs.reduce((a, l) => a + l.distance, 0), duration: legs.reduce((a, l) => a + l.duration, 0), legs, geometry: { type: "LineString", coordinates: [[73.8, 18.501], [73.8, 18.502]] } }] };
-    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-  }) as typeof fetch;
-}
-afterEach(() => {
-  delete process.env.EXPO_PUBLIC_OSRM_URL;
-  osrmLegs = undefined;
+/** The backend's answer to "what is the remaining road?" (it runs the routing server; the phone never talks to one). */
+const road = (over: Record<string, unknown> = {}) => ({
+  from: "POSITION",
+  position: { latitude: 18.5, longitude: 73.8, ageSeconds: 3 },
+  route: { coordinates: [[73.8, 18.5], [73.8, 18.501], [73.8, 18.502]], distanceM: 1200, durationS: 490 },
+  stops: [{ stopId: "s1", sequence: 1, etaMinutes: 5, legDistanceM: 800 }, { stopId: "s2", sequence: 2, etaMinutes: 9, legDistanceM: 400 }],
+  truncated: false,
+  ...over,
 });
+const ROUTE = `GET ${T}/t1/route`;
 
 describe("a refused account on a running trip", () => {
   it("says sharing stopped, does not restart by itself, and starts fresh only when the partner asks", async () => {
     const { location } = require("../test/native-mocks");
+    // A real phone reports the task as started once it has been started (otherwise the screen would, rightly, restart it).
+    location.startLocationUpdatesAsync.mockImplementationOnce(async () => void location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true));
     await open0({
       [`GET ${T}/t1`]: { body: trip("ACTIVE") },
       [`POST ${T}/t1/locations`]: { status: 403, body: { error: { code: "FORBIDDEN", message: "no" } } },
@@ -112,7 +94,8 @@ describe("a refused account on a running trip", () => {
     expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
     expect(await readSession()).toBeNull();
 
-    // The partner asks again: a fresh session with an empty queue.
+    // The partner asks again: a fresh session with an empty queue. (The restarted task reports itself as running.)
+    location.startLocationUpdatesAsync.mockImplementationOnce(async () => void location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true));
     await fireEvent.press(screen.getByText("Try sharing again"));
     await waitFor(async () => expect((await readSession())?.queue).toEqual({ nextSeq: 0, points: [] }));
     expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(2);
@@ -170,9 +153,9 @@ describe("trip list", () => {
 
 describe("trip screen", () => {
   const open = async (routes: Parameters<typeof installFakeApi>[0]) => {
-    const api = installFakeApi({ "GET /auth/me": { body: partnerMe }, ...routes });
-    applyOsrm();
-    await renderRouter(tree, { initialUrl: `/trip/t1?messId=${MESS}` });
+    // Unless a test says otherwise, the backend has no road route to give (no routing server): a straight guide.
+    const api = installFakeApi({ "GET /auth/me": { body: partnerMe }, [ROUTE]: { body: road({ route: null, from: "FIRST_STOP", position: null, stops: [] }) }, ...routes });
+      await renderRouter(tree, { initialUrl: `/trip/t1?messId=${MESS}` });
     return api;
   };
 
@@ -183,7 +166,7 @@ describe("trip screen", () => {
     expect(screen.getByText("Note: Ring twice")).toBeTruthy();
     expect(screen.getByTestId("trip-map").props.accessibilityHint).toContain("openfreemap");
     expect(screen.getByText(/OpenStreetMap contributors/)).toBeTruthy();
-    expect(screen.getByText(/Straight-line guide/)).toBeTruthy();
+    await screen.findByText(/Road route unavailable right now/);
     expect(screen.getByText("Start trip")).toBeTruthy();
   });
 
@@ -194,38 +177,51 @@ describe("trip screen", () => {
   });
 
   it("draws the road route before the trip starts but gives no time: it does not know where the partner is yet", async () => {
-    const asked = fakeOsrm([{ distance: 1200, duration: 1500 }]);
-    await open({ [`GET ${T}/t1`]: { body: trip("PLANNED") } });
+    await open({
+      [`GET ${T}/t1`]: { body: trip("PLANNED") },
+      [ROUTE]: { body: road({ from: "FIRST_STOP", position: null, stops: [{ stopId: "s1", sequence: 1, etaMinutes: null, legDistanceM: null }, { stopId: "s2", sequence: 2, etaMinutes: null, legDistanceM: 400 }] }) },
+    });
     await screen.findByText("Road route about 1.2 km");
-    expect(asked[0]).toContain("/route/v1/driving/73.8,18.501;73.8,18.502");
     expect(screen.queryByText(/for all stops by road/)).toBeNull();
     expect(screen.queryByText(/away by road/)).toBeNull();
   });
 
-  it("falls back to a straight-line guide with no invented time when the routing server is down", async () => {
-    fakeOsrm(null);
-    await open({ [`GET ${T}/t1`]: { body: trip("PLANNED") } });
+  it("falls back to a straight-line guide with no invented time when the routing server has no answer", async () => {
+    await open({ [`GET ${T}/t1`]: { body: trip("PLANNED") }, [ROUTE]: { body: road({ route: null, from: "FIRST_STOP", position: null }) } });
     await screen.findByText(/Road route unavailable right now/);
     expect(screen.queryByText(/for all stops by road/)).toBeNull();
     expect(screen.getByText("Start trip")).toBeTruthy();
   });
 
-  it("on a running trip shows the time to the next stop from the partner's own position, and when the last position was taken", async () => {
-    fakeOsrm([{ distance: 800, duration: 290 }, { distance: 400, duration: 200 }]);
+  it("falls back the same way when the route request itself fails", async () => {
+    await open({ [`GET ${T}/t1`]: { body: trip("PLANNED") }, [ROUTE]: { status: 503, body: { error: { code: "X", message: "down" } } } });
+    await screen.findByText(/Road route unavailable right now/);
+    expect(screen.getByText("Start trip")).toBeTruthy();
+  });
+
+  it("on a running trip shows the server's time to the next stop and for the whole run, and when the last position was taken", async () => {
     await writeSession({ ...newSession(MESS, "t1", "u9"), lastPosition: { latitude: 18.5, longitude: 73.8 }, lastFixAt: Date.now() - 30_000 });
-    await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") } });
+    const { calls } = await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") }, [ROUTE]: { body: road() } });
     await screen.findByText("About 5 min away by road (estimate, no traffic)");
     expect(screen.getByText(/About 9 min for all stops by road \(estimate, no traffic\)/)).toBeTruthy();
     expect(screen.getByText(/Last position taken 30 sec ago/)).toBeTruthy();
+    // The phone tells the server where it is; it never talks to a routing server itself.
+    const asked = calls.find((c: { key: string }) => c.key === ROUTE);
+    expect(asked?.url).toContain("lat=18.5");
+    expect(asked?.url).toContain("lng=73.8");
+    expect(calls.every((c: { url: string }) => c.url.startsWith("http://t.local/"))).toBe(true);
   });
 
-  it("gives no road time from an old position, though the route is still drawn", async () => {
-    fakeOsrm([{ distance: 800, duration: 290 }, { distance: 400, duration: 200 }]);
+  it("does not send an old position of its own, and shows only the times the server could stand behind", async () => {
     await writeSession({ ...newSession(MESS, "t1", "u9"), lastPosition: { latitude: 18.5, longitude: 73.8 }, lastFixAt: Date.now() - 10 * 60_000 });
-    await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") } });
+    const { calls } = await open({
+      [`GET ${T}/t1`]: { body: trip("ACTIVE") },
+      [ROUTE]: { body: road({ from: "FIRST_STOP", position: null, stops: [{ stopId: "s1", sequence: 1, etaMinutes: null, legDistanceM: null }, { stopId: "s2", sequence: 2, etaMinutes: null, legDistanceM: 400 }] }) },
+    });
     await screen.findByText("Road route about 1.2 km");
     expect(screen.queryByText(/away by road/)).toBeNull();
     expect(screen.queryByText(/for all stops by road/)).toBeNull();
+    expect(calls.find((c: { key: string }) => c.key === ROUTE)?.url).not.toContain("lat=");
   });
 
   it("starts the trip, then shares the location and says exactly how", async () => {
@@ -239,6 +235,8 @@ describe("trip screen", () => {
     await waitFor(async () => expect((await readSession())?.tripId).toBe("t1"));
     // Background tracking is only attempted; the jest mock cannot prove it works on a phone.
     await screen.findByText(/Sharing only while this screen is open|Sharing your location/);
+    // Let the road route (asked once the trip is running) land before the test ends, so nothing is left in flight.
+    await screen.findByText(/Road route unavailable right now/);
   });
 
   it("explains a refused location permission and offers phone settings, without blocking the trip", async () => {
@@ -297,6 +295,46 @@ describe("trip screen", () => {
     await screen.findByText(/Your sign-in ended\. Sign in again to send your saved positions/, undefined, { timeout: 8000 });
     expect(screen.getByText(/positions saved on this phone are kept/)).toBeTruthy();
     expect(screen.getByText("Stop sharing")).toBeTruthy();
+  }, 20_000);
+
+  it("keeps battery help one tap away on a running trip, for this phone's maker, and changes nothing by itself", async () => {
+    await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") } });
+    await fireEvent.press(await screen.findByText("Phone keeps stopping sharing?"));
+    await screen.findByText("Keep location sharing on");
+    expect(screen.getByText(/Keep it working on/)).toBeTruthy();
+    expect(screen.getByText(/Unrestricted/)).toBeTruthy();
+    expect(screen.getByText("Open phone settings")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Close"));
+    await waitFor(() => expect(screen.queryByText("Keep location sharing on")).toBeNull());
+  });
+
+  it("offers no battery help before the trip runs", async () => {
+    await open({ [`GET ${T}/t1`]: { body: trip("PLANNED") } });
+    await screen.findByText("Location sharing");
+    expect(screen.queryByText("Phone keeps stopping sharing?")).toBeNull();
+  });
+
+  it("starts collecting again by itself when Android ended the location task but the queue is still there", async () => {
+    await writeSession({ ...newSession(MESS, "t1", "u9"), lastFixAt: Date.now() - 60_000 });
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => false);
+    installFakeApi({ [`POST ${T}/t1/locations`]: { body: { accepted: 0, duplicates: 0 } } });
+    await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") } });
+    await waitFor(() => expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    // The queue (and the account it belongs to) survived.
+    expect((await readSession())?.userId).toBe("u9");
+  }, 20_000);
+
+  it("does not restart collecting for a partner who pressed Stop sharing", async () => {
+    location.startLocationUpdatesAsync.mockImplementationOnce(async () => void location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true));
+    await open({ [`GET ${T}/t1`]: { body: trip("ACTIVE") } });
+    await waitFor(() => expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => false);
+    await fireEvent.press(await screen.findByText("Stop sharing"));
+    await screen.findByText("Share my location");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(40_000); // several status polls, and longer than the 30 s recovery throttle
+    });
+    expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
   }, 20_000);
 
   it("marks a stop delivered and re-reads the trip", async () => {

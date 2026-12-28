@@ -1,4 +1,4 @@
-import { fireEvent, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, waitFor } from "@testing-library/react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
 import { tree } from "../test/tree";
 import { installFakeApi } from "../test/fake-api";
@@ -158,7 +158,7 @@ describe("student delivery", () => {
   it("shows an on-the-way delivery with an honest estimate", async () => {
     installFakeApi({ ...base, "GET /student/messes/m1/delivery": view() });
     await renderRouter(tree, { initialUrl: "/student-delivery" });
-    await screen.findByText("About 12 min (estimate)");
+    await screen.findByText("About 12 min by road (estimate)");
     expect(screen.getByText("1 delivery before yours")).toBeTruthy();
   });
   it("shows when the partner's position was last updated", async () => {
@@ -166,22 +166,29 @@ describe("student delivery", () => {
     await renderRouter(tree, { initialUrl: "/student-delivery" });
     await screen.findByText("Location updated 2 min ago");
   });
-  it("draws the road route to the student's address when a routing server is set up, and says so when it is not", async () => {
+  it("draws the road route the server gives for the student's own address, and says so when there is none", async () => {
     installFakeApi({ ...base, "GET /student/messes/m1/delivery": view() });
     await renderRouter(tree, { initialUrl: "/student-delivery" });
-    await screen.findByText(/Road routes are not set up/);
-    process.env.EXPO_PUBLIC_OSRM_URL = "https://osrm.test";
-    try {
-      const backend = globalThis.fetch;
-      globalThis.fetch = (async (input: unknown, init?: RequestInit) =>
-        String(input).startsWith("https://osrm.test/")
-          ? new Response(JSON.stringify({ code: "Ok", routes: [{ distance: 2300, duration: 400, legs: [], geometry: { type: "LineString", coordinates: [[73.8, 18.5], [73.81, 18.51]] } }] }), { status: 200 })
-          : backend(input as RequestInfo, init)) as typeof fetch;
-      await renderRouter(tree, { initialUrl: "/student-delivery" });
-      await screen.findByText("Road route about 2.3 km");
-    } finally {
-      delete process.env.EXPO_PUBLIC_OSRM_URL;
-    }
+    await screen.findByText(/Road route unavailable right now/);
+    installFakeApi({ ...base, "GET /student/messes/m1/delivery": view({ route: { coordinates: [[73.8, 18.5], [73.81, 18.51]], distanceM: 2300 } }) });
+    await renderRouter(tree, { initialUrl: "/student-delivery" });
+    await screen.findByText("Road route about 2.3 km");
+  });
+  it("says the time is by road when the server worked it out from the road", async () => {
+    installFakeApi({ ...base, "GET /student/messes/m1/delivery": view({ eta: { minutes: 9, approximate: true, method: "ROAD" } }) });
+    await renderRouter(tree, { initialUrl: "/student-delivery" });
+    await screen.findByText("About 9 min by road (estimate)");
+  });
+  it("keeps the last delivery on screen, and says it is old, when a refresh fails (no signal)", async () => {
+    let n = 0;
+    installFakeApi({ ...base, "GET /student/messes/m1/delivery": () => (++n === 1 ? view() : { status: 503, body: { error: { code: "X", message: "down" } } }) });
+    await renderRouter(tree, { initialUrl: "/student-delivery" });
+    await screen.findByText("About 12 min by road (estimate)");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(16_000); // the screen re-reads every 15 s while it is open
+    });
+    await screen.findByText("Could not refresh. Showing the last data that loaded.");
+    expect(screen.getByText("About 12 min by road (estimate)")).toBeTruthy();
   });
   it("explains why there is no estimate instead of inventing one", async () => {
     installFakeApi({ ...base, "GET /student/messes/m1/delivery": view({ eta: null, etaUnavailableReason: "STALE_LOCATION", partnerLocation: null }) });

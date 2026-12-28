@@ -1,5 +1,5 @@
 import { PERMISSIONS, type TripStopView, type TripView } from "@aaharvatika/shared";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
@@ -11,7 +11,7 @@ import { useToast } from "../../components/ui/Toast";
 import { backLinkClass } from "../../components/ui/styles";
 import { can } from "../../features/auth/permissions";
 import { ErrorNote, formatDay, Section } from "../../features/billing/ui";
-import { useDelays, useDeliveryStream, useTrip, useTripActions } from "../../features/delivery/delivery.queries";
+import { useDelays, useDeliveryStream, useTrip, useTripActions, useTripRoute } from "../../features/delivery/delivery.queries";
 import { DELAY_LABEL, mapsLink, STOP_STATUS, TRIP_STATUS } from "../../features/delivery/labels";
 import { LinkDialog } from "../../features/delivery/LinkDialog";
 import { RouteMap, type MapPoint } from "../../features/delivery/RouteMap";
@@ -21,6 +21,9 @@ import { formatDateTime } from "../../lib/format";
 import { useMess } from "../../routes/mess-context";
 import { NotFound } from "../../routes/NotFound";
 import { LiveChip } from "./DeliveryPage";
+
+// The street-map library is only fetched when this page is opened.
+const TripLiveMap = lazy(() => import("../../features/delivery/TripLiveMap"));
 
 export function DeliveryTripPage() {
   const { membership } = useMess();
@@ -34,6 +37,7 @@ type Dialog = { kind: "cancel" | "complete" | "reopen" } | { kind: "withdraw"; s
 function Trip({ messId, tripId }: { messId: string; tripId: string }) {
   const stream = useDeliveryStream(messId);
   const q = useTrip(messId, tripId);
+  const routeQ = useTripRoute(messId, tripId, q.data?.status === "ACTIVE" || q.data?.status === "PLANNED");
   const delays = useDelays(messId, tripId);
   const actions = useTripActions(messId);
   const toast = useToast();
@@ -82,6 +86,8 @@ function Trip({ messId, tripId }: { messId: string; tripId: string }) {
     if (st.latitude !== null && st.longitude !== null) points.push({ id: st.id, label: `${st.sequence}. ${st.studentName.split(" ")[0] ?? ""}`, latitude: st.latitude, longitude: st.longitude, kind: st.status === "CONFIRMED" || st.status === "DELIVERED" ? "done" : "stop" });
   }
   if (trip.lastLocation) points.push({ id: "partner", label: trip.partnerName.split(" ")[0] ?? "Partner", latitude: trip.lastLocation.latitude, longitude: trip.lastLocation.longitude, kind: "partner", faded: trip.lastLocation.stale });
+  // The same road times the student sees for the next stop (the server works them out once, for every screen).
+  const etaOf = (stopId: string): number | null => routeQ.data?.from === "POSITION" ? (routeQ.data.stops.find((x) => x.stopId === stopId)?.etaMinutes ?? null) : null;
   const missing = trip.stops.filter((st) => st.latitude === null).length;
   const canCancel = trip.status === "PLANNED" || trip.status === "ACTIVE";
 
@@ -105,7 +111,11 @@ function Trip({ messId, tripId }: { messId: string; tripId: string }) {
 
       <Section title="Where it is">
         <TripLocation trip={trip} />
-        {points.length > 0 ? <RouteMap points={points} title="Delivery partner and stops" mapsHref={(p) => mapsLink(p.latitude, p.longitude)} /> : <p className="text-sm text-slate-600">No map yet: no stop has a map location, and the partner has not shared theirs.</p>}
+        {points.length > 0 ? (
+          <Suspense fallback={<RouteMap points={points} title="Delivery partner and stops" mapsHref={(p) => mapsLink(p.latitude, p.longitude)} />}>
+            <TripLiveMap points={points} route={routeQ.data ?? null} mapsHref={(p) => mapsLink(p.latitude, p.longitude)} />
+          </Suspense>
+        ) : <p className="text-sm text-slate-600">No map yet: no stop has a map location, and the partner has not shared theirs.</p>}
         {missing > 0 ? <p className="mt-2 text-xs text-slate-600">{missing} {missing === 1 ? "stop has" : "stops have"} no map location, so no arrival time can be shown to them.</p> : null}
       </Section>
 
@@ -121,6 +131,7 @@ function Trip({ messId, tripId }: { messId: string; tripId: string }) {
                   <span className="w-6 text-xs font-semibold text-slate-500">{st.sequence}</span>
                   <span className="font-semibold">{st.studentName}</span>
                   <Badge tone={status.tone}>{status.label}</Badge>
+                  {st.status === "ASSIGNED" && etaOf(st.id) !== null ? <span className="text-xs font-medium text-charcoal">About {etaOf(st.id)} min by road (estimate)</span> : null}
                   {st.confirmedAt ? <span className="text-xs text-slate-600">{st.confirmedBy === "MESSWALA" ? "Marked received by you" : "Confirmed by the student"}, {formatDateTime(st.confirmedAt)}</span> : st.deliveredAt ? <span className="text-xs text-slate-600">Delivered {formatDateTime(st.deliveredAt)}</span> : null}
                 </div>
                 <p className="pl-9 text-slate-700">{st.address}</p>

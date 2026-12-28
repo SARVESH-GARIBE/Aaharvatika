@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import * as Network from "expo-network";
 import { flushQueue } from "./tracking-core";
 import { getPermissionState, readTrackingStatus, startTracking, finishTracking, type TrackingMode, type TrackingStatus } from "./tracking";
 
-const OFF: TrackingStatus = { mode: "off", pending: 0, lastFixAt: null, lastUploadAt: null, position: null };
+const OFF: TrackingStatus = { mode: "off", collecting: false, pending: 0, lastFixAt: null, lastUploadAt: null, position: null };
 
 /**
  * The tracking state of one trip, read from the phone itself every few seconds (so a permission taken back, a
@@ -98,6 +98,19 @@ export function useTracking(messId: string, tripId: string, tripStatus: string |
       cancelled = true;
     };
   }, [tripStatus, status.mode, refused, paused, userId, turnOn]);
+
+  // Recovery. A session can outlive the thing that was collecting for it: Android ended the background task (battery manager,
+  // low memory, an update) or the app was restarted and the on-screen watcher is gone. The queue is still there, but nothing
+  // adds to it and the students see the partner go quiet. Start collecting again (never asking for a permission: only when it
+  // is already granted), at most every 30 s so a phone that keeps refusing is not hammered.
+  const lastRecovery = useRef(0);
+  useEffect(() => {
+    const running = tripStatus === "ACTIVE" && (status.mode === "background" || status.mode === "foreground-only");
+    if (!running || status.collecting || paused || !userId) return;
+    if (Date.now() - lastRecovery.current < 30_000) return;
+    lastRecovery.current = Date.now();
+    void turnOn();
+  }, [tripStatus, status.mode, status.collecting, paused, userId, turnOn]);
 
   // A trip that is over must not keep the phone tracking.
   useEffect(() => {

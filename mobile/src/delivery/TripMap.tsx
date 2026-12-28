@@ -5,7 +5,7 @@ import type { PartnerTripView } from "@aaharvatika/shared";
 import { colors, radius, space, type as t } from "../ui/theme";
 import { ATTRIBUTION_TEXT, mapSource } from "./map-config";
 import { routeCaption } from "./routing";
-import { type Position, useTripRoute } from "./useTripRoute";
+import { type Position, type RouteViewer, useTripRoute } from "./useTripRoute";
 import { hasPoint } from "./view";
 
 export type { Position };
@@ -16,9 +16,9 @@ export type { Position };
  * dashed straight guide and the caption says so. The map is a help, never the only way to see the stops: the list
  * under it carries the same information.
  */
-export function TripMap({ trip, position, positionFresh = true, height = 260 }: { trip: PartnerTripView; position: Position | null; positionFresh?: boolean; height?: number }) {
+export function TripMap({ trip, position, positionFresh = true, height = 260, viewer }: { trip: PartnerTripView; position: Position | null; positionFresh?: boolean; height?: number; viewer: RouteViewer }) {
   const source = mapSource();
-  const { stops, points, configured, route, fetching, times } = useTripRoute(trip, position, positionFresh);
+  const { stops, points, route, fetching, times } = useTripRoute(trip, position, positionFresh, viewer);
 
   if (source.kind === "off") return null;
   if (points.length === 0) return null;
@@ -30,7 +30,7 @@ export function TripMap({ trip, position, positionFresh = true, height = 260 }: 
   const pad = 0.002;
   const bounds: [number, number, number, number] = [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad];
 
-  const caption = routeCaption({ configured, fetching, route });
+  const caption = routeCaption({ fetching, distanceM: route ? route.distanceM : null });
   const eta = times.totalMin !== null ? `About ${times.totalMin} min for all stops by road (estimate, no traffic)` : null;
 
   return (

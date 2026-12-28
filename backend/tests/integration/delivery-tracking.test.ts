@@ -143,7 +143,8 @@ describe("what a student sees", () => {
     await gps(t, fix(1));
     const body = JSON.stringify((await pub(`/track/${tok}`)).body);
     expect(body).not.toMatch(/SECRET-NOTE|STUDENT_UNREACHABLE|9876500|Priya|partner@|"delay/i);
-    expect(Object.keys(JSON.parse(body)).sort()).toEqual(["canConfirm", "confirmedAt", "destination", "eta", "etaUnavailableReason", "expiresAt", "messName", "partnerLocation", "serviceDate", "status", "stopsAhead", "studentFirstName"]);
+    // `route` is the road from the partner to THIS student's own address only (see delivery-routing.test.ts); null here.
+    expect(Object.keys(JSON.parse(body)).sort()).toEqual(["canConfirm", "confirmedAt", "destination", "eta", "etaUnavailableReason", "expiresAt", "messName", "partnerLocation", "route", "serviceDate", "status", "stopsAhead", "studentFirstName"]);
   });
 
   it("shows a fresh position and an approximate ETA only when it is honest", async () => {

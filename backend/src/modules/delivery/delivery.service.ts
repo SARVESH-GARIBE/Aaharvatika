@@ -14,6 +14,10 @@ import {
   type UploadLocationsRequest,
   type UploadLocationsResponse,
 } from "@aaharvatika/shared";
+import { recentMovingSpeed } from "./eta.js";
+import { GPS_LIMITS } from "./limits.js";
+import { MAX_ROUTE_POINTS, type RoadRouter } from "./road-router.js";
+import type { TripRouteView } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
@@ -48,7 +52,7 @@ const tripInclude = {
   stops: { orderBy: { sequence: "asc" as const }, include: { member: { include: { user: { select: { name: true } } } } } },
 } satisfies Prisma.DeliveryTripInclude;
 
-export function createDeliveryService(prisma: PrismaClient, options: { clock?: () => Date } = {}) {
+export function createDeliveryService(prisma: PrismaClient, options: { clock?: () => Date; /** Road routes from our own routing server. Absent: no route is drawn and no road time is shown. */ roadRouter?: RoadRouter } = {}) {
   const now = () => options.clock?.() ?? new Date();
 
   function lastLocation(t: { lastLatitude: Prisma.Decimal | null; lastLongitude: Prisma.Decimal | null; lastAccuracyM: number | null; lastLocationAt: Date | null }, at: Date): LastLocation | null {
@@ -106,6 +110,77 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
     return r.count;
   }
 
+  /**
+   * Deletes the GPS trail of trips that ended more than `locationRetentionDays` ago, and forgets their "last seen"
+   * position. Only COMPLETED and CANCELLED trips are touched: a trip that is running, planned, or can still be reopened
+   * (it is reopened within `reopenWithinHours`, far inside the retention time) keeps its trail. Deletes in small batches so
+   * a large backlog never holds a long lock, and is safe to run from several servers at once.
+   */
+  async function purgeOldLocationPoints(): Promise<{ points: number; trips: number }> {
+    const cutoff = new Date(now().getTime() - GPS_LIMITS.locationRetentionDays * 24 * 3_600_000);
+    let points = 0;
+    for (;;) {
+      const n = await prisma.$executeRaw`
+        DELETE FROM delivery_location_points WHERE id IN (
+          SELECT p.id FROM delivery_location_points p JOIN delivery_trips t ON t.id = p.trip_id
+          WHERE t.status IN ('COMPLETED', 'CANCELLED') AND COALESCE(t.ended_at, t.started_at, t.created_at) < ${cutoff}
+          LIMIT 5000)`;
+      points += n;
+      if (n < 5000) break;
+    }
+    const trips = await prisma.$executeRaw`
+      UPDATE delivery_trips SET last_latitude = NULL, last_longitude = NULL, last_accuracy_m = NULL, last_location_at = NULL
+      WHERE status IN ('COMPLETED', 'CANCELLED') AND last_location_at IS NOT NULL AND COALESCE(ended_at, started_at, created_at) < ${cutoff}`;
+    return { points, trips };
+  }
+
+  /**
+   * The remaining road for a trip (see TripRouteView). `phone` is the partner's own position as their phone reports it
+   * (used for that one answer only, never stored); otherwise the newest accepted fix counts, if it is fresh.
+   */
+  async function routeFor(trip: TripRow, phone: { latitude: number; longitude: number } | null): Promise<TripRouteView> {
+    const at = now();
+    const remaining = trip.stops.filter((s) => s.status === "ASSIGNED" && s.destLat !== null && s.destLng !== null).map((s) => ({ id: s.id, sequence: s.sequence, latitude: Number(s.destLat), longitude: Number(s.destLng) }));
+    let position: TripRouteView["position"] = null;
+    if (trip.status === "ACTIVE") {
+      if (phone) position = { ...phone, ageSeconds: 0 };
+      else if (trip.lastLatitude !== null && trip.lastLongitude !== null && trip.lastLocationAt !== null) {
+        const age = Math.max(0, Math.round((at.getTime() - trip.lastLocationAt.getTime()) / 1000));
+        if (age <= DELIVERY.freshLocationSeconds) position = { latitude: Number(trip.lastLatitude), longitude: Number(trip.lastLongitude), ageSeconds: age };
+      }
+    }
+    const room = MAX_ROUTE_POINTS - (position ? 1 : 0);
+    const used = remaining.slice(0, room);
+    const truncated = remaining.length > used.length;
+    const points = [...(position ? [position] : []), ...used];
+    const base: TripRouteView = { from: position ? "POSITION" : "FIRST_STOP", position, route: null, stops: used.map((s) => ({ stopId: s.id, sequence: s.sequence, etaMinutes: null, legDistanceM: null })), truncated };
+    if (!options.roadRouter || points.length < 2) return base;
+    const road = await options.roadRouter(points).catch(() => null);
+    if (!road) return base;
+    const recent = position
+      ? await prisma.deliveryLocationPoint.findMany({
+          where: { tripId: trip.id, messId: trip.messId, recordedAt: { gte: new Date(at.getTime() - DELIVERY.etaSpeedWindowSeconds * 1000) } },
+          select: { speedMps: true, recordedAt: true },
+          orderBy: { recordedAt: "desc" },
+          take: 20,
+        })
+      : [];
+    const speed = recentMovingSpeed(recent, at);
+    // The same rule the student's page uses for the next stop: never more hopeful than the road's own time, and slower if
+    // the partner has been moving slower. Later stops add the road's own time for each further leg.
+    const offset = position ? 0 : 1; // without a position, leg 0 is stop 1 -> stop 2
+    let cumulative = 0;
+    const stops = used.map((s, i) => {
+      const leg = road.legs[i - offset];
+      const legDistanceM = leg ? Math.round(leg.distanceM) : null;
+      if (!position || !leg || road.legs.length !== points.length - 1) return { stopId: s.id, sequence: s.sequence, etaMinutes: null, legDistanceM };
+      const seconds = i === 0 && speed !== null ? Math.max(leg.durationS, leg.distanceM / speed) : leg.durationS;
+      cumulative += seconds;
+      return { stopId: s.id, sequence: s.sequence, etaMinutes: Math.max(1, Math.ceil(cumulative / 60)), legDistanceM };
+    });
+    return { from: base.from, position, route: { coordinates: road.coordinates, distanceM: Math.round(road.distanceM), durationS: Math.round(road.durationS) }, stops, truncated };
+  }
+
   const loadTrip = async (messId: string, tripId: string): Promise<TripRow> => {
     const t = await prisma.deliveryTrip.findFirst({ where: { id: tripId, messId }, include: tripInclude });
     if (!t) throw NOT_FOUND("Trip");
@@ -130,6 +205,16 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
 
   return {
     completeTimedOutTrips,
+    purgeOldLocationPoints,
+
+    /** The remaining road for one of the mess's trips (Messwala dashboard). */
+    async tripRoute(tenant: TenantContext, tripId: string): Promise<TripRouteView> {
+      return routeFor(await loadTrip(tenant.messId, tripId), null);
+    },
+    /** The partner's own trip. `phone`: where their phone says they are right now, if it said. */
+    async myTripRoute(tenant: TenantContext, tripId: string, phone: { latitude: number; longitude: number } | null): Promise<TripRouteView> {
+      return routeFor(await loadOwnTrip(tenant, tripId), phone);
+    },
 
     // ── Student delivery address (messwala) ─────────────────────────────────────────────────────────────────────
     async getAddress(tenant: TenantContext, studentId: string): Promise<DeliveryAddressResponse> {

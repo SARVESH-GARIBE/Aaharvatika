@@ -29,7 +29,7 @@ export function formatDistance(meters: number): string {
  * It deliberately loads nothing from outside (no map provider sees where students live) and works offline.
  * Each point links to a full map in the person's own maps app.
  */
-export function RouteMap({ points, title, mapsHref }: { points: MapPoint[]; title: string; mapsHref?: (p: MapPoint) => string }) {
+export function RouteMap({ points, title, mapsHref, line }: { points: MapPoint[]; title: string; mapsHref?: (p: MapPoint) => string; /** The road to draw, [longitude, latitude] pairs. Drawn to the same scale as the points; nothing is fetched. */ line?: [number, number][] | null }) {
   const layout = useMemo(() => {
     if (points.length === 0) return null;
     const lat0 = points.reduce((s, p) => s + p.latitude, 0) / points.length;
@@ -48,8 +48,14 @@ export function RouteMap({ points, title, mapsHref }: { points: MapPoint[]; titl
     const target = (SIZE.w / 5) / scale;
     const steps = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 20_000, 50_000];
     const bar = [...steps].reverse().find((s) => s <= target) ?? 10;
-    return { placed, barMeters: bar, barPx: bar * scale };
-  }, [points]);
+    // The road, at the same scale. Thinned to a few hundred points: it is a picture, not a measurement.
+    const every = line && line.length > 400 ? Math.ceil(line.length / 400) : 1;
+    const road = (line ?? []).filter((_, i) => i % every === 0 || i === (line?.length ?? 0) - 1).map(([lng, lat]) => {
+      const q = project({ id: "", label: "", kind: "stop", latitude: lat, longitude: lng });
+      return `${(SIZE.w / 2 + (q.x - cx) * scale).toFixed(1)},${(SIZE.h / 2 - (q.y - cy) * scale).toFixed(1)}`;
+    });
+    return { placed, barMeters: bar, barPx: bar * scale, road: road.length >= 2 ? road.join(" ") : null };
+  }, [points, line]);
 
   if (!layout) return null;
   return (
@@ -61,6 +67,7 @@ export function RouteMap({ points, title, mapsHref }: { points: MapPoint[]; titl
           </pattern>
         </defs>
         <rect width={SIZE.w} height={SIZE.h} fill="url(#route-grid)" />
+        {layout.road ? <polyline points={layout.road} fill="none" stroke="#c74732" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" opacity="0.85" aria-label="Road route" /> : null}
         {layout.placed.map(({ point, x, y }) => {
           const style = KIND[point.kind];
           const body = (
@@ -91,7 +98,7 @@ export function RouteMap({ points, title, mapsHref }: { points: MapPoint[]; titl
           N ↑
         </text>
       </svg>
-      <figcaption className="text-xs text-slate-600">Not a street map: positions are drawn to scale. Tap a point to open it in your maps app.</figcaption>
+      <figcaption className="text-xs text-slate-600">{layout.road ? "Not a street map: the road route and positions are drawn to scale. Tap a point to open it in your maps app." : "Not a street map: positions are drawn to scale. Tap a point to open it in your maps app."}</figcaption>
     </figure>
   );
 }

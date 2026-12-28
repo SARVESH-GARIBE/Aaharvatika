@@ -40,6 +40,25 @@ describe("the student's tracking page", () => {
     expect(screen.queryByRole("button", { name: "Yes, received" })).toBeNull();
   });
 
+  it("draws the road to this student's own address when the server has one, and says the time is by road", async () => {
+    const api = signedOut();
+    const road = { coordinates: [[73.85, 18.52], [73.855, 18.525], [73.86, 18.53]], distanceM: 2400 };
+    api.on("GET", TRACK, ok({ ...view({ eta: { minutes: 9, approximate: true, method: "ROAD" } }), route: road }));
+    renderApp(`/track/${TOKEN}`);
+    expect(await screen.findByText("About 9 min")).toBeTruthy();
+    expect(screen.getByText(/estimate by road/)).toBeTruthy();
+    expect(document.querySelector('polyline[aria-label="Road route"]')).not.toBeNull();
+    expect(screen.getByText(/road route and positions are drawn to scale/)).toBeTruthy();
+  });
+
+  it("draws no road line when the server sent none", async () => {
+    const api = signedOut();
+    api.on("GET", TRACK, ok({ ...view(), route: null }));
+    renderApp(`/track/${TOKEN}`);
+    await screen.findByText("About 12 min");
+    expect(document.querySelector('polyline[aria-label="Road route"]')).toBeNull();
+  });
+
   it("says why there is no time instead of guessing, and draws no map without the partner's position", async () => {
     const api = signedOut();
     api.on("GET", TRACK, ok(view({ eta: null, etaUnavailableReason: "STALE_LOCATION", partnerLocation: null })));

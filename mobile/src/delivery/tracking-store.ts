@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { emptyQueue, type QueueState } from "./location-queue";
+import { initialSampling, type SamplingState } from "./sampling";
 
 /**
  * What tracking needs to survive an app restart or a swipe-away: which trip it is tracking and the fixes not yet
@@ -24,11 +25,13 @@ export interface TrackingSession {
   authExpiredAt?: number | null;
   /** The last quiet probe while expired, so a stream of fixes does not retry on every one. */
   lastProbeAt?: number | null;
+  /** How often the GPS is being asked (missing in sessions written by older versions: treated as "moving"). */
+  sampling?: SamplingState;
 }
 
 const KEY = "aaharvatika.delivery.tracking.v1";
 
-export const newSession = (messId: string, tripId: string, userId: string | null = null): TrackingSession => ({ messId, tripId, userId, queue: emptyQueue(), lastFixAt: null, lastUploadAt: null, lastPosition: null, failures: 0 });
+export const newSession = (messId: string, tripId: string, userId: string | null = null): TrackingSession => ({ messId, tripId, userId, queue: emptyQueue(), lastFixAt: null, lastUploadAt: null, lastPosition: null, failures: 0, sampling: initialSampling() });
 
 /** Every read-modify-write goes through here one at a time: the location task and the screen both write. */
 let chain: Promise<unknown> = Promise.resolve();

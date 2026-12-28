@@ -157,3 +157,34 @@ describe("when the server refuses this account (403)", () => {
     }
   });
 });
+
+describe("a long time offline", () => {
+  it("keeps the newest positions in order, sends each clientSeq once, and a repeated batch changes nothing", async () => {
+    // Three hours of fixes every 10 s: far more than the phone keeps. The newest MAX_QUEUED stay; the oldest go first.
+    const fixes = Array.from({ length: 1_080 * 2 }, (_, i) => raw((1_080 * 2 - i) * 5));
+    for (let i = 0; i < fixes.length; i += 100) await recordFixes(fixes.slice(i, i + 100));
+    const queued = (await readSession())!.queue.points;
+    expect(queued.length).toBeLessThanOrEqual(2_000);
+    expect(queued.map((p) => p.recordedAt)).toEqual([...queued.map((p) => p.recordedAt)].sort());
+    expect(new Set(queued.map((p) => p.clientSeq)).size).toBe(queued.length);
+    expect(queued[queued.length - 1]!.recordedAt).toBe(new Date(fixes[fixes.length - 1]!.timestamp).toISOString());
+
+    // The network comes back but the server drops the connection part-way through: nothing is lost or doubled.
+    const received = new Map<number, number>();
+    let calls = 0;
+    globalThis.fetch = jest.fn(async (_url: unknown, init?: { body?: unknown }) => {
+      calls += 1;
+      if (calls === 4) throw new TypeError("Network request failed");
+      for (const p of JSON.parse(String(init?.body)).points as { clientSeq: number }[]) received.set(p.clientSeq, (received.get(p.clientSeq) ?? 0) + 1);
+      return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), json: async () => ({ accepted: 100, duplicates: 0 }), text: async () => "{}" } as never;
+    }) as never;
+    const first = await flushQueue({ force: true });
+    expect(first.outcome).toBe("retry-later");
+    const pending = (await readSession())!.queue.points.length;
+    expect(pending).toBe(queued.length - 300);
+    const second = await flushQueue({ force: true });
+    expect(second).toMatchObject({ outcome: "ok", pending: 0 });
+    expect(received.size).toBe(queued.length);
+    expect([...received.values()].every((n) => n === 1)).toBe(true);
+  });
+});

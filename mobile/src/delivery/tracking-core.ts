@@ -1,6 +1,7 @@
 import { ApiError } from "../api/client";
 import { uploadLocations } from "./api";
 import { ack, enqueue, EXPIRED_PROBE_MS, nextBatch, retryDelayMs, verdictFor, type RawFix } from "./location-queue";
+import { initialSampling, nextSampling } from "./sampling";
 import { clearSession, locked, readSession, writeRevoked, writeSession, type TrackingSession } from "./tracking-store";
 
 /**
@@ -37,7 +38,7 @@ export function recordFixes(raws: readonly RawFix[], now: number = Date.now()): 
     const queue = enqueue(s.queue, raws, now);
     const latest = [...raws].filter((r) => Number.isFinite(r.timestamp)).sort((a, b) => b.timestamp - a.timestamp)[0];
     const newer = latest && latest.timestamp >= (s.lastFixAt ?? 0);
-    await writeSession({ ...s, queue, ...(newer ? { lastFixAt: latest.timestamp, lastPosition: { latitude: latest.latitude, longitude: latest.longitude } } : {}) });
+    await writeSession({ ...s, queue, sampling: nextSampling(s.sampling ?? initialSampling(), raws), ...(newer ? { lastFixAt: latest.timestamp, lastPosition: { latitude: latest.latitude, longitude: latest.longitude } } : {}) });
     return true;
   });
 }

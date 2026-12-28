@@ -8,6 +8,7 @@ export const deliveryKeys = {
   all: (messId: string) => ["mess", messId, "delivery"] as const,
   trips: (messId: string) => ["mess", messId, "delivery", "trips"] as const,
   trip: (messId: string, tripId: string) => ["mess", messId, "delivery", "trip", tripId] as const,
+  route: (messId: string, tripId: string) => ["mess", messId, "delivery", "route", tripId] as const,
   delays: (messId: string, tripId: string) => ["mess", messId, "delivery", "delays", tripId] as const,
   partners: (messId: string) => ["mess", messId, "delivery", "partners"] as const,
   address: (messId: string, studentId: string) => ["mess", messId, "delivery", "address", studentId] as const,
@@ -17,6 +18,9 @@ export const useTrips = (messId: string, filter: { status?: string; date?: strin
   useQuery({ queryKey: [...deliveryKeys.trips(messId), filter], queryFn: ({ signal }) => api.listTrips(messId, filter, signal) });
 
 export const useTrip = (messId: string, tripId: string) => useQuery({ queryKey: deliveryKeys.trip(messId, tripId), queryFn: ({ signal }) => api.getTrip(messId, tripId, signal) });
+/** The remaining road for one trip. Under `all`, so every live `delivery` event (a new GPS fix, a delivered stop) re-reads it. */
+export const useTripRoute = (messId: string, tripId: string, enabled: boolean) =>
+  useQuery({ queryKey: deliveryKeys.route(messId, tripId), queryFn: ({ signal }) => api.getTripRoute(messId, tripId, signal), enabled, staleTime: 10_000, retry: false });
 export const useDelays = (messId: string, tripId: string) => useQuery({ queryKey: deliveryKeys.delays(messId, tripId), queryFn: ({ signal }) => api.listDelays(messId, tripId, signal) });
 export const usePartners = (messId: string) => useQuery({ queryKey: deliveryKeys.partners(messId), queryFn: ({ signal }) => api.listPartners(messId, signal) });
 export const useStudentAddress = (messId: string, studentId: string) => useQuery({ queryKey: deliveryKeys.address(messId, studentId), queryFn: ({ signal }) => api.getStudentAddress(messId, studentId, signal) });

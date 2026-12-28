@@ -3,6 +3,7 @@ import * as TaskManager from "expo-task-manager";
 import { Linking } from "react-native";
 import { flushQueue, recordFixes, resumeAfterSignIn, setNativeStop } from "./tracking-core";
 import { EXPIRED_COLLECT_MS } from "./location-queue";
+import { initialSampling, PROFILE_OPTIONS, type SamplingProfile } from "./sampling";
 import { clearRevoked, clearSession, locked, newSession, readRevoked, readSession, writeSession } from "./tracking-store";
 import type { RawFix } from "./location-queue";
 
@@ -77,6 +78,7 @@ export async function handleLocations(locations: readonly Location.LocationObjec
     await stopNative();
     return;
   }
+  await applySampling();
   await flushQueue();
 }
 
@@ -86,6 +88,7 @@ export async function handleLocations(locations: readonly Location.LocationObjec
  * Android from stopping the app while the screen is off. It is a requirement of the system, not decoration.
  */
 export async function startTracking(messId: string, tripId: string, userId: string, options: { fresh?: boolean } = {}): Promise<TrackingMode> {
+  let profile: SamplingProfile = "moving";
   // `fresh` is the partner pressing the button: it lifts a refusal. Anything automatic must not restart refused tracking.
   if (options.fresh) {
     await clearRevoked();
@@ -105,6 +108,8 @@ export async function startTracking(messId: string, tripId: string, userId: stri
     // The same trip, for the same account, keeps its queue (and clientSeq counter) across a restart; a different trip or
     // a different account starts fresh and never inherits what the other left behind.
     if (!existing || existing.tripId !== tripId || existing.messId !== messId || (existing.userId ?? null) !== userId) await writeSession(newSession(messId, tripId, userId));
+    // A restarted task asks at the pace the session had settled on, not always the fast one.
+    else profile = existing.sampling?.profile ?? "moving";
   });
 
   if (perm.background) {
@@ -112,8 +117,7 @@ export async function startTracking(messId: string, tripId: string, userId: stri
       if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) {
         await Location.startLocationUpdatesAsync(LOCATION_TASK, {
           accuracy: Location.Accuracy.High,
-          timeInterval: 10_000,
-          distanceInterval: 15,
+          ...PROFILE_OPTIONS[profile],
           pausesUpdatesAutomatically: false,
           showsBackgroundLocationIndicator: true,
           foregroundService: {
@@ -124,18 +128,58 @@ export async function startTracking(messId: string, tripId: string, userId: stri
         });
       }
       await stopForegroundWatcher();
+      await markApplied(profile);
       return "background";
     } catch {
       // Falls through to the foreground-only mode below, and says so to the partner.
     }
   }
-  await startForegroundWatcher();
+  await startForegroundWatcher(profile);
+  await markApplied(profile);
   return "foreground-only";
 }
 
-async function startForegroundWatcher() {
+async function startForegroundWatcher(profile: SamplingProfile = "moving") {
   if (watcher) return;
-  watcher = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, timeInterval: 10_000, distanceInterval: 15 }, (l) => void handleLocations([l]));
+  watcher = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, ...PROFILE_OPTIONS[profile] }, (l) => void handleLocations([l]));
+}
+
+/** True while the on-screen watcher (the fallback without background permission) is collecting. */
+export const isForegroundWatcherActive = (): boolean => watcher !== null;
+
+async function markApplied(profile: SamplingProfile): Promise<void> {
+  await locked(async () => {
+    const cur = await readSession();
+    if (cur) await writeSession({ ...cur, sampling: { ...(cur.sampling ?? initialSampling()), applied: profile } });
+  });
+}
+
+/**
+ * Tells the location service about a change of pace (moving <-> stationary). Only called when the chosen profile differs
+ * from the last one applied. A failure leaves the old pace running (fixes keep coming) and is tried again on the next fix.
+ */
+async function applySampling(): Promise<void> {
+  const s = await readSession();
+  const want = s?.sampling?.profile ?? "moving";
+  if (!s || want === (s.sampling?.applied ?? "moving")) return;
+  try {
+    if (watcher) {
+      await stopForegroundWatcher();
+      await startForegroundWatcher(want);
+    } else if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
+      // Starting an already-started task updates its request; the foreground service notification stays as it is.
+      await Location.startLocationUpdatesAsync(LOCATION_TASK, {
+        accuracy: Location.Accuracy.High,
+        ...PROFILE_OPTIONS[want],
+        pausesUpdatesAutomatically: false,
+        showsBackgroundLocationIndicator: true,
+        foregroundService: { notificationTitle: "Aaharvatika delivery", notificationBody: "Sharing your location with students waiting for their meal.", notificationColor: "#C74732" },
+      });
+    } else return;
+    await markApplied(want);
+  } catch {
+    // Keep the pace we have.
+  }
 }
 
 async function stopForegroundWatcher() {
@@ -207,6 +251,8 @@ export async function stopForSignOut(timeoutMs = 4_000): Promise<void> {
 
 export interface TrackingStatus {
   mode: TrackingMode;
+  /** True when something on this phone is actually collecting positions (the background task or the on-screen watcher). */
+  collecting: boolean;
   pending: number;
   lastFixAt: number | null;
   lastUploadAt: number | null;
@@ -218,7 +264,7 @@ export interface TrackingStatus {
 export async function readTrackingStatus(tripId?: string): Promise<TrackingStatus> {
   // Read together: this runs every few seconds, and a refusal marker is only needed when there is no session.
   const [s, revoked] = await Promise.all([readSession(), readRevoked()]);
-  const base = { pending: s?.queue.points.length ?? 0, lastFixAt: s?.lastFixAt ?? null, lastUploadAt: s?.lastUploadAt ?? null, position: s?.lastPosition ?? null };
+  const base = { collecting: false, pending: s?.queue.points.length ?? 0, lastFixAt: s?.lastFixAt ?? null, lastUploadAt: s?.lastUploadAt ?? null, position: s?.lastPosition ?? null };
   if (!s || (tripId && s.tripId !== tripId)) {
     return { mode: !s && revoked && (!tripId || revoked.tripId === tripId) ? "unauthorized" : "off", ...base };
   }
@@ -227,7 +273,7 @@ export async function readTrackingStatus(tripId?: string): Promise<TrackingStatu
   const perm = await getPermissionState();
   if (!perm.foreground) return { mode: "denied", ...base };
   const started = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
-  return { mode: started && perm.background ? "background" : "foreground-only", ...base };
+  return { mode: started && perm.background ? "background" : "foreground-only", ...base, collecting: started || watcher !== null };
 }
 
 /** Plain-language status for the partner. */

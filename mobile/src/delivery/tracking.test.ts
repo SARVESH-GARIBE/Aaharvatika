@@ -236,3 +236,70 @@ describe("a new sign-in never inherits another session", () => {
     expect(await readRevoked()).toBeNull();
   });
 });
+
+describe("the pace changes with the partner", () => {
+  const at = (ms: number, extra: Record<string, unknown> = {}) => ({ coords: { latitude: 18.5, longitude: 73.8, accuracy: 8, speed: 0, heading: 10, altitude: 0, altitudeAccuracy: 0, ...extra }, timestamp: Date.now() - 600_000 + ms });
+  const paces = () => location.startLocationUpdatesAsync.mock.calls.map((c) => (c as unknown as [string, { timeInterval: number; distanceInterval: number }])[1]);
+
+  it("starts fast with no distance filter, slows when the partner has been still, and speeds up when they move", async () => {
+    installFakeApi({ [LOCATIONS]: { body: { accepted: 1, duplicates: 0 } } });
+    expect(await startTracking(MESS, TRIP, USER)).toBe("background");
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
+    expect(paces()[0]).toMatchObject({ timeInterval: 10_000, distanceInterval: 0 });
+    await handleLocations([at(0)] as never);
+    await handleLocations([at(20_000)] as never);
+    expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
+    await handleLocations([at(60_000)] as never);
+    expect(paces().map((p) => p.timeInterval)).toEqual([10_000, 30_000]);
+    // Nothing more to change while it stays still.
+    await handleLocations([at(90_000)] as never);
+    expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(2);
+    await handleLocations([at(100_000, { speed: 6 })] as never);
+    expect(paces().map((p) => p.timeInterval)).toEqual([10_000, 30_000, 10_000]);
+  });
+
+  it("keeps collecting at the old pace when the system refuses the change, and tries again on the next fix", async () => {
+    installFakeApi({ [LOCATIONS]: { body: { accepted: 1, duplicates: 0 } } });
+    await startTracking(MESS, TRIP, USER);
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
+    await handleLocations([at(0)] as never);
+    location.startLocationUpdatesAsync.mockRejectedValueOnce(new Error("not allowed") as never);
+    await handleLocations([at(60_000)] as never);
+    expect((await readSession())?.sampling).toMatchObject({ profile: "stationary", applied: "moving" });
+    await handleLocations([at(70_000)] as never);
+    expect((await readSession())?.sampling).toMatchObject({ profile: "stationary", applied: "stationary" });
+  });
+
+  it("a restarted task asks at the pace the session had settled on", async () => {
+    installFakeApi({ [LOCATIONS]: { body: { accepted: 1, duplicates: 0 } } });
+    await startTracking(MESS, TRIP, USER);
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
+    await handleLocations([at(0)] as never);
+    await handleLocations([at(60_000)] as never);
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => false);
+    location.startLocationUpdatesAsync.mockClear();
+    await startTracking(MESS, TRIP, USER);
+    expect(paces()[0]!.timeInterval).toBe(30_000);
+  });
+});
+
+describe("noticing that nothing is collecting", () => {
+  it("says so when a session exists but Android ended the background task", async () => {
+    await startTracking(MESS, TRIP, USER);
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => true);
+    expect(await readTrackingStatus(TRIP)).toMatchObject({ mode: "background", collecting: true });
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => false);
+    expect(await readTrackingStatus(TRIP)).toMatchObject({ mode: "foreground-only", collecting: false });
+  });
+  it("starting again restores the background task and keeps the queue", async () => {
+    installFakeApi({ [LOCATIONS]: refuse(503) });
+    await startTracking(MESS, TRIP, USER);
+    await handleLocations([fix(5)] as never);
+    const before = (await readSession())!.queue.points.length;
+    location.hasStartedLocationUpdatesAsync.mockImplementation(async () => false);
+    location.startLocationUpdatesAsync.mockClear();
+    expect(await startTracking(MESS, TRIP, USER)).toBe("background");
+    expect(location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
+    expect((await readSession())!.queue.points.length).toBe(before);
+  });
+});

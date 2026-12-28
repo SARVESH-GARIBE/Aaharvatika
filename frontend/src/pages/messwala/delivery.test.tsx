@@ -1,8 +1,13 @@
 import type { DelayView, DeliveryPartnerView, TripSummary, TripView } from "@aaharvatika/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mapLog, resetMapFake } from "../../test/maplibre-fake";
 import { fail, membership, MESS_A, ok, signedIn, student } from "../../test/fake-api";
 import { renderApp } from "../../test/render";
+
+// jsdom has no WebGL: the street map stand-in "cannot start" here, so these tests see the simple map (the live map has its own tests).
+vi.mock("maplibre-gl", () => import("../../test/maplibre-fake").then((m) => m.maplibreFake));
+vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 
 const D = `/messes/${MESS_A}/delivery`;
 const TRIP = "0190dddd-1111-7000-8000-000000000001";
@@ -27,12 +32,15 @@ const trip = (o: Partial<TripView> = {}): TripView => {
 const partner: DeliveryPartnerView = { memberId: PARTNER, name: "Sunil", email: "sunil@example.com", active: true };
 const delay: DelayView = { id: "d1", tripId: TRIP, stopId: null, reason: "TRAFFIC", note: "Bridge closed", reportedBy: "Sunil", createdAt: "2026-12-23T05:30:00.000Z" };
 
+const ROUTE = { from: "POSITION", position: { latitude: 18.52, longitude: 73.85, ageSeconds: 5 }, route: { coordinates: [[73.85, 18.52], [73.855, 18.525]], distanceM: 3200, durationS: 600 }, stops: [{ stopId: STOP2, sequence: 2, etaMinutes: 14, legDistanceM: 3200 }], truncated: false };
+
 function setup(role: "MESSWALA" | "KITCHEN_STAFF" = "MESSWALA") {
   const api = signedIn([membership({ role })]);
   api.on("GET", `${D}/trips`, ok({ items: [summary(), summary({ id: "t2", status: "COMPLETED", partnerName: "Anil", confirmedCount: 2, serviceDate: "2026-12-22" })] }));
   api.on("GET", `${D}/partners`, ok({ items: [partner] }));
   api.on("GET", new RegExp(`^${D}/trips/[^/]+/delays$`), ok({ items: [delay] }));
   api.on("GET", `${D}/trips/${TRIP}`, ok(trip()));
+  api.on("GET", `${D}/trips/${TRIP}/route`, ok(ROUTE));
   return api;
 }
 
@@ -126,6 +134,22 @@ describe("the Delivery page", () => {
 });
 
 describe("a trip", () => {
+  beforeEach(() => { resetMapFake(); mapLog.mode = "throws"; });
+
+  it("shows the road time for a stop still to go, from the server's route", async () => {
+    setup();
+    renderApp(`/m/${MESS_A}/delivery/${TRIP}`);
+    expect(await screen.findByText("About 14 min by road (estimate)")).toBeTruthy();
+  });
+
+  it("shows no time at all when the server has no route", async () => {
+    const api = setup();
+    api.on("GET", `${D}/trips/${TRIP}/route`, ok({ ...ROUTE, from: "FIRST_STOP", position: null, route: null, stops: [{ stopId: STOP2, sequence: 2, etaMinutes: null, legDistanceM: null }] }));
+    renderApp(`/m/${MESS_A}/delivery/${TRIP}`);
+    await screen.findByRole("list", { name: "Stops" });
+    expect(screen.queryByText(/by road \(estimate\)/)).toBeNull();
+  });
+
   it("shows the stops, the map, issues a tracking link once, and withdraws it", async () => {
     const api = setup();
     api.on("POST", `${D}/trips/${TRIP}/stops/${STOP1}/tracking-link`, ok({ token: TOKEN, path: `/track/${TOKEN}`, expiresAt: "2026-12-24T05:00:00.000Z" }, 201));

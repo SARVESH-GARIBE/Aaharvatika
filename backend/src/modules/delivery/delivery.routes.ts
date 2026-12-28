@@ -19,6 +19,7 @@ import type { Actor } from "../mess/mess.service.js";
 import type { RateLimitRule } from "../auth/rate-limits.js";
 import type { DeliveryLinksService } from "./delivery-links.service.js";
 import type { DeliveryService } from "./delivery.service.js";
+import { GPS_LIMITS } from "./limits.js";
 import { notifyTripAssigned } from "../whatsapp/driver-notify.js";
 
 const actorOf = (req: Request): Actor => ({ userId: authOf(req).userId, ipAddress: req.ip });
@@ -40,12 +41,17 @@ const stopOf = (req: Request) => validate(stopParamsSchema, req.params);
  *   delivery:run    (DELIVERY_PARTNER) /:messId/delivery/my/...      only their own trips
  * The student's address is students:manage (messwala).
  */
-export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, links: DeliveryLinksService): Router {
+export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, links: DeliveryLinksService, options: { locationUploads?: RateLimitRule } = {}): Router {
   const router = Router();
   router.use(requireAuth);
   const manage = requireMessAccess(prisma, PERMISSIONS.DELIVERY_MANAGE);
   const run = requireMessAccess(prisma, PERMISSIONS.DELIVERY_RUN);
   const students = requireMessAccess(prisma, PERMISSIONS.STUDENTS_MANAGE);
+
+  // One partner's phone sends a fix every few seconds, in batches; this stops a stuck or hostile client from flooding the
+  // database. Counted per signed-in account (not per IP: a whole team can share one mobile-network address), after the
+  // permission check so strangers cannot use up a partner's allowance.
+  const uploadLimit = limiter(options.locationUploads ?? { limit: GPS_LIMITS.locationUploadsPerMinute, windowMs: 60_000 }, (req) => `delivery-upload:${req.auth?.userId ?? "none"}`);
 
   // Student address
   router.get("/:messId/students/:studentId/delivery-address", students, noStore, async (req, res) => {
@@ -62,13 +68,19 @@ export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, l
   router.get("/:messId/delivery/my/trips/:tripId", run, noStore, async (req, res) => {
     res.json(await service.myTrip(tenantOf(req), tripOf(req)));
   });
+  router.get("/:messId/delivery/my/trips/:tripId/route", run, noStore, async (req, res) => {
+    const lat = Number(req.query["lat"]);
+    const lng = Number(req.query["lng"]);
+    const phone = req.query["lat"] !== undefined && req.query["lng"] !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { latitude: lat, longitude: lng } : null;
+    res.json(await service.myTripRoute(tenantOf(req), tripOf(req), phone));
+  });
   router.post("/:messId/delivery/my/trips/:tripId/start", run, noStore, async (req, res) => {
     res.json(await service.startTrip(tenantOf(req), tripOf(req), actorOf(req)));
   });
   router.post("/:messId/delivery/my/trips/:tripId/end", run, noStore, async (req, res) => {
     res.json(await service.endTrip(tenantOf(req), tripOf(req), actorOf(req)));
   });
-  router.post("/:messId/delivery/my/trips/:tripId/locations", run, noStore, async (req, res) => {
+  router.post("/:messId/delivery/my/trips/:tripId/locations", run, uploadLimit, noStore, async (req, res) => {
     res.json(await service.uploadLocations(tenantOf(req), tripOf(req), validate(uploadLocationsSchema, req.body)));
   });
   router.post("/:messId/delivery/my/trips/:tripId/stops/:stopId/delivered", run, noStore, async (req, res) => {
@@ -95,6 +107,9 @@ export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, l
   });
   router.get("/:messId/delivery/trips/:tripId", manage, noStore, async (req, res) => {
     res.json(await service.getTrip(tenantOf(req), tripOf(req)));
+  });
+  router.get("/:messId/delivery/trips/:tripId/route", manage, noStore, async (req, res) => {
+    res.json(await service.tripRoute(tenantOf(req), tripOf(req)));
   });
   router.post("/:messId/delivery/trips/:tripId/cancel", manage, noStore, async (req, res) => {
     res.json(await service.cancelTrip(tenantOf(req), tripOf(req), actorOf(req)));
@@ -133,12 +148,13 @@ export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, l
   return router;
 }
 
-const limiter = (rule: RateLimitRule): RequestHandler =>
+const limiter = (rule: RateLimitRule, key?: (req: Request) => string): RequestHandler =>
   rateLimit({
     windowMs: rule.windowMs,
     limit: rule.limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    ...(key ? { keyGenerator: key } : {}),
     handler: (_req, _res, next) => next(new AppError(429, "TOO_MANY_REQUESTS", "Too many requests. Please wait a moment and try again.")),
   });
 const privateResponse: RequestHandler = (_req, res, next) => {

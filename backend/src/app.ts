@@ -175,6 +175,8 @@ export interface AppDependencies {
   agentModel?: ToolModel;
   /** Road distance for student arrival estimates (OSRM). Absent: straight-line estimate only. */
   roadDistance?: RoadDistance;
+  /** Road routes (line, distance, time) from our own routing server. Absent: straight guide and no road time. */
+  roadRouter?: import("./modules/delivery/road-router.js").RoadRouter;
 }
 
 /** Largest JSON body accepted. Raise per-route only when a feature needs it. */
@@ -227,8 +229,8 @@ export function createApp(deps: AppDependencies): Express {
   const joinService = createJoinService(prisma, studentService);
   // A model is given only when the server's AI switch is on; without one nothing is ever queued.
   const agentQueue = createAgentQueue(prisma, { model: deps.agentModel ?? null, logger: deps.logger });
-  const delivery = createDeliveryService(prisma);
-  const deliveryLinks = createDeliveryLinksService(prisma, deps.roadDistance ? { roadDistance: deps.roadDistance } : {});
+  const delivery = createDeliveryService(prisma, deps.roadRouter ? { roadRouter: deps.roadRouter } : {});
+  const deliveryLinks = createDeliveryLinksService(prisma, { ...(deps.roadDistance ? { roadDistance: deps.roadDistance } : {}), ...(deps.roadRouter ? { roadRouter: deps.roadRouter } : {}) });
 
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));

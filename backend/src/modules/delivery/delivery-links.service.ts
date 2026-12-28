@@ -17,6 +17,8 @@ import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
 import type { Actor } from "../mess/mess.service.js";
 import { estimateEta } from "./eta.js";
+import type { StudentRoute } from "@aaharvatika/shared";
+import type { RoadRouter } from "./road-router.js";
 import type { RoadDistance } from "./osrm.js";
 
 /**
@@ -38,7 +40,7 @@ const STATE = (message: string) => AppError.conflict("DELIVERY_STATE", message);
 const num = (d: Prisma.Decimal | null): number | null => (d === null ? null : Number(d));
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
-export function createDeliveryLinksService(prisma: PrismaClient, options: { clock?: () => Date; /** Road distance from a routing server (OSRM). Absent: straight-line estimate only. */ roadDistance?: RoadDistance } = {}) {
+export function createDeliveryLinksService(prisma: PrismaClient, options: { clock?: () => Date; /** Road distance from a routing server (OSRM). Absent: straight-line estimate only. */ roadDistance?: RoadDistance; /** Road route (line, distance, time) from our own routing server. Preferred over roadDistance. */ roadRouter?: RoadRouter } = {}) {
   const now = () => options.clock?.() ?? new Date();
 
   /** The live link behind a token, or the reason it cannot be used. */
@@ -80,7 +82,7 @@ export function createDeliveryLinksService(prisma: PrismaClient, options: { cloc
   }
 
   /** The tracking view of ONE stop of ONE student. The caller has already proved who the student is (a link or a session). */
-  async function trackStop(ctx: { messId: string; memberId: string; stopId: string; messName: string; studentName: string }): Promise<Omit<PublicTrackingView, "expiresAt">> {
+  async function trackStop(ctx: { messId: string; memberId: string; stopId: string; messName: string; studentName: string }): Promise<Omit<PublicTrackingView, "expiresAt"> & { route: StudentRoute | null }> {
     const at = now();
     const stop = await prisma.deliveryStop.findUnique({ where: { id: ctx.stopId }, include: { trip: true } });
     if (!stop || stop.messId !== ctx.messId || stop.memberId !== ctx.memberId) throw INVALID();
@@ -98,6 +100,7 @@ export function createDeliveryLinksService(prisma: PrismaClient, options: { cloc
     let stopsAhead: number | null = null;
     let partnerLocation: PublicTrackingView["partnerLocation"] = null;
     let eta: PublicTrackingView["eta"] = null;
+    let route: StudentRoute | null = null;
     let etaUnavailableReason: PublicTrackingView["etaUnavailableReason"] = status === "ON_THE_WAY" ? null : "NOT_ON_THE_WAY";
 
     if (status === "ON_THE_WAY") {
@@ -114,8 +117,16 @@ export function createDeliveryLinksService(prisma: PrismaClient, options: { cloc
       });
       const input = { last, destination, recent, isNextStop: stopsAhead === 0, now: at };
       let r = estimateEta(input);
-      // Only when an honest estimate is possible at all is the routing server asked, and only for this one question.
-      if (r.minutes !== null && options.roadDistance && last && destination) {
+      // The routing server is asked only when this student is next, the position is fresh and there is a destination:
+      // one question, from the partner to THIS student's own address (never through anyone else's stop).
+      const askable = last !== null && destination !== null && stopsAhead === 0 && ageSeconds !== null && ageSeconds <= DELIVERY.freshLocationSeconds;
+      if (askable && options.roadRouter) {
+        const road = await options.roadRouter([last, destination]).catch(() => null);
+        if (road) {
+          r = estimateEta({ ...input, road: { distanceM: road.distanceM, durationS: road.durationS } });
+          route = { coordinates: road.coordinates, distanceM: Math.round(road.distanceM) };
+        }
+      } else if (r.minutes !== null && options.roadDistance && last && destination) {
         const road = await options.roadDistance(last, destination).catch(() => null);
         if (road !== null) r = estimateEta({ ...input, roadDistanceMeters: road });
       }
@@ -133,6 +144,7 @@ export function createDeliveryLinksService(prisma: PrismaClient, options: { cloc
       destination: status === "ON_THE_WAY" || status === "NOT_STARTED" ? destination : null,
       eta,
       etaUnavailableReason,
+      route,
       canConfirm: status === "DELIVERED",
       confirmedAt: stop.confirmedAt?.toISOString() ?? null,
     };

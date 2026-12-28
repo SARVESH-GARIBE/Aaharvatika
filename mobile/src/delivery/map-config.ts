@@ -29,15 +29,3 @@ export function resolveMapSource(env: string | undefined): MapSource {
 }
 
 export const mapSource = (): MapSource => resolveMapSource(process.env.EXPO_PUBLIC_MAP_STYLE_URL);
-
-/**
- * Road routing (OSRM-compatible). Off unless EXPO_PUBLIC_OSRM_URL is set, because the public OSRM demo servers
- * forbid commercial / heavy use. Run your own OSRM (open source, uses OpenStreetMap road data) and set its https URL.
- * Note: the route request contains the partner's position and the stops' coordinates, so use a server you control.
- */
-export function resolveOsrmUrl(env: string | undefined): string | null {
-  const v = env?.trim().replace(/\/+$/, "");
-  if (!v) return null;
-  return /^https?:\/\/[^\s]+$/i.test(v) ? v : null;
-}
-export const osrmUrl = (): string | null => resolveOsrmUrl(process.env.EXPO_PUBLIC_OSRM_URL);

@@ -60,7 +60,7 @@ function OnTheWay({ view }: { view: DeliveryPanelView }) {
       {view.eta ? (
         <div>
           <p className="text-3xl font-semibold text-charcoal">About {view.eta.minutes} min</p>
-          <p className="text-xs text-slate-600">An estimate from the partner&apos;s speed and distance. It can change with traffic.</p>
+          <p className="text-xs text-slate-600">{view.eta.method === "ROAD" ? "An estimate by road, using the partner's own speed. It can change with traffic." : "An estimate from the partner's speed and distance. It can change with traffic."}</p>
         </div>
       ) : (
         <p className="text-sm text-slate-700">{(view.etaUnavailableReason && ETA_REASON[view.etaUnavailableReason]) || "No arrival time yet."}</p>
@@ -77,7 +77,7 @@ function OnTheWay({ view }: { view: DeliveryPanelView }) {
       ) : (
         <p className="text-xs text-slate-600">The partner&apos;s live location is not available right now.</p>
       )}
-      {points.length >= 2 ? <RouteMap points={points} title="You and the delivery partner" mapsHref={(p) => mapsLink(p.latitude, p.longitude)} /> : null}
+      {points.length >= 2 ? <RouteMap points={points} title="You and the delivery partner" line={view.route?.coordinates ?? null} mapsHref={(p) => mapsLink(p.latitude, p.longitude)} /> : null}
     </section>
   );
 }

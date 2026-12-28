@@ -13,6 +13,7 @@ import { createDatabaseHealthCheck } from "./modules/health/health.service.js";
 import { createMealsService } from "./modules/meals/meals.service.js";
 import { createOsrmClient } from "./modules/delivery/osrm.js";
 import { createDeliveryService } from "./modules/delivery/delivery.service.js";
+import { createOsrmRouter } from "./modules/delivery/road-router.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
 import { alertExpiringBatches } from "./modules/inventory/expiry.js";
@@ -99,7 +100,7 @@ const app = createApp({
       ? { emailSender: createConsoleSender(logger) }
       : {}),
   ...(env.GEMINI_API_KEY ? { assistantModel: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
-  ...(env.OSRM_BASE_URL ? { roadDistance: createOsrmClient({ baseUrl: env.OSRM_BASE_URL, timeoutMs: env.OSRM_TIMEOUT_MS }) } : {}),
+  ...(env.OSRM_BASE_URL ? { roadDistance: createOsrmClient({ baseUrl: env.OSRM_BASE_URL, timeoutMs: env.OSRM_TIMEOUT_MS }), roadRouter: createOsrmRouter({ baseUrl: env.OSRM_BASE_URL, timeoutMs: env.OSRM_TIMEOUT_MS }) } : {}),
   ...(upiCipher ? { upiCipher } : {}),
   demoImportMessIds: (env.DEMO_IMPORT_MESS_IDS ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean),
   ...(platformPayments.status === "on" ? { platformBilling: { client: createRazorpayClient(platformPayments) } } : {}),
@@ -191,6 +192,9 @@ function housekeeping(): void {
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
   purgeOldAgentData(prisma).catch((err: unknown) => logger.error({ err }, "Conversation cleanup failed"));
   purgeOldJoinRequests(prisma).catch((err: unknown) => logger.error({ err }, "Join request cleanup failed"));
+  deliveryService.purgeOldLocationPoints().then((r) => {
+    if (r.points + r.trips > 0) logger.info({ deliveryTrail: r }, "Old delivery GPS trails deleted");
+  }).catch((err: unknown) => logger.error({ err }, "Delivery GPS retention failed"));
   generateFeeNotifications(prisma).catch((err: unknown) => logger.error({ err }, "Fee notification check failed"));
   connectionHealth?.sweep().then((r) => {
     if (r.checked + r.warned + r.expired > 0) logger.info({ whatsappHealth: r }, "WhatsApp connection health pass");

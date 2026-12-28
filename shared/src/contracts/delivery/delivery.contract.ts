@@ -223,6 +223,15 @@ export const ETA_UNAVAILABLE_REASONS = ["NOT_ON_THE_WAY", "NO_LOCATION", "STALE_
 export type EtaUnavailableReason = (typeof ETA_UNAVAILABLE_REASONS)[number];
 
 /**
+ * The road line a student sees: from the delivery partner's position to THIS student's own address, and nothing else
+ * (never other students' stops). Coordinates are [longitude, latitude] pairs, as GeoJSON and the map libraries use.
+ */
+export interface StudentRoute {
+  coordinates: [number, number][];
+  distanceM: number;
+}
+
+/**
  * What a student's tracking link shows. Deliberately small: no phone numbers, no other students, no delay reasons or
  * notes, no partner identity. The partner's position appears only while their delivery is on the way AND the fix is fresh.
  */
@@ -241,11 +250,41 @@ export interface PublicTrackingView {
   canConfirm: boolean;
   confirmedAt: string | null;
   expiresAt: string;
+  /**
+   * The road from the partner to this student's address, when the server has a routing server and the delivery is next with
+   * a fresh position. Null (or absent, from an older server): the client draws no road and invents no time.
+   */
+  route?: StudentRoute | null;
 }
 
 /** GET /student/messes/:messId/delivery: the signed-in student's own current delivery, or null when none is planned. */
 export interface StudentDeliveryResponse {
   delivery: (Omit<PublicTrackingView, "expiresAt"> & { stopId: string }) | null;
+}
+
+/** One stop on the route still to be driven. `etaMinutes` is cumulative from now; null when no honest time exists. */
+export interface TripRouteStop {
+  stopId: string;
+  sequence: number;
+  etaMinutes: number | null;
+  /** Road distance from the previous point on the route (the partner, or the stop before). */
+  legDistanceM: number | null;
+}
+
+/**
+ * The remaining road for one trip, as the Messwala dashboard and the delivery partner's phone draw it. Computed once,
+ * on the server, so every screen shows the same line and the same times the student sees for the next stop.
+ * GET /:messId/delivery/trips/:tripId/route (Messwala) and GET /:messId/delivery/my/trips/:tripId/route (the partner's own trip).
+ */
+export interface TripRouteView {
+  /** Where the line starts: the partner's fresh position, or (no fresh position) the first remaining stop. */
+  from: "POSITION" | "FIRST_STOP";
+  position: { latitude: number; longitude: number; ageSeconds: number } | null;
+  /** null: no routing server, no answer, or fewer than two points. The clients then draw a straight guide, with no time. */
+  route: { coordinates: [number, number][]; distanceM: number; durationS: number } | null;
+  stops: TripRouteStop[];
+  /** More stops remained than one route request can hold, so the line and the times cover only the first ones. */
+  truncated: boolean;
 }
 
 export interface ConfirmReceiptResponse {

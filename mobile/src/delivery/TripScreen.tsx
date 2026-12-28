@@ -8,6 +8,7 @@ import { Body, Button, Card, Chip, ErrorState, Field, Pill, SectionTitle, Sheet,
 import { colors, radius, space, type as t } from "../ui/theme";
 import { useEndTrip, useMarkDelivered, useMyTrip, useReportDelay, useStartTrip } from "./queries";
 import { acknowledgeDisclosure, hasSeenDisclosure, needsDisclosure } from "./disclosure";
+import { BatteryGuide } from "./BatteryGuide";
 import { LocationDisclosure } from "./LocationDisclosure";
 import { describeMode, getPermissionState, isStaleFix, openPhoneSettings, requestTrackingPermissions } from "./tracking";
 import { formatAgo } from "./routing";
@@ -29,6 +30,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
   const deliver = useMarkDelivered(messId, tripId);
   const [delaySheet, setDelaySheet] = useState(false);
   const [endSheet, setEndSheet] = useState(false);
+  const [batterySheet, setBatterySheet] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   // What to do once the partner has read the location explanation and agreed (null: the explanation is not showing).
   const [afterDisclosure, setAfterDisclosure] = useState<(() => Promise<void>) | null>(null);
@@ -44,7 +46,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
   );
   const messName = me?.memberships.find((m) => m.messId === messId)?.messName ?? null;
   const fresh = tracking.status.lastFixAt !== null && !isStaleFix(tracking.status.lastFixAt, Date.now());
-  const route = useTripRoute(trip ?? EMPTY_TRIP, tracking.status.position, fresh);
+  const route = useTripRoute(trip ?? EMPTY_TRIP, tracking.status.position, fresh, { messId, as: "partner" });
 
   if (q.isPending) return <Splash />;
   if (!trip) return <ErrorState title="Could not load this trip" message={describeError(q.error).message} requestId={describeError(q.error).requestId ?? null} onRetry={() => void q.refetch()} />;
@@ -127,9 +129,10 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
           onTurnOn={shareNow}
           onStop={() => void tracking.stopSharing()}
           onSync={() => void tracking.syncNow()}
+          onBattery={() => setBatterySheet(true)}
         />
 
-        {trip.status === "ACTIVE" || trip.status === "PLANNED" ? <TripMap trip={trip} position={tracking.status.position} positionFresh={fresh} /> : null}
+        {trip.status === "ACTIVE" || trip.status === "PLANNED" ? <TripMap trip={trip} position={tracking.status.position} positionFresh={fresh} viewer={{ messId, as: "partner" }} /> : null}
 
         {actionError ? <Body tone="error">{actionError}</Body> : null}
 
@@ -172,6 +175,14 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
         {trip.status === "COMPLETED" ? <Body tone="muted">This trip is finished. Thank you.</Body> : null}
       </ScrollView>
 
+      {batterySheet ? (
+        <Sheet title="Keep location sharing on" onClose={() => setBatterySheet(false)}>
+          <Body tone="muted">Some phones stop apps to save battery, even while a delivery is running. These settings are changed in your phone, not in Aaharvatika.</Body>
+          <BatteryGuide />
+          <Button label="Open phone settings" variant="secondary" onPress={() => void openPhoneSettings()} />
+          <Button label="Close" onPress={() => setBatterySheet(false)} />
+        </Sheet>
+      ) : null}
       {delaySheet ? <DelaySheet messId={messId} tripId={tripId} stops={stops.filter(isPending)} onClose={() => setDelaySheet(false)} /> : null}
       {endSheet ? (
         <Sheet title="End this trip?" onClose={() => setEndSheet(false)}>
@@ -184,7 +195,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
   );
 }
 
-function TrackingCard(props: { lastFixAt: number | null; trackingText: string; tone: "success" | "warning" | "danger" | "neutral"; mode: string; pending: number; online: boolean; stale: boolean; tripActive: boolean; onTurnOn: () => void; onStop: () => void; onSync: () => void }) {
+function TrackingCard(props: { lastFixAt: number | null; trackingText: string; tone: "success" | "warning" | "danger" | "neutral"; mode: string; pending: number; online: boolean; stale: boolean; tripActive: boolean; onTurnOn: () => void; onStop: () => void; onSync: () => void; onBattery: () => void }) {
   const denied = props.mode === "denied" || props.mode === "services-off";
   return (
     <Card title="Location sharing" label="Location sharing status">
@@ -200,6 +211,7 @@ function TrackingCard(props: { lastFixAt: number | null; trackingText: string; t
       {props.tripActive && props.mode === "off" ? <Button label="Share my location" onPress={props.onTurnOn} /> : null}
       {props.tripActive && props.mode === "unauthorized" ? <Button label="Try sharing again" variant="secondary" onPress={props.onTurnOn} /> : null}
       {props.tripActive && ["background", "foreground-only", "session-expired", "services-off", "denied"].includes(props.mode) ? <Button label="Stop sharing" variant="secondary" onPress={props.onStop} /> : null}
+      {props.tripActive && props.mode !== "unauthorized" ? <Button label="Phone keeps stopping sharing?" variant="secondary" onPress={props.onBattery} /> : null}
       {props.pending > 0 && props.online ? <Button label="Send now" variant="secondary" onPress={props.onSync} /> : null}
     </Card>
   );
