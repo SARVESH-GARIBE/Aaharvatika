@@ -535,7 +535,7 @@ on("GET", `${M}/activity`, ({ s, query }) => {
 on("GET", `${M}/analytics`, analytics);
 on("GET", `${M}/reports/monthly`, monthlyReport);
 on("GET", `${M}/assistant`, () => ({ enabled: false }));
-on("GET", `${M}/whatsapp-agent`, () => ({ enabled: false, available: false, limits: { perSenderPerMinute: 5, perSenderPerDay: 40, perMessPerDay: 300, perMessTokensPerDay: 300_000 }, today: { messages: 0, tokens: 0 } }));
+on("GET", `${M}/whatsapp-agent`, () => ({ enabled: false, available: false, connected: false, limits: { perSenderPerMinute: 5, perSenderPerDay: 40, perMessPerDay: 300, perMessTokensPerDay: 300_000 }, today: { messages: 0, tokens: 0 } }));
 
 on("GET", `${M}/attendance`, ({ s, query }) => {
   const date = str(query["date"]) ?? s.today;

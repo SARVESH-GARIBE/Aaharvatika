@@ -23,7 +23,7 @@ let w: World;
 let mock: MockWhatsAppProvider;
 let seq = 0;
 const link = (path = "") => `/api/v1/whatsapp/owner-link${path}`;
-const owners = () => createOwnerService(prisma);
+const owners = () => createOwnerService(prisma, { deliveryEnabled: true });
 const send = (from: string, text: string, messId?: string) => owners().handleInbound({ providerMessageId: `wamid.F-${++seq}`, from, text, ...(messId ? { messId } : {}) });
 const dispatch = () => createOwnerDispatcher(prisma, mock).run();
 const code = async (who = w.boss) => {
@@ -42,7 +42,7 @@ async function tryLink(from: string, text: string, messId?: string) {
 }
 
 beforeEach(async () => {
-  w = await buildWorld(prisma);
+  w = await buildWorld(prisma, { whatsappConnected: true });
   mock = createMockProvider();
   void person;
 }, 60_000);

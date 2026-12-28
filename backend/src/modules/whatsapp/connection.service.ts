@@ -7,6 +7,7 @@
  */
 import type { CompleteWhatsAppSignupRequest, WhatsAppConnectionResponse } from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
+import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
@@ -71,6 +72,8 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
         ? {
             status: usable(row) ? "CONNECTED" : "NEEDS_RECONNECT",
             displayPhoneNumber: row.displayPhoneNumber,
+            verifiedName: row.verifiedName,
+            connectedAt: row.connectedAt.toISOString(),
             problem: row.problem ?? (usable(row) ? null : "TOKEN_EXPIRED"),
           }
         : null,
@@ -113,6 +116,33 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
     }
   }
 
+
+  /** Stops delivery to the account again when a failed attempt subscribed it and no mess stores a connection to it. */
+  async function undoSubscription(db: Pick<PrismaClient, "whatsAppConnection">, token: string, wabaId: string, subscribed: boolean): Promise<void> {
+    if (!subscribed) return;
+    const { meta: m } = ready();
+    if ((await db.whatsAppConnection.count({ where: { wabaId, ...live } })) > 0) return;
+    await m.unsubscribe(token, wabaId).catch(() => undefined);
+  }
+
+  /**
+   * Cancels what is waiting to be sent from this mess's number by the assistant: free-form agent jobs not yet being sent, and
+   * queued owner replies. Student records and past conversations stay. Clears the text the jobs held.
+   */
+  async function dropPendingAssistantWork(tx: Prisma.TransactionClient, messId: string, now: Date): Promise<void> {
+    await tx.agentJob.updateMany({
+      where: { messId, OR: [{ status: "PENDING" }, { status: "PROCESSING", sendStartedAt: null }] },
+      data: { status: "CANCELLED", lastError: "DISCONNECTED", message: null, plan: Prisma.DbNull, lockedUntil: null, finishedAt: now },
+    });
+    await tx.whatsAppOwnerMessage.updateMany({ where: { status: "QUEUED", OR: [{ inbound: { messId } }, { inbound: null, messId }] }, data: { status: "CANCELLED", cancelledAt: now, detail: "DISCONNECTED", arg: null } });
+  }
+
+  /** Stops the old tail: a code made while connected must not outlive the connection. */
+  async function revokeOwnerLinkCodes(tx: Prisma.TransactionClient, messId: string, now: Date): Promise<void> {
+    const members = await tx.messMember.findMany({ where: { messId, role: { in: ["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER"] }, deactivatedAt: null }, select: { userId: true } });
+    await tx.whatsAppOwnerLinkCode.updateMany({ where: { userId: { in: members.map((m) => m.userId) }, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
+  }
+
   /** Stops an account's webhooks once no mess uses a number of it. Best effort. */
   async function release(row: Row): Promise<void> {
     const { meta: m } = ready();
@@ -123,21 +153,24 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
   /** Stores a number for one mess, after Meta confirms the token really reaches it on that account. */
   async function link(
     messId: string,
-    input: { token: string; expiresInSeconds: number | null; wabaId: string; phoneNumberId: string | undefined; register?: (phoneNumberId: string) => Promise<void> },
+    input: { token: string; expiresInSeconds: number | null; wabaId: string; phoneNumberId: string | undefined; expectedPhone?: string; register?: (phoneNumberId: string) => Promise<void> },
     actor: Actor,
   ): Promise<void> {
     const { config: c, meta: m } = ready();
     const numbers = await m.phoneNumbers(input.token, input.wabaId);
-    const chosen = input.phoneNumberId ? numbers.find((n) => n.id === input.phoneNumberId) : numbers.length === 1 ? numbers[0] : undefined;
+    const digits = (v: string) => v.replace(/\D/g, "");
+    const typed = input.expectedPhone ? digits(input.expectedPhone) : null;
+    // Meta's answer decides which number this is; what the messwala typed is only checked against it, never trusted.
+    const byTyped = typed ? numbers.filter((n) => digits(n.displayPhoneNumber) === typed) : [];
+    const chosen = input.phoneNumberId ? numbers.find((n) => n.id === input.phoneNumberId) : typed ? (byTyped.length === 1 ? byTyped[0] : numbers.length === 1 ? numbers[0] : undefined) : numbers.length === 1 ? numbers[0] : undefined;
     if (!chosen) throw new AppError(400, "WHATSAPP_NUMBER_NOT_FOUND", "That number is not on the WhatsApp Business account you authorised. Connect again");
+    // Nothing is subscribed, registered or stored for a number other than the one that was typed.
+    if (typed && digits(chosen.displayPhoneNumber) !== typed) throw new AppError(400, "WHATSAPP_NUMBER_MISMATCH", "The number you chose in Meta is not the number you entered. Connect again and choose the same number");
 
     const taken = () => AppError.conflict("WHATSAPP_NUMBER_IN_USE", "This WhatsApp number is already connected to another mess. Disconnect it there first");
     if (await prisma.whatsAppConnection.findFirst({ where: { phoneNumberId: chosen.id, ...live, messId: { not: messId } }, select: { id: true } })) throw taken();
 
-    await m.subscribe(input.token, input.wabaId);
-    await input.register?.(chosen.id);
-    const previous = await liveRow(messId);
-
+    const previousRow = await liveRow(messId);
     const sealed = c.cipher.encrypt(messId, input.token);
     const data = {
       wabaId: input.wabaId,
@@ -155,21 +188,48 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
       connectedAt: new Date(),
       lastCheckedAt: new Date(),
     };
+    let subscribed = false;
     try {
-      await prisma.$transaction(async (tx) => {
-        const current = await tx.whatsAppConnection.findFirst({ where: { messId: messId, ...live }, select: { id: true, phoneNumberId: true } });
-        if (current && current.phoneNumberId === chosen.id) await tx.whatsAppConnection.update({ where: { id: current.id }, data });
-        else {
-          if (current) await tx.whatsAppConnection.update({ where: { id: current.id }, data: { disconnectedAt: new Date(), tokenCiphertext: null, tokenNonce: null, tokenTag: null, keyVersion: null } });
-          await tx.whatsAppConnection.create({ data: { ...data, messId: messId } });
-        }
-        await recordAudit(tx, { action: "whatsapp.number_connected", actorUserId: actor.userId, messId: messId, targetType: "mess", targetId: messId, metadata: { wabaId: input.wabaId, phoneNumberId: chosen.id }, ipAddress: actor.ipAddress });
-      });
+      // One connection attempt at a time per mess and per number. The locks belong to this transaction: Postgres drops them
+      // when it ends or the connection dies, so nothing can stay locked. A second attempt for the same number waits here,
+      // then finds it taken and is refused BEFORE it calls Meta, so a losing attempt never subscribes or registers anything.
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`wa-connect-mess:${messId}`}, 0))`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`wa-connect-number:${chosen.id}`}, 0))`;
+          if (await tx.whatsAppConnection.findFirst({ where: { phoneNumberId: chosen.id, ...live, messId: { not: messId } }, select: { id: true } })) throw taken();
+          const current = await tx.whatsAppConnection.findFirst({ where: { messId, ...live }, select: { id: true, phoneNumberId: true } });
+          try {
+            await m.subscribe(input.token, input.wabaId);
+            subscribed = true;
+            await input.register?.(chosen.id);
+          } catch (err) {
+            // Do not leave the account subscribed to us when nothing is stored for it (best effort).
+            await undoSubscription(tx, input.token, input.wabaId, subscribed);
+            throw err;
+          }
+          if (current && current.phoneNumberId === chosen.id) await tx.whatsAppConnection.update({ where: { id: current.id }, data });
+          else {
+            if (current) {
+              await tx.whatsAppConnection.update({ where: { id: current.id }, data: { disconnectedAt: new Date(), tokenCiphertext: null, tokenNonce: null, tokenTag: null, keyVersion: null } });
+              // A different number: nothing queued for the old one may be sent by the new one.
+              await dropPendingAssistantWork(tx, messId, new Date());
+            }
+            await tx.whatsAppConnection.create({ data: { ...data, messId } });
+          }
+          await recordAudit(tx, { action: "whatsapp.number_connected", actorUserId: actor.userId, messId, targetType: "mess", targetId: messId, metadata: { wabaId: input.wabaId, phoneNumberId: chosen.id }, ipAddress: actor.ipAddress });
+        },
+        { maxWait: 15_000, timeout: 90_000 },
+      );
     } catch (err) {
-      // Two messes connecting the same number at once: the unique index lets only one win.
-      if ((err as { code?: string }).code === "P2002") throw taken();
+      // Two messes connecting the same number at once: the unique index still lets only one win.
+      if ((err as { code?: string }).code === "P2002") {
+        await undoSubscription(prisma, input.token, input.wabaId, subscribed);
+        throw taken();
+      }
       throw err;
     }
+    const previous = previousRow;
     // Changed to a number on another account: stop listening to the old one (its token is still in memory).
     if (previous && previous.wabaId !== input.wabaId) await release(previous).catch(() => undefined);
   }
@@ -183,7 +243,7 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
       const { config: c, meta: m } = ready();
       if (!c.appId || !c.configId) throw new AppError(503, "WHATSAPP_SIGNUP_UNAVAILABLE", "Connecting WhatsApp is not set up on this server yet");
       const { token, expiresInSeconds } = await m.exchangeCode(input.code);
-      await link(tenant.messId, { token, expiresInSeconds, wabaId: input.wabaId, phoneNumberId: input.phoneNumberId, register: (id) => register(token, id, input.pin) }, actor);
+      await link(tenant.messId, { token, expiresInSeconds, wabaId: input.wabaId, phoneNumberId: input.phoneNumberId, expectedPhone: input.phone, register: (id) => register(token, id, input.pin) }, actor);
       await createTemplates(token, input.wabaId);
       return status(tenant.messId);
     },
@@ -224,7 +284,11 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
         const now = new Date();
         await tx.whatsAppConnection.update({ where: { id: row.id }, data: { disconnectedAt: now, tokenCiphertext: null, tokenNonce: null, tokenTag: null, keyVersion: null } });
         await tx.whatsAppMessage.updateMany({ where: { messId: tenant.messId, status: "QUEUED" }, data: { status: "CANCELLED", cancelledAt: now, detail: "DISCONNECTED" } });
-        await tx.whatsAppOwnerMessage.updateMany({ where: { status: "QUEUED", OR: [{ inbound: { messId: tenant.messId } }, { inbound: null, messId: tenant.messId }] }, data: { status: "CANCELLED", cancelledAt: now, detail: "DISCONNECTED", arg: null } });
+        await dropPendingAssistantWork(tx, tenant.messId, now);
+        await revokeOwnerLinkCodes(tx, tenant.messId, now);
+        // No number, no assistant: it stays off until the messwala turns it on again after connecting.
+        const switchedOff = await tx.mess.updateMany({ where: { id: tenant.messId, assistantEnabled: true }, data: { assistantEnabled: false } });
+        if (switchedOff.count > 0) await recordAudit(tx, { action: "whatsapp.agent_switched", actorUserId: actor.userId, messId: tenant.messId, targetType: "mess", targetId: tenant.messId, metadata: { enabled: false, reason: "disconnected" }, ipAddress: actor.ipAddress });
         await recordAudit(tx, { action: "whatsapp.number_disconnected", actorUserId: actor.userId, messId: tenant.messId, targetType: "mess", targetId: tenant.messId, metadata: { wabaId: row.wabaId, phoneNumberId: row.phoneNumberId }, ipAddress: actor.ipAddress });
       });
       return status(tenant.messId);

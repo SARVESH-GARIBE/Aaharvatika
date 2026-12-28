@@ -40,7 +40,7 @@ let tomorrowDate: string;
 const base = (messId = w.messA) => `/api/v1/messes/${messId}`;
 const link = (path = "") => `/api/v1/whatsapp/owner-link${path}`;
 const boss = () => as(w.server, w.boss);
-const owners = createOwnerService(prisma);
+const owners = createOwnerService(prisma, { deliveryEnabled: true });
 const ask = (from: string, text: string) => owners.handleInbound({ providerMessageId: `wamid.O-${++seq}`, from, text });
 const dispatch = () => createOwnerDispatcher(prisma, mock).run();
 const sentOwner = () => mock.sent.filter((m) => m.kind === "OWNER_INFO") as Array<{ kind: "OWNER_INFO"; to: string; text: string }>;
@@ -79,7 +79,7 @@ async function addSecondMesswala() {
 }
 
 beforeEach(async () => {
-  w = await buildWorld(prisma);
+  w = await buildWorld(prisma, { whatsappConnected: true });
   mock = createMockProvider();
   const d = await prisma.$queryRaw<{ t: string; n: string }[]>`SELECT to_char((clock_timestamp() AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS t, to_char((clock_timestamp() AT TIME ZONE 'UTC')::date + 1, 'YYYY-MM-DD') AS n`;
   todayDate = d[0]!.t;
@@ -165,7 +165,7 @@ describe("LINK over WhatsApp", () => {
     expect((await ask(STRANGER, "LINK ZZZZ-ZZZZ"))?.outcome).toBe("LINK_NO_MATCH");
     expect((await ask(STRANGER, "LINK nonsense"))?.outcome).toBe("LINK_NO_MATCH");
     // A code made in the past has expired.
-    const past = createOwnerService(prisma, { clock: () => new Date(Date.now() - 3_600_000) });
+    const past = createOwnerService(prisma, { deliveryEnabled: true, clock: () => new Date(Date.now() - 3_600_000) });
     const old = await past.createLinkCode({ userId: w.boss.id });
     expect((await ask(STRANGER, `LINK ${old.code}`))?.outcome).toBe("LINK_NO_MATCH");
     // Five failures in the hour: even the right code is then refused from that number.
@@ -622,7 +622,7 @@ describe("through the signed webhook", () => {
 
   beforeEach(async () => {
     await connectNumber(prisma, w.messA, PHONE_ID, w.boss.id);
-    hook = buildTestApp({ prisma, config: { whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "owner-test-verify-token-01" } } });
+    hook = buildTestApp({ prisma, config: { whatsappDeliveryEnabled: true, whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "owner-test-verify-token-01" } } });
   });
 
   it("links and answers a messwala, and still serves students, over the one webhook", async () => {

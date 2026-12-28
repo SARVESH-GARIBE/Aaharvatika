@@ -25,3 +25,12 @@ describe("logger redaction", () => {
     expect(String(lines()[0]?.["time"])).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   });
 });
+
+describe("logger redaction of Embedded Signup secrets", () => {
+  it("covers the authorization code and the PIN by name", () => {
+    expect(SENSITIVE_KEYS).toEqual(expect.arrayContaining(["code", "pin"]));
+    const { logger, raw } = createCapturingLogger();
+    logger.info({ code: "AUTH-CODE-123", pin: "246810", req: { body: { code: "AUTH-CODE-456", pin: "135790" } } }, "signup");
+    expect(raw()).not.toMatch(/AUTH-CODE-\d|246810|135790/);
+  });
+});

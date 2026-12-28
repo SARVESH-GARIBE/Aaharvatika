@@ -31,6 +31,8 @@ interface Call { method: string; path: string; token: string | null; body: strin
 let calls: Call[];
 let refuse: Set<string>;
 let ownPin: string | null;
+let failing: string | null; // a path suffix Meta answers 500 to
+let delayMs: number; // how slowly Meta answers subscribe/register (to let attempts overlap)
 let w: World;
 let hook: ReturnType<typeof buildTestApp>;
 let config: ConnectionConfig;
@@ -43,6 +45,8 @@ const fakeMeta = vi.fn(async (input: string | URL | Request, init?: RequestInit)
   const path = url.pathname.replace(/^\/v\d+\.\d+\//, "");
   const token = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? null;
   calls.push({ method: init?.method ?? "GET", path, token, body: typeof init?.body === "string" ? init.body : "" });
+  if (delayMs && (path.endsWith("subscribed_apps") || path.endsWith("/register"))) await new Promise((r) => setTimeout(r, delayMs));
+  if (failing && path.endsWith(failing)) return json(500, { error: { code: 1 } });
   if (path === "oauth/access_token") {
     const owner = [A, B].find((m) => m.code === url.searchParams.get("code"));
     return owner ? json(200, { access_token: owner.token }) : json(400, { error: { code: 100 } });
@@ -58,8 +62,10 @@ const fakeMeta = vi.fn(async (input: string | URL | Request, init?: RequestInit)
 }) as unknown as typeof fetch;
 
 const url = (messId: string, path = "") => `/api/v1/messes/${messId}/whatsapp/connection${path}`;
+/** What the messwala types before Meta's window opens: the same number Meta will show. */
+const typed = (m: typeof A) => `+${m.display.replace(/\D/g, "")}`;
 const connect = (who: World["boss"], messId: string, m: typeof A, over: Record<string, unknown> = {}) =>
-  as(hook.app, who).post(url(messId)).send({ code: m.code, wabaId: m.waba, phoneNumberId: m.phone, ...over });
+  as(hook.app, who).post(url(messId)).send({ code: m.code, wabaId: m.waba, phoneNumberId: m.phone, phone: typed(m), ...over });
 const bothConnected = async () => {
   expect((await connect(w.boss, w.messA, A)).status).toBe(201);
   expect((await connect(w.bossB, w.messB, B)).status).toBe(201);
@@ -82,6 +88,8 @@ beforeEach(async () => {
   calls = [];
   refuse = new Set();
   ownPin = null;
+  failing = null;
+  delayMs = 0;
   w = await buildWorld(prisma);
   config = { appId: "999999", appSecret: APP_SECRET, configId: "888888", graphVersion: "v23.0", cipher: createTokenCipher(TEST_TOKEN_KEYS), fetch: fakeMeta };
   hook = buildTestApp({ prisma, config: { whatsappSignup: config, whatsappWebhook: { appSecret: APP_SECRET, verifyToken: "connections-verify-token-01" } } });
@@ -91,7 +99,7 @@ describe("connecting a mess's own number", () => {
   it("verifies with Meta, registers, and stores the token encrypted; no response carries it", async () => {
     const res = await connect(w.boss, w.messA, A);
     expect(res.status, JSON.stringify(res.body)).toBe(201);
-    expect(res.body.connection).toEqual({ status: "CONNECTED", displayPhoneNumber: A.display, problem: null });
+    expect(res.body.connection).toEqual({ status: "CONNECTED", displayPhoneNumber: A.display, verifiedName: "Mess", connectedAt: expect.any(String), problem: null });
     expect(calls.map((c) => c.path)).toEqual(["oauth/access_token", `${A.waba}/phone_numbers`, `${A.waba}/subscribed_apps`, `${A.phone}/register`]);
     const read = await as(hook.app, w.boss).get(url(w.messA));
     expect(read.body.signup).toEqual({ appId: "999999", configId: "888888", graphVersion: "v23.0" });
@@ -278,7 +286,7 @@ describe("a number attached by the operator (Meta's test number)", () => {
     const service = createConnectionService(prisma, config);
     await service.connectWithToken(messwala(w.messA), { token: A.token, wabaId: A.waba, phoneNumberId: A.phone }, actorOf(w.boss));
     expect(calls.map((c) => c.path)).toEqual([`${A.waba}/phone_numbers`, `${A.waba}/subscribed_apps`]); // no registration
-    expect((await as(hook.app, w.boss).get(url(w.messA))).body).toEqual({ signup: null, connection: { status: "CONNECTED", displayPhoneNumber: A.display, problem: null } });
+    expect((await as(hook.app, w.boss).get(url(w.messA))).body).toEqual({ signup: null, connection: { status: "CONNECTED", displayPhoneNumber: A.display, verifiedName: "Mess", connectedAt: expect.any(String), problem: null } });
     expect((await connect(w.boss, w.messA, A)).status).toBe(503);
     calls = [];
 
@@ -432,3 +440,331 @@ describe("connection health without anyone opening the page", () => {
   });
 });
 
+
+// ───────────── Self-service onboarding: the typed number, the check action, and what needs a connection ─────────────
+
+/** The number a person typed (international form) that is NOT the one Meta will return for A's account. */
+const OTHER = "+919000000077";
+const liveRows = (messId: string) => prisma.whatsAppConnection.count({ where: { messId, disconnectedAt: null } });
+const metaWrites = () => calls.filter((c) => c.path.endsWith("subscribed_apps") || c.path.endsWith("/register") || c.path.endsWith("message_templates"));
+
+describe("the number typed before Meta's window opens", () => {
+  it("is required, in international form, and nothing is asked of Meta when it is missing or malformed", async () => {
+    for (const phone of [undefined, "", "12345", "89565 79235", "+91 12345 67890"]) {
+      const res = await connect(w.boss, w.messA, A, { phone });
+      expect(res.status, String(phone)).toBe(400);
+      expect(res.body.error.code).toBe("VALIDATION_ERROR");
+    }
+    expect(calls).toEqual([]);
+    expect(await liveRows(w.messA)).toBe(0);
+  });
+
+  it("must be the number Meta returns: a mismatch saves nothing, subscribes nothing, registers nothing, and a retry works", async () => {
+    for (const over of [{ phone: OTHER }, { phone: OTHER, phoneNumberId: undefined }]) {
+      const res = await connect(w.boss, w.messA, A, over);
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe("WHATSAPP_NUMBER_MISMATCH");
+      expect(JSON.stringify(res.body)).not.toContain(A.token);
+    }
+    expect(await liveRows(w.messA)).toBe(0);
+    expect(metaWrites()).toEqual([]); // the account was only read, never changed
+    expect(await prisma.auditLog.count({ where: { action: "whatsapp.number_connected" } })).toBe(0);
+
+    const retry = await connect(w.boss, w.messA, A);
+    expect(retry.status, JSON.stringify(retry.body)).toBe(201);
+    expect(retry.body.connection).toMatchObject({ status: "CONNECTED", displayPhoneNumber: A.display, verifiedName: "Mess" });
+  });
+
+  it("compares digits, so spaces and punctuation in Meta's display form never cause a false mismatch", async () => {
+    expect((await connect(w.boss, w.messA, A, { phone: "+91 90000-00001" })).status).toBe(201);
+  });
+
+  it("connecting the same number again is safe: one live connection, token replaced, nothing duplicated", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    expect(await liveRows(w.messA)).toBe(1);
+    expect(await prisma.whatsAppConnection.count({ where: { messId: w.messA } })).toBe(1);
+  });
+
+  it("cannot be used to attach the number to a different mess than the one in the address", async () => {
+    // B's messwala tries to connect A's number to B: allowed by Meta's side (token of A) but refused for B? No: B's own
+    // number is the only one B's code reaches, and A's number is not B's to take once A holds it.
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    const res = await connect(w.bossB, w.messB, A);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("WHATSAPP_NUMBER_IN_USE");
+    expect(await liveRows(w.messB)).toBe(0);
+    // And a messwala cannot write to another mess's address at all.
+    expect([403, 404]).toContain((await connect(w.bossB, w.messA, B)).status);
+    expect(await liveRows(w.messA)).toBe(1);
+  });
+
+  it("leaves no code, token or app secret in the server's logs", async () => {
+    await connect(w.boss, w.messA, A);
+    await connect(w.boss, w.messA, A, { phone: OTHER });
+    const log = hook.raw();
+    for (const secret of [A.code, A.token, APP_SECRET]) expect(log).not.toContain(secret);
+  });
+});
+
+describe("testing a connection from the dashboard", () => {
+  it("asks Meta and reports the connection; a refused token needs a reconnect; strangers cannot ask", async () => {
+    expect((await as(hook.app, w.boss).post(url(w.messA, "/check"))).status).toBe(404); // nothing connected yet
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    calls = [];
+    const ok = await as(hook.app, w.boss).post(url(w.messA, "/check"));
+    expect(ok.status).toBe(200);
+    expect(ok.body.connection).toMatchObject({ status: "CONNECTED", displayPhoneNumber: A.display });
+    expect(calls.map((c) => c.path)).toEqual([A.phone]);
+    expect(JSON.stringify(ok.body)).not.toContain(A.token);
+
+    for (const who of [w.bossB, w.kitchen]) expect([403, 404]).toContain((await as(hook.app, who).post(url(w.messA, "/check"))).status);
+    expect((await request(hook.app).post(url(w.messA, "/check")).send({})).status).toBe(401);
+
+    refuse.add(A.token);
+    const refused = await as(hook.app, w.boss).post(url(w.messA, "/check"));
+    expect(refused.status).toBe(200);
+    expect(refused.body.connection).toMatchObject({ status: "NEEDS_RECONNECT" });
+  });
+});
+
+describe("when the server has no Meta configuration", () => {
+  it("says so plainly: no popup values, nothing can be connected, and nothing is attempted", async () => {
+    const bare = buildTestApp({ prisma, config: { whatsappSignup: { appSecret: APP_SECRET, graphVersion: "v23.0", cipher: createTokenCipher(TEST_TOKEN_KEYS), fetch: fakeMeta } } });
+    const read = await as(bare.app, w.boss).get(url(w.messA));
+    expect(read.body).toEqual({ signup: null, connection: null });
+    const post = await as(bare.app, w.boss).post(url(w.messA)).send({ code: A.code, wabaId: A.waba, phoneNumberId: A.phone, phone: typed(A) });
+    expect(post.status).toBe(503);
+    expect(post.body.error.code).toBe("WHATSAPP_SIGNUP_UNAVAILABLE");
+    const none = buildTestApp({ prisma });
+    expect((await as(none.app, w.boss).post(url(w.messA)).send({ code: A.code, wabaId: A.waba, phone: typed(A) })).status).toBe(503);
+    expect(await liveRows(w.messA)).toBe(0);
+  });
+});
+
+describe("what needs a connected number", () => {
+  const code = (app: typeof hook.app, who: World["boss"]) => as(app, who).post("/api/v1/whatsapp/owner-link/code");
+  const agent = (messId: string) => `/api/v1/messes/${messId}/whatsapp-agent`;
+
+  it("owner link codes: none until this mess's number is connected, a fresh one each time after, and one mess's number never unlocks another's", async () => {
+    const before = await code(hook.app, w.boss);
+    expect(before.status).toBe(409);
+    expect(before.body.error.code).toBe("WHATSAPP_NOT_CONNECTED");
+    expect(await prisma.whatsAppOwnerLinkCode.count()).toBe(0);
+
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    expect((await code(hook.app, w.bossB)).status).toBe(409); // B has no number of its own
+    const first = await code(hook.app, w.boss);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const second = await code(hook.app, w.boss);
+    expect(second.status).toBe(201);
+    expect(second.body.code).not.toBe(first.body.code);
+    // The earlier code was withdrawn the moment a new one was made: it can no longer be used.
+    const rows = await prisma.whatsAppOwnerLinkCode.findMany({ orderBy: { createdAt: "asc" }, select: { revokedAt: true, usedAt: true } });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.revokedAt).not.toBeNull();
+    expect(rows[1]!.revokedAt).toBeNull();
+  });
+
+  it("losing the connection stops new codes again (the Messwala is told to reconnect)", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    expect((await as(hook.app, w.boss).post(url(w.messA, "/disconnect"))).status).toBe(200);
+    expect((await code(hook.app, w.boss)).status).toBe(409);
+  });
+
+  it("the AI switch: refused until connected, allowed after, always allowed off, and reported as connected", async () => {
+    const app = buildTestApp({ prisma, agentModel: { generate: vi.fn() } as never, config: { whatsappSignup: config } }).app;
+    expect((await as(app, w.boss).get(agent(w.messA))).body).toMatchObject({ enabled: false, connected: false });
+    const refused = await as(app, w.boss).put(agent(w.messA), { enabled: true });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe("WHATSAPP_NOT_CONNECTED");
+
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    expect((await as(app, w.boss).put(agent(w.messA), { enabled: true })).body).toMatchObject({ enabled: true, connected: true });
+    expect((await as(app, w.bossB).put(agent(w.messB), { enabled: true })).status).toBe(409); // B is still without a number
+    expect((await as(app, w.boss).post(url(w.messA, "/disconnect"))).status).toBe(200);
+    // Disconnecting also switches the assistant off, so the dashboard never shows "on" without a number.
+    expect((await as(app, w.boss).get(agent(w.messA))).body).toMatchObject({ enabled: false, connected: false });
+    expect((await as(app, w.boss).put(agent(w.messA), { enabled: false })).body).toMatchObject({ enabled: false });
+  });
+});
+
+// ───────────── Hardening: concurrency, failures in the middle, and what a disconnect leaves behind ─────────────
+
+const metaWrite = (suffix: string, method = "POST") => calls.filter((c) => c.path.endsWith(suffix) && c.method === method);
+/** A free-form assistant message waiting to be answered, as the webhook would have queued it. */
+async function queueJob(messId: string, userId: string): Promise<string> {
+  const member = await prisma.messMember.findFirstOrThrow({ where: { messId, userId }, select: { id: true, role: true } });
+  const inbound = await prisma.whatsAppInbound.create({ data: { providerMessageId: `wamid.JOB-${++seq}`, senderHash: hashSender("+919876500101"), messId, userId, command: "O_OTHER", outcome: "AGENT_QUEUED" } });
+  const job = await prisma.agentJob.create({ data: { inboundId: inbound.id, messId, userId, role: member.role === "MESSWALA" ? "MESSWALA" : "STUDENT", membershipId: member.id, message: "how are we doing", status: "PENDING", nextAttemptAt: new Date(), createdAt: new Date() } });
+  return job.id;
+}
+
+describe("one number, two messes, at the same moment", () => {
+  it("only one wins, and the loser never subscribes or registers anything on Meta", async () => {
+    delayMs = 120; // wide enough that both attempts are in flight together
+    const [first, second] = await Promise.all([connect(w.boss, w.messA, A), connect(w.bossB, w.messB, A)]);
+    expect([first.status, second.status].sort()).toEqual([201, 409]);
+    expect((first.status === 409 ? first : second).body.error.code).toBe("WHATSAPP_NUMBER_IN_USE");
+    expect(metaWrite("subscribed_apps")).toHaveLength(1);
+    expect(metaWrite("/register")).toHaveLength(1);
+    expect(metaWrite("subscribed_apps", "DELETE")).toHaveLength(0);
+    expect(await prisma.whatsAppConnection.count({ where: { phoneNumberId: A.phone, disconnectedAt: null } })).toBe(1);
+  });
+
+  it("the same messwala pressing twice ends with one connection and no duplicate rows", async () => {
+    delayMs = 60;
+    const results = await Promise.all([connect(w.boss, w.messA, A), connect(w.boss, w.messA, A)]);
+    expect(results.map((r) => r.status)).toEqual([201, 201]);
+    expect(await prisma.whatsAppConnection.count({ where: { messId: w.messA } })).toBe(1);
+  });
+
+  it("holds no lock afterwards: a refused or failed attempt does not block the next one", async () => {
+    failing = "/register";
+    expect((await connect(w.boss, w.messA, A)).status).toBe(502);
+    failing = null;
+    expect((await connect(w.bossB, w.messB, A)).status).toBe(201); // the number was never taken by the failed attempt
+  });
+});
+
+describe("a failure between subscribing, registering and saving", () => {
+  it("a refused registration saves nothing and takes back the subscription it made", async () => {
+    failing = "/register";
+    const res = await connect(w.boss, w.messA, A);
+    expect(res.status).toBe(502);
+    expect(res.body.error.code).toBe("META_REGISTER_FAILED");
+    expect(await prisma.whatsAppConnection.count()).toBe(0);
+    expect(metaWrite("subscribed_apps")).toHaveLength(1);
+    expect(metaWrite("subscribed_apps", "DELETE")).toHaveLength(1);
+    failing = null;
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201); // a retry just works
+  });
+
+  it("a refused subscription stops before registering anything", async () => {
+    failing = "subscribed_apps";
+    const res = await connect(w.boss, w.messA, A);
+    expect(res.status).toBe(502);
+    expect(res.body.error.code).toBe("META_SUBSCRIBE_FAILED");
+    expect(metaWrite("/register")).toHaveLength(0);
+    expect(metaWrite("subscribed_apps", "DELETE")).toHaveLength(0);
+    expect(await prisma.whatsAppConnection.count()).toBe(0);
+  });
+
+  it("a failed retry on an account the mess already uses does not unsubscribe it", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    calls = [];
+    failing = "/register";
+    expect((await connect(w.boss, w.messA, A)).status).toBe(502);
+    expect(metaWrite("subscribed_apps", "DELETE")).toHaveLength(0);
+    expect(await prisma.whatsAppConnection.count({ where: { messId: w.messA, disconnectedAt: null } })).toBe(1);
+  });
+});
+
+describe("disconnecting stops the assistant for good", () => {
+  it("cancels waiting assistant jobs, switches the assistant off, withdraws open link codes, and keeps everyone's records", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    await prisma.mess.update({ where: { id: w.messA }, data: { assistantEnabled: true } });
+    const code = await as(hook.app, w.boss).post("/api/v1/whatsapp/owner-link/code");
+    expect(code.status).toBe(201);
+    const jobId = await queueJob(w.messA, w.boss.id);
+    const members = await prisma.messMember.count({ where: { messId: w.messA } });
+    const inbound = await prisma.whatsAppInbound.count();
+
+    expect((await as(hook.app, w.boss).post(url(w.messA, "/disconnect"))).status).toBe(200);
+
+    expect(await prisma.agentJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({ status: "CANCELLED", lastError: "DISCONNECTED", message: null, finishedAt: expect.any(Date) });
+    expect(await prisma.mess.findUniqueOrThrow({ where: { id: w.messA }, select: { assistantEnabled: true } })).toEqual({ assistantEnabled: false });
+    expect(await prisma.whatsAppOwnerLinkCode.count({ where: { userId: w.boss.id, usedAt: null, revokedAt: null } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { action: "whatsapp.agent_switched", messId: w.messA } })).toBe(1);
+    // Nothing of the students' or the conversation history is deleted.
+    expect(await prisma.messMember.count({ where: { messId: w.messA } })).toBe(members);
+    expect(await prisma.whatsAppInbound.count()).toBe(inbound);
+
+    const status = await as(hook.app, w.boss).get(`/api/v1/messes/${w.messA}/whatsapp-agent`);
+    expect(status.body).toMatchObject({ enabled: false, connected: false });
+  });
+
+  it("a job already being sent is left to finish; one queued later is cancelled too", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    const sending = await queueJob(w.messA, w.boss.id);
+    await prisma.agentJob.update({ where: { id: sending }, data: { status: "PROCESSING", sendStartedAt: new Date(), lockedUntil: new Date(Date.now() + 60_000) } });
+    const waiting = await queueJob(w.messA, w.boss.id);
+    await as(hook.app, w.boss).post(url(w.messA, "/disconnect"));
+    expect((await prisma.agentJob.findUniqueOrThrow({ where: { id: sending } })).status).toBe("PROCESSING");
+    expect((await prisma.agentJob.findUniqueOrThrow({ where: { id: waiting } })).status).toBe("CANCELLED");
+  });
+
+  it("another mess's jobs and assistant switch are untouched", async () => {
+    await bothConnected();
+    await prisma.mess.updateMany({ data: { assistantEnabled: true } });
+    const other = await queueJob(w.messB, w.bossB.id);
+    await as(hook.app, w.boss).post(url(w.messA, "/disconnect"));
+    expect((await prisma.agentJob.findUniqueOrThrow({ where: { id: other } })).status).toBe("PENDING");
+    expect((await prisma.mess.findUniqueOrThrow({ where: { id: w.messB }, select: { assistantEnabled: true } })).assistantEnabled).toBe(true);
+  });
+
+  it("a reconnection afterwards sends nothing from before: the job stays cancelled and the assistant stays off until turned on", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    await prisma.mess.update({ where: { id: w.messA }, data: { assistantEnabled: true } });
+    const jobId = await queueJob(w.messA, w.boss.id);
+    await as(hook.app, w.boss).post(url(w.messA, "/disconnect"));
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    calls = [];
+    await dispatch();
+    expect(sent()).toEqual([]);
+    expect(await prisma.agentJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({ status: "CANCELLED", message: null });
+    expect((await prisma.mess.findUniqueOrThrow({ where: { id: w.messA }, select: { assistantEnabled: true } })).assistantEnabled).toBe(false);
+  });
+});
+
+describe("changing to a different number", () => {
+  it("retires the old number's token and cancels the assistant work queued for it", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    const jobId = await queueJob(w.messA, w.boss.id);
+    const res = await connect(w.boss, w.messA, B);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.connection.displayPhoneNumber).toBe(B.display);
+    const rows = await prisma.whatsAppConnection.findMany({ where: { messId: w.messA }, orderBy: { connectedAt: "asc" } });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ phoneNumberId: A.phone, tokenCiphertext: null });
+    expect(rows[0]!.disconnectedAt).not.toBeNull();
+    expect(rows[1]).toMatchObject({ phoneNumberId: B.phone, disconnectedAt: null });
+    expect(await prisma.agentJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({ status: "CANCELLED", message: null });
+    // The old number is free for another mess again.
+    expect((await connect(w.bossB, w.messB, A)).status).toBe(201);
+  });
+});
+
+describe("separate limits for connecting and for testing", () => {
+  it("testing the connection many times never uses up the connection attempts", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    for (let i = 0; i < 12; i++) expect((await as(hook.app, w.boss).post(url(w.messA, "/check"))).status).toBe(200);
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+  });
+
+  it("connecting attempts are still capped, and that cap does not stop testing", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await connect(w.boss, w.messA, A, { phone: OTHER })).status);
+    expect(statuses.slice(0, 10).every((s) => s === 400)).toBe(true);
+    expect(statuses[10]).toBe(429);
+    expect((await connect(w.bossB, w.messB, B)).status).toBe(201); // limits are per person
+  });
+
+  it("testing is capped too", async () => {
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+    let last = 0;
+    for (let i = 0; i < 31; i++) last = (await as(hook.app, w.boss).post(url(w.messA, "/check"))).status;
+    expect(last).toBe(429);
+  });
+});
+
+describe("secrets in the logs", () => {
+  it("neither the authorization code nor the PIN ever appears, on success or failure", async () => {
+    ownPin = "246810";
+    await connect(w.boss, w.messA, A, { pin: "135790" }); // wrong PIN: refused by Meta
+    await connect(w.boss, w.messA, A, { pin: "246810" });
+    await connect(w.boss, w.messA, A, { phone: OTHER, pin: "112233" });
+    const log = hook.raw();
+    for (const secret of [A.code, "135790", "246810", "112233", A.token]) expect(log).not.toContain(secret);
+  });
+});

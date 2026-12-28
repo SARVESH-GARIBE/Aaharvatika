@@ -13,7 +13,7 @@ afterAll(() => prisma.$disconnect());
 let w: World;
 let n = 0;
 beforeEach(async () => {
-  w = await buildWorld(prisma);
+  w = await buildWorld(prisma, { whatsappConnected: true });
 }, 60_000);
 
 const PHONE = "+919812345678";
