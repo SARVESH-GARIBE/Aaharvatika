@@ -1,5 +1,6 @@
 import {
   createExpenseSchema,
+  EXPENSE_CATEGORY_LABELS,
   expensesQuerySchema,
   expenseSummaryQuerySchema,
   PERMISSIONS,
@@ -16,6 +17,8 @@ import { requireMessAccess } from "../../middleware/require-mess-access.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { authOf, tenantOf, validate } from "../../shared/http/validate.js";
 import type { Actor } from "../mess/mess.service.js";
+import { exportFileName, exportFormat, exportHeaders } from "../../shared/files/export-name.js";
+import { toCsv, toExpensePdf, toXlsx } from "./export.js";
 import type { ExpenseService } from "./expense.service.js";
 
 /** The one route with a large body: the app's ordinary JSON parser skips it, and it is parsed only after the permission check. */
@@ -30,6 +33,7 @@ const param = (req: Request, name: string) => String(req.params[name] ?? "");
  * POST /:messId/expenses/receipts { mimeType, data }     store a photo and read it (saves no expense) → 201
  * GET  /:messId/expenses/receipts/:receiptId/image       the photo                                     → 200
  * GET  /:messId/expenses?from&to&category&vendor         history                                       → 200
+ * GET  /:messId/expenses/export?format=csv|xlsx|pdf&from&to&category&vendor   unvoided expenses, item by item → file
  * GET  /:messId/expenses/summary?month                                                                 → 200
  * POST /:messId/expenses                                  the REVIEWED expense                          → 201
  * GET  /:messId/expenses/:expenseId                       with items and history                        → 200
@@ -57,6 +61,23 @@ export function expenseRouter(prisma: PrismaClient, expenses: ExpenseService): R
   });
   router.get("/:messId/expenses", manage, async (req, res) => {
     res.set("Cache-Control", "no-store").json(await expenses.list(tenantOf(req), validate(expensesQuerySchema, req.query)));
+  });
+  // Registered before /:expenseId so "export" is never read as an id.
+  router.get("/:messId/expenses/export", manage, async (req, res) => {
+    const format = exportFormat(req.query["format"]);
+    const { format: _format, ...filters } = req.query;
+    const query = validate(expensesQuerySchema, filters);
+    const tenant = tenantOf(req);
+    const bills = await expenses.exportBills(tenant, query);
+    const name = exportFileName("expenses", format, query);
+    res.set(exportHeaders(name, format));
+    if (format === "xlsx") res.send(toXlsx(bills));
+    else if (format === "pdf") {
+      const mess = await prisma.mess.findUnique({ where: { id: tenant.messId }, select: { name: true } });
+      const period = query.from && query.to ? `${query.from} to ${query.to}` : query.from ? `From ${query.from}` : query.to ? `Until ${query.to}` : "All dates";
+      const filter = [query.category ? `Category: ${EXPENSE_CATEGORY_LABELS[query.category]}` : null, query.vendor ? `Vendor: ${query.vendor}` : null].filter(Boolean).join(" - ");
+      res.send(toExpensePdf(bills, { messName: mess?.name ?? "Mess", period: filter ? `${period} - ${filter}` : period, generated: new Date().toISOString().slice(0, 10) }));
+    } else res.send(toCsv(bills));
   });
   router.get("/:messId/expenses/summary", manage, async (req, res) => {
     res.set("Cache-Control", "no-store").json(await expenses.summary(tenantOf(req), validate(expenseSummaryQuerySchema, req.query).month));

@@ -47,6 +47,7 @@ export const DRAWER_SECTIONS: DrawerSection[] = [
       { key: "menu", label: "Published menu", hint: "What students see now", icon: "calendar", href: "/menu", permission: PERMISSIONS.MENUS_VIEW, matches: (p) => under(p, "/menu") },
       { key: "deliveries", label: "Deliveries", hint: "Trips, partners and live position", icon: "today", href: "/deliveries", permission: PERMISSIONS.DELIVERY_MANAGE, matches: (p) => under(p, "/deliveries") },
       { key: "attendance", label: "Staff attendance", hint: "Mark and correct kitchen staff", icon: "user", href: "/attendance", permission: PERMISSIONS.ATTENDANCE_MANAGE, matches: (p) => under(p, "/attendance") },
+      { key: "expenses", label: "Expenses", hint: "Receipts, bills and totals", icon: "billing", href: "/expenses", permission: PERMISSIONS.EXPENSES_MANAGE, matches: (p) => under(p, "/expenses") },
       { key: "inventory", label: "Inventory", hint: "Stock, purchases and expiry", icon: "calendar", href: "/inventory", permission: PERMISSIONS.INVENTORY_MANAGE, matches: (p) => under(p, "/inventory") },
     ],
   },

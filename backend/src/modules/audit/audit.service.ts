@@ -40,6 +40,7 @@ export type AuditAction =
   | "member.reactivated"
   | "member.marked_wrong_number"
   | "member.renamed"
+  | "students.exported"
   | "students.imported"
   | "fee_reminders.queued"
   | "demo_import.completed"

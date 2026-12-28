@@ -33,4 +33,4 @@ export function balanceKind(balancePaise: number): BalanceKind {
 }
 
 export const emptyListMessage = (q: string, status: StatusFilter): string =>
-  q ? `No students match “${q}”.` : status === "all" ? "No students yet. Enrol students from the website." : `No ${FILTERS.find((f) => f.value === status)?.label.toLowerCase() ?? ""} students.`;
+  q ? `No students match “${q}”.` : status === "all" ? "No students yet. Scan a register page, or enrol students from the website." : `No ${FILTERS.find((f) => f.value === status)?.label.toLowerCase() ?? ""} students.`;

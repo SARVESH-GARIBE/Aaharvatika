@@ -8,6 +8,7 @@
  * In the CSV, which spreadsheet apps do evaluate, a text cell that could start a formula is neutralised.
  */
 import { crc32, deflateRawSync } from "node:zlib";
+import { toPdf } from "../../shared/files/pdf-table.js";
 import { EXPENSE_CATEGORY_LABELS, EXPENSE_PAYMENT_LABELS, formatQuantity, type ExpenseCategory, type ExpenseCurrency, type ExpensePaymentMethod } from "@aaharvatika/shared";
 
 export interface ExportBill {
@@ -84,10 +85,14 @@ function csvCell(cell: Cell): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/** Any table as CSV, written exactly like the expense one. */
+export function csvOf(headers: readonly string[], rows: Cell[][]): string {
+  return `\uFEFF${[[...headers], ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n")}\r\n`;
+}
+
 /** Item-level CSV, UTF-8 with a byte-order mark (so Excel shows Devanagari names correctly), CRLF line ends. */
 export function toCsv(bills: ExportBill[]): string {
-  const rows: Cell[][] = [[...ITEM_HEADERS], ...itemRows(bills)];
-  return `\uFEFF${rows.map((r) => r.map(csvCell).join(",")).join("\r\n")}\r\n`;
+  return csvOf(ITEM_HEADERS, itemRows(bills));
 }
 
 // ───────────────────────────── XLSX ─────────────────────────────
@@ -191,12 +196,21 @@ function zip(files: Array<{ name: string; data: Buffer }>): Buffer {
   return Buffer.concat([...parts, directory, end]);
 }
 
-/** Workbook with "Bill Summary" (one row per bill) and "Item Details" (one row per item). */
-export function toXlsx(bills: ExportBill[]): Buffer {
+export interface Sheet {
+  name: string;
+  headers: readonly string[];
+  rows: Cell[][];
+  moneyCols?: number[];
+  qtyCols?: number[];
+  intCols?: number[];
+  widths: number[];
+}
+
+/** A workbook of one or more sheets (minimal Office Open XML). */
+export function xlsxOf(sheets: Sheet[]): Buffer {
   const utf8 = (s: string) => Buffer.from(s, "utf8");
-  const summary = sheetXml(SUMMARY_HEADERS, summaryRows(bills), [7, 8, 9], [], [6], [14, 38, 12, 28, 16, 16, 8, 16, 12, 14, 14, 40, 10]);
-  const items = sheetXml(ITEM_HEADERS, itemRows(bills), [7, 8, 9, 10], [6], [], [14, 12, 28, 16, 16, 30, 10, 14, 14, 12, 14, 10]);
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`;
+  const rel = (id: number, type: string, target: string) => `<Relationship Id="rId${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`;
   return zip([
     {
       name: "[Content_Types].xml",
@@ -204,8 +218,7 @@ export function toXlsx(bills: ExportBill[]): Buffer {
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
           `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>` +
           `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
-          `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
-          `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+          sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("") +
           `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
       ),
     },
@@ -214,19 +227,38 @@ export function toXlsx(bills: ExportBill[]): Buffer {
       name: "xl/workbook.xml",
       data: utf8(
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
-          `<sheets><sheet name="Bill Summary" sheetId="1" r:id="rId1"/><sheet name="Item Details" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+          `<sheets>${sheets.map((sh, i) => `<sheet name="${xmlText(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
       ),
     },
     {
       name: "xl/_rels/workbook.xml.rels",
-      data: utf8(
-        `${rels}<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
-          `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>` +
-          `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-      ),
+      data: utf8(`${rels}${sheets.map((_, i) => rel(i + 1, "worksheet", `worksheets/sheet${i + 1}.xml`)).join("")}${rel(sheets.length + 1, "styles", "styles.xml")}</Relationships>`),
     },
     { name: "xl/styles.xml", data: utf8(STYLES) },
-    { name: "xl/worksheets/sheet1.xml", data: utf8(summary) },
-    { name: "xl/worksheets/sheet2.xml", data: utf8(items) },
+    ...sheets.map((sh, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: utf8(sheetXml(sh.headers, sh.rows, sh.moneyCols ?? [], sh.qtyCols ?? [], sh.intCols ?? [], sh.widths)) })),
   ]);
+}
+
+/** Workbook with "Bill Summary" (one row per bill) and "Item Details" (one row per item). */
+export function toXlsx(bills: ExportBill[]): Buffer {
+  return xlsxOf([
+    { name: "Bill Summary", headers: SUMMARY_HEADERS, rows: summaryRows(bills), moneyCols: [7, 8, 9], intCols: [6], widths: [14, 38, 12, 28, 16, 16, 8, 16, 12, 14, 14, 40, 10] },
+    { name: "Item Details", headers: ITEM_HEADERS, rows: itemRows(bills), moneyCols: [7, 8, 9, 10], qtyCols: [6], widths: [14, 12, 28, 16, 16, 30, 10, 14, 14, 12, 14, 10] },
+  ]);
+}
+
+/** The bills as a printable table: one row per bill, then a total for each currency. */
+export function toExpensePdf(bills: ExportBill[], info: { messName: string; period: string; generated: string }): Buffer {
+  const rows = bills.map((b) => [b.spentOn, b.vendor, EXPENSE_CATEGORY_LABELS[b.category], EXPENSE_PAYMENT_LABELS[b.paymentMethod], String(b.lines.length), decimal(b.taxPaise).toFixed(2), decimal(b.totalPaise).toFixed(2), b.currency]);
+  const totals = new Map<string, number>();
+  for (const b of bills) totals.set(b.currency, (totals.get(b.currency) ?? 0) + b.totalPaise);
+  return toPdf({
+    title: `Expenses - ${info.messName}`,
+    subtitle: [info.period, `${bills.length} bill${bills.length === 1 ? "" : "s"}`],
+    headers: ["Date", "Vendor", "Category", "Payment", "Items", "Tax", "Total", "Currency"],
+    weights: [1.1, 3.2, 1.8, 1.4, 0.7, 1, 1.2, 0.9],
+    rows,
+    footer: [...totals].map(([currency, paise]) => `Total (${currency}): ${decimal(paise).toFixed(2)}`),
+    generated: info.generated,
+  });
 }

@@ -85,6 +85,12 @@ export function buildConfig(env: Env): ExpoConfig {
       // Street maps (MapLibre Native, open source). The default Android location engine needs no Google services.
       "@maplibre/maplibre-react-native",
       "expo-updates",
+      // The camera scans students' meal passes, and photographs receipts and register pages. A photo is sent to be read and is never kept on the phone.
+      ["expo-camera", { cameraPermission: "Aaharvatika uses the camera to scan students' meal passes and to photograph receipts and student registers.", recordAudioAndroid: false }],
+      // Choosing a receipt or register photo from the gallery. Android's own photo picker gives the app only the photo chosen.
+      ["expo-image-picker", { photosPermission: "Aaharvatika reads only the receipt or register photo you choose.", cameraPermission: false, microphonePermission: false }],
+      // Sending an exported file (CSV, Excel, PDF) through Android's share sheet.
+      "expo-sharing",
       ["expo-splash-screen", { image: "./assets/splash.png", imageWidth: 250, resizeMode: "contain", backgroundColor: "#FAF4E6" }],
     ],
     // Over-the-air updates (EAS Update). The runtime version is a fingerprint of everything native (SDK, native modules,

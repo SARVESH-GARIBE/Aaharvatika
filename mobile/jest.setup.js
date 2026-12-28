@@ -11,4 +11,21 @@ jest.mock("@maplibre/maplibre-react-native", () => {
 });
 
 jest.mock("expo-print", () => ({ printAsync: jest.fn(async () => undefined), printToFileAsync: jest.fn(async () => ({ uri: "file:///tmp/x.pdf" })) }));
-jest.mock("expo-sharing", () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }));
+jest.mock("expo-camera", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  const { camera } = require("./src/test/native-mocks");
+  return {
+    CameraView: React.forwardRef(({ onBarcodeScanned }, ref) => {
+      camera.onScan = onBarcodeScanned ?? null;
+      React.useImperativeHandle(ref, () => ({ takePictureAsync: (options) => camera.takePicture(options) }));
+      return React.createElement(View, { testID: "camera-view" });
+    }),
+    useCameraPermissions: () => [camera.permission, camera.request],
+  };
+});
+
+// Photos, files and sharing: fakes the tests can drive (see src/test/native-mocks.ts).
+jest.mock("expo-image-picker", () => require("./src/test/native-mocks").imagePicker);
+jest.mock("expo-sharing", () => require("./src/test/native-mocks").sharing);
+jest.mock("expo-file-system", () => require("./src/test/native-mocks").fileSystem);

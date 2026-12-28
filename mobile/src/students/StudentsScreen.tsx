@@ -5,6 +5,7 @@ import type { StudentResponse } from "@aaharvatika/shared";
 import { describeError } from "../lib/errors";
 import { formatPhone } from "../lib/format";
 import { useActiveMess } from "../mess/ActiveMess";
+import { ExportSheet } from "../ui/ExportSheet";
 import { Avatar, Button, Chip, EmptyState, ErrorState, ListRow, MessChips, Pill, SearchField, StaleBanner } from "../ui/components";
 import { colors, space } from "../ui/theme";
 import type { StatusFilter } from "./students.api";
@@ -34,6 +35,7 @@ export default function StudentsScreen() {
   const router = useRouter();
   const [text, setText] = useState("");
   const [status, setStatus] = useState<StatusFilter>("active");
+  const [exporting, setExporting] = useState(false);
   const q = useDebounced(text.trim());
   const list = useStudentList(active.messId, q, status);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
@@ -46,6 +48,14 @@ export default function StudentsScreen() {
   const header = (
     <View style={{ gap: space.md, paddingBottom: space.sm }}>
       <MessChips messes={messes} activeId={active.messId} onPick={setActiveId} />
+      <View style={{ flexDirection: "row", gap: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Button label="Scan register" onPress={() => router.push("/students/import")} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button label="Export" variant="secondary" onPress={() => setExporting(true)} />
+        </View>
+      </View>
       <SearchField label="Search students" placeholder="Search by name or phone" value={text} onChangeText={setText} clearButtonMode="while-editing" />
       <View style={s.chips}>
         {FILTERS.map((f) => (
@@ -66,6 +76,7 @@ export default function StudentsScreen() {
   else empty = <EmptyState art="emptyPlate" text={emptyListMessage(q, status)} />;
 
   return (
+    <>
     <FlatList
       style={s.screen}
       contentContainerStyle={s.content}
@@ -82,6 +93,17 @@ export default function StudentsScreen() {
       refreshControl={<RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={() => void list.refetch()} colors={[colors.brand600]} />}
       keyboardShouldPersistTaps="handled"
     />
+    {exporting ? (
+      <ExportSheet
+        title="Export students"
+        describe={`${FILTERS.find((f) => f.value === status)?.label ?? "Active"} students${q ? ` matching “${q}”` : ""}, with their mobile numbers. Anyone who opens the file can see these numbers: share it carefully.`}
+        path={`/messes/${encodeURIComponent(active.messId)}/students/export`}
+        query={{ status, ...(q ? { q } : {}) }}
+        baseName="students"
+        onClose={() => setExporting(false)}
+      />
+    ) : null}
+    </>
   );
 }
 

@@ -12,6 +12,13 @@ import MoreAbout from "../../app/(messwala)/more/about";
 import StudentsLayout from "../../app/(messwala)/students/_layout";
 import Students from "../../app/(messwala)/students/index";
 import StudentDetail from "../../app/(messwala)/students/[studentId]";
+import StudentImport from "../../app/(messwala)/students/import";
+import ExpensesLayout from "../../app/(messwala)/expenses/_layout";
+import Expenses from "../../app/(messwala)/expenses/index";
+import ExpenseNew from "../../app/(messwala)/expenses/new";
+import ExpenseEdit from "../../app/(messwala)/expenses/edit";
+import ExpenseScan from "../../app/(messwala)/expenses/scan";
+import ExpenseDetail from "../../app/(messwala)/expenses/[expenseId]";
 import BillingLayout from "../../app/(messwala)/billing/_layout";
 import InventoryLayout from "../../app/(messwala)/inventory/_layout";
 import Inventory from "../../app/(messwala)/inventory/index";
@@ -91,7 +98,14 @@ export const tree = {
   "(messwala)/more/about": MoreAbout,
   "(messwala)/students/_layout": StudentsLayout,
   "(messwala)/students/index": Students,
+  "(messwala)/students/import": StudentImport,
   "(messwala)/students/[studentId]": StudentDetail,
+  "(messwala)/expenses/_layout": ExpensesLayout,
+  "(messwala)/expenses/index": Expenses,
+  "(messwala)/expenses/new": ExpenseNew,
+  "(messwala)/expenses/edit": ExpenseEdit,
+  "(messwala)/expenses/scan": ExpenseScan,
+  "(messwala)/expenses/[expenseId]": ExpenseDetail,
   "(messwala)/guests/_layout": GuestsLayout,
   "(messwala)/guests/index": GuestsIndex,
   "(messwala)/guests/[guestId]": GuestDetail,
