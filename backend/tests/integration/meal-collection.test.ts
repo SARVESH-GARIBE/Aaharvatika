@@ -555,19 +555,31 @@ describe("pass retention (90 days)", () => {
 });
 
 describe("over HTTP", () => {
-  it("scan, repeat, kitchen counts, messwala history and detail, void, recollection: the whole loop", async () => {
+  const CONFIRM = "/api/v1/kitchen/dine-in/collections";
+  const confirm = (who: typeof kitchen, memberId: string, mealTypeId: string, extra: object = {}) => as(who).post(CONFIRM, { memberId, mealTypeId, ...extra });
+
+  it("the old scan route is retired (410), whoever calls it", async () => {
     const meal = await openMealNow();
     const pass = await createMealsService(prisma).issuePass({ messId: messA, memberId: ravi, date: meal.date, mealTypeId: meal.mealTypeId, channel: "DEV" });
+    for (const body of [{ token: pass.token }, {}, { token: "" }]) {
+      const res = await as(kitchen).post(SCAN, body);
+      expect(res.status).toBe(410);
+      expect(res.body.error.code).toBe("MEAL_PASS_RETIRED");
+    }
+    expect(await prisma.mealCollection.count()).toBe(0);
+  });
 
-    const scan = await as(kitchen).post(SCAN, { token: pass.token, messId: messB });
+  it("confirm, repeat, kitchen counts, messwala history and detail, void, recollection: the whole loop", async () => {
+    const meal = await openMealNow();
+    const scan = await confirm(kitchen, ravi, meal.mealTypeId, { messId: messB });
     expect(scan.status, JSON.stringify(scan.body)).toBe(201);
     expect(Object.keys(scan.body.collection).sort()).toEqual(["collectedAt", "date", "id", "mealName", "mealTypeId", "studentName"]);
     expect(scan.body.collection).toMatchObject({ studentName: "Ravi Kumar", mealName: "Dinner", date: meal.date });
-    expect(JSON.stringify(scan.body)).not.toMatch(/98765|memberId|AHV1|Priya/); // no phone, no member id, no other students
+    expect(JSON.stringify(scan.body)).not.toMatch(/98765|memberId|AHV1|Priya|token/); // no phone, no member id, no pass, no other students
 
-    const repeat = await as(kitchen).post(SCAN, { token: pass.token });
+    const repeat = await confirm(kitchen, ravi, meal.mealTypeId);
     expect(repeat.status).toBe(409);
-    expect(repeat.body.error).toMatchObject({ code: "ALREADY_COLLECTED", details: { collectedAt: scan.body.collection.collectedAt, studentName: "Ravi Kumar" } });
+    expect(repeat.body.error.code).toBe("ALREADY_COLLECTED");
 
     const summary = await as(kitchen).get(`${SCAN}/summary?date=${meal.date}`);
     expect(summary.status).toBe(200);
@@ -585,49 +597,48 @@ describe("over HTTP", () => {
     expect((await as(boss).post(`${base()}/meal-collections/${scan.body.collection.id}/void`, {})).status).toBe(400);
     expect((await as(kitchen).post(`${base()}/meal-collections/${scan.body.collection.id}/void`, { reason: "Kitchen cannot void" })).status).toBe(403);
     expect((await as(bossB).post(`${base()}/meal-collections/${scan.body.collection.id}/void`, { reason: "Not mine" })).status).toBe(404);
-    const voided = await as(boss).post(`${base()}/meal-collections/${scan.body.collection.id}/void`, { reason: "Scanned the wrong student" });
+    const voided = await as(boss).post(`${base()}/meal-collections/${scan.body.collection.id}/void`, { reason: "Confirmed the wrong student" });
     expect(voided.status).toBe(201);
-    expect(voided.body.void).toMatchObject({ reason: "Scanned the wrong student", voidedByName: "Boss" });
+    expect(voided.body.void).toMatchObject({ reason: "Confirmed the wrong student", voidedByName: "Boss" });
     expect((await as(kitchen).get(`${SCAN}/summary?date=${meal.date}`)).body.meals).toContainEqual({ mealTypeId: A.Dinner, name: "Dinner", collected: 0, closed: false });
 
-    expect((await as(kitchen).post(SCAN, { token: pass.token })).body.error.code).toBe("PASS_USED");
-    const next = await createMealsService(prisma).issuePass({ messId: messA, memberId: ravi, date: meal.date, mealTypeId: meal.mealTypeId, channel: "DEV" });
-    const rescan = await as(kitchen).post(SCAN, { token: next.token });
+    const rescan = await confirm(kitchen, ravi, meal.mealTypeId);
     expect(rescan.status).toBe(201);
     expect((await as(boss).get(`${base()}/meal-collections?date=${meal.date}&mealTypeId=${A.Dinner}`)).body.totals).toEqual({ active: 1, voided: 1 });
   }, 30_000);
 
-  it("simultaneous HTTP scans of one pass: exactly one 201", async () => {
+  it("simultaneous confirmations of one meal: exactly one 201", async () => {
     const meal = await openMealNow();
-    const pass = await createMealsService(prisma).issuePass({ messId: messA, memberId: priya, date: meal.date, mealTypeId: meal.mealTypeId, channel: "DEV" });
-    const results = await Promise.all(Array.from({ length: 5 }, () => as(kitchen).post(SCAN, { token: pass.token })));
+    const results = await Promise.all(Array.from({ length: 5 }, () => confirm(kitchen, priya, meal.mealTypeId)));
     expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409]);
     expect(results.filter((r) => r.status === 409).every((r) => r.body.error.code === "ALREADY_COLLECTED")).toBe(true);
     expect(await prisma.mealCollection.count()).toBe(1);
   }, 30_000);
 
-  it("invalid tokens: one generic answer; a missing token is a validation error", async () => {
-    for (const token of ["", "AHV1.short", `AHV1.${"Q".repeat(22)}`]) {
-      const res = await as(kitchen).post(SCAN, { token });
-      expect(res.status, token).toBe(404);
-      expect(res.body.error).toMatchObject({ code: "PASS_INVALID", message: "This pass is not valid here" });
-      expect(res.body.error.details).toBeUndefined();
-    }
-    expect((await as(kitchen).post(SCAN, {})).status).toBe(400);
+  it("a malformed request is a validation error, and a student of another mess is refused like an unknown one", async () => {
+    const meal = await openMealNow();
+    expect((await as(kitchen).post(CONFIRM, {})).status).toBe(400);
+    expect((await confirm(kitchen, "not-a-uuid", meal.mealTypeId)).status).toBe(400);
+    const foreign = await confirm(kitchen, randomUUID(), meal.mealTypeId);
+    expect(foreign.status).toBe(409);
+    expect(foreign.body.error.code).toBe("NOT_ELIGIBLE");
+    expect(await prisma.mealCollection.count()).toBe(0);
   });
 
-  it("failed scans are rate-limited per kitchen account", async () => {
+  it("failed confirmations are rate-limited per kitchen account", async () => {
     server = buildTestApp({ prisma, config: { scanRateLimits: { perUser: { limit: 100, windowMs: 60_000 }, failedPerUser: { limit: 3, windowMs: 60_000 } } } }).app;
+    const meal = await openMealNow();
     const statuses: number[] = [];
-    for (let i = 0; i < 4; i++) statuses.push((await as(kitchen).post(SCAN, { token: `AHV1.${String(i).repeat(22)}` })).status);
-    expect(statuses).toEqual([404, 404, 404, 429]);
+    for (let i = 0; i < 4; i++) statuses.push((await confirm(kitchen, randomUUID(), meal.mealTypeId)).status);
+    expect(statuses).toEqual([409, 409, 409, 429]);
     // Another kitchen account is counted separately.
-    expect((await as(kitchenB).post(SCAN, { token: `AHV1.${"z".repeat(22)}` })).status).toBe(404);
+    expect((await confirm(kitchenB, randomUUID(), meal.mealTypeId)).status).toBe(409);
   });
 
-  it("who may call what: messwalas cannot scan, kitchen staff cannot see or void collections, other messes see nothing", async () => {
-    expect((await request(server).post(SCAN).send({ token: "x" })).status).toBe(401);
-    expect((await as(boss).post(SCAN, { token: `AHV1.${"a".repeat(22)}` })).status).toBe(404); // no kitchen membership
+  it("who may call what: messwalas cannot confirm, kitchen staff cannot see or void collections, other messes see nothing", async () => {
+    const anyMeal = { memberId: randomUUID(), mealTypeId: randomUUID() };
+    expect((await request(server).post(CONFIRM).send(anyMeal)).status).toBe(401);
+    expect((await as(boss).post(CONFIRM, anyMeal)).status).toBe(404); // no kitchen membership
     expect((await as(kitchen).get(`${base()}/meal-collections?date=${D}`)).status).toBe(403);
     expect((await as(kitchen).get(`${base()}/meal-collections/${randomUUID()}`)).status).toBe(403);
     expect((await as(bossB).get(`${base()}/meal-collections?date=${D}`)).status).toBe(404);
@@ -642,6 +653,6 @@ describe("over HTTP", () => {
     await setMessStatus(prisma, messA, "PENDING");
     expect((await as(boss).get(`${base()}/meal-collections?date=${D}`)).status).toBe(200);
     await setMessStatus(prisma, messA, "SUSPENDED");
-    expect((await as(kitchen).post(SCAN, { token: pass.token })).body.error.code).toBe("MESS_SUSPENDED");
+    expect((await as(kitchen).post(CONFIRM, { memberId: ravi, mealTypeId: A.Dinner })).body.error.code).toBe("MESS_SUSPENDED");
   });
 });

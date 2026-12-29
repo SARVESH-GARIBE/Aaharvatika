@@ -23,15 +23,6 @@ import KitchenToday from "../../app/(kitchen)/kitchen-today";
 import KitchenCollect from "../../app/(kitchen)/kitchen-collect";
 import KitchenMenu from "../../app/(kitchen)/kitchen-menu";
 import KitchenMe from "../../app/(kitchen)/kitchen-me";
-import StudentLogin from "../../app/(auth)/student-login";
-import StudentLayout from "../../app/(student)/_layout";
-import StudentHome from "../../app/(student)/student-home";
-import StudentMenu from "../../app/(student)/student-menu";
-import StudentBill from "../../app/(student)/student-bill";
-import StudentPass from "../../app/(student)/student-pass";
-import StudentAttendance from "../../app/(student)/student-attendance";
-import StudentAddress from "../../app/(student)/student-address";
-import StudentDelivery from "../../app/(student)/student-delivery";
 import MenuLayout from "../../app/(messwala)/menu/_layout";
 import MenuIndex from "../../app/(messwala)/menu/index";
 import DeliveriesLayout from "../../app/(messwala)/deliveries/_layout";
@@ -49,6 +40,12 @@ import CollectionsIndex from "../../app/(messwala)/collections/index";
 import ShortagesLayout from "../../app/(messwala)/shortages/_layout";
 import ShortagesIndex from "../../app/(messwala)/shortages/index";
 import KitchenShortage from "../../app/(kitchen)/kitchen-shortage";
+import TripAlerts from "../../app/(partner)/trip-alerts";
+import TripHistory from "../../app/(partner)/trip-history";
+import OwnerQrIdx from "../../app/(messwala)/kitchen-qr/index";
+import OwnerNotifIdx from "../../app/(messwala)/notifications/index";
+import KitchenQr from "../../app/(kitchen)/kitchen-station-qr";
+import KitchenAlerts from "../../app/(kitchen)/kitchen-alerts";
 import MenuEdit from "../../app/(messwala)/menu/edit";
 import MenuMealTypes from "../../app/(messwala)/menu/meal-types";
 import MenuTemplates from "../../app/(messwala)/menu/templates";
@@ -69,15 +66,6 @@ export const tree = {
   unsupported: Unsupported,
   "(auth)/_layout": AuthLayout,
   "(auth)/login": Login,
-  "(auth)/student-login": StudentLogin,
-  "(student)/_layout": StudentLayout,
-  "(student)/student-home": StudentHome,
-  "(student)/student-menu": StudentMenu,
-  "(student)/student-bill": StudentBill,
-  "(student)/student-pass": StudentPass,
-  "(student)/student-delivery": StudentDelivery,
-  "(student)/student-attendance": StudentAttendance,
-  "(student)/student-address": StudentAddress,
   "(partner)/_layout": PartnerLayout,
   "(partner)/trips": PartnerTrips,
   "(partner)/trip/[tripId]": PartnerTrip,
@@ -85,6 +73,12 @@ export const tree = {
   "(kitchen)/kitchen-today": KitchenToday,
   "(kitchen)/kitchen-collect": KitchenCollect,
   "(kitchen)/kitchen-shortage": KitchenShortage,
+  "(partner)/trip-alerts": TripAlerts,
+  "(partner)/trip-history": TripHistory,
+  "(messwala)/kitchen-qr/index": OwnerQrIdx,
+  "(messwala)/notifications/index": OwnerNotifIdx,
+  "(kitchen)/kitchen-station-qr": KitchenQr,
+  "(kitchen)/kitchen-alerts": KitchenAlerts,
   "(messwala)/shortages/_layout": ShortagesLayout,
   "(messwala)/shortages/index": ShortagesIndex,
   "(kitchen)/kitchen-menu": KitchenMenu,

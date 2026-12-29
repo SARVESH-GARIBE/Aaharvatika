@@ -438,7 +438,6 @@ describe("the message texts", () => {
         "Send any of these:",
         "MENU - see the menu",
         "DUES - check your dues",
-        "PASS - get your meal pass (during meal time)",
         "TIMINGS - see meal timings",
         "HELP - see what else you can ask",
         "",
@@ -449,7 +448,7 @@ describe("the message texts", () => {
 
   it("every command the welcome advertises is one the assistant understands", () => {
     const advertised = [...welcome().matchAll(/^([A-Z]+) - /gm)].map((m) => m[1]!);
-    expect(advertised).toEqual(["MENU", "DUES", "PASS", "TIMINGS", "HELP"]);
+    expect(advertised).toEqual(["MENU", "DUES", "TIMINGS", "HELP"]);
     for (const word of [...advertised, "STOP"]) expect(parseCommand(word).command).toBe(word);
   });
 

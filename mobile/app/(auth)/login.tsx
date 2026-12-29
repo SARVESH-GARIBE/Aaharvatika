@@ -3,7 +3,6 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 import { loginRequestSchema } from "@aaharvatika/shared";
 import { describeError } from "../../src/lib/errors";
 import { useLogin } from "../../src/auth/auth.hooks";
-import { useRouter } from "expo-router";
 import { Body, BrandMark, Button, Card, Field, Illustration } from "../../src/ui/components";
 import { colors, space } from "../../src/ui/theme";
 
@@ -12,7 +11,6 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const login = useLogin();
-  const router = useRouter();
 
   function submit() {
     const parsed = loginRequestSchema.safeParse({ email, password });
@@ -41,7 +39,7 @@ export default function LoginScreen() {
           {serverProblem?.requestId ? <Text style={s.ref}>Reference: {serverProblem.requestId}</Text> : null}
           <Button label="Sign in" onPress={submit} busy={login.isPending} />
         </Card>
-        <Button label="I am a student" variant="secondary" onPress={() => router.push("/student-login")} />
+        <Body>Students: open your mess's Kitchen QR with your phone camera. There is no student app.</Body>
       </ScrollView>
     </KeyboardAvoidingView>
   );

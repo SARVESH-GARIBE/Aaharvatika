@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReportDelayRequest } from "@aaharvatika/shared";
-import { endTrip, getMyTrip, listMyTrips, markDelivered, reportDelay, startTrip } from "./api";
+import { endTrip, getMyTrip, listMyTrips, listMyTripHistory, markDelivered, reportDelay, startTrip } from "./api";
 
 export const tripsKey = (messId: string) => ["partner", messId, "trips"] as const;
 export const tripKey = (messId: string, tripId: string) => ["partner", messId, "trip", tripId] as const;
@@ -10,6 +10,7 @@ export const TRIPS_REFRESH_MS = 60_000;
 export const TRIP_REFRESH_MS = 30_000;
 
 export const useMyTrips = (messId: string) => useQuery({ queryKey: tripsKey(messId), queryFn: ({ signal }) => listMyTrips(messId, signal), refetchInterval: TRIPS_REFRESH_MS });
+export const useTripHistory = (messId: string) => useQuery({ queryKey: [...tripsKey(messId), "history"], queryFn: ({ signal }) => listMyTripHistory(messId, signal) });
 export const useMyTrip = (messId: string, tripId: string) => useQuery({ queryKey: tripKey(messId, tripId), queryFn: ({ signal }) => getMyTrip(messId, tripId, signal), refetchInterval: TRIP_REFRESH_MS });
 
 /** After any change the trip and the list are re-read: the server owns the state (a stop can be confirmed by the student meanwhile). */

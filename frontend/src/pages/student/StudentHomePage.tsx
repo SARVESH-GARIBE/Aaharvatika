@@ -7,11 +7,12 @@ import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useLogout } from "../../features/auth/auth.hooks";
 import { useStudentMe } from "../../features/student-auth/student-auth.hooks";
 import { describeError } from "../../lib/errors";
+import { StudentDashboard } from "./StudentDashboard";
 
 /**
  * The signed-in student's landing page. Which mess it shows is chosen ONLY from the memberships the server returned for
- * this session: an id in the address that is not among them is ignored. The menu, attendance and feedback screens that
- * hang off this page come in later steps.
+ * this session: an id in the address that is not among them is ignored. It shows the student's own meals for today,
+ * the meals collected this month and their attendance.
  */
 export function StudentHomePage() {
   const me = useStudentMe();
@@ -38,14 +39,12 @@ export function StudentHomePage() {
       {memberships.length === 0 ? (
         <Alert tone="info" title="No active mess">You are not an active student of any mess right now. Ask your mess to check your number.</Alert>
       ) : chosen ? (
-        <section aria-label="Your mess" className="rounded-2xl border border-[#efe6da] bg-white p-5 shadow-card">
-          <p className="text-sm text-stone-600">Namaste{chosen.displayName ? `, ${chosen.displayName}` : ""}!</p>
-          <h1 className="mt-1 text-xl font-semibold">Welcome to {chosen.messName}</h1>
-          <p className="mt-3 text-sm text-stone-600">You are signed in. Your menu, attendance and feedback will appear here.</p>
+        <>
+          <StudentDashboard messId={chosen.messId} name={chosen.displayName} messName={chosen.messName} />
           {memberships.length > 1 ? (
-            <button type="button" className="mt-4 text-sm font-medium text-brand-700 underline-offset-4 hover:underline" onClick={() => setParams({}, { replace: true })}>Switch mess</button>
+            <button type="button" className="text-sm font-medium text-brand-700 underline-offset-4 hover:underline" onClick={() => setParams({}, { replace: true })}>Switch mess</button>
           ) : null}
-        </section>
+        </>
       ) : (
         <section aria-label="Choose your mess" className="space-y-3">
           <h1 className="text-xl font-semibold">Choose your mess</h1>

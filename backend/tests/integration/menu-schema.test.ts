@@ -198,9 +198,17 @@ describe("schema structure", () => {
     // Menu Management (Steps 1–6) stays out of meal operations: none of ITS tables carries such data.
     const menuTables = await prisma.$queryRawUnsafe<{ table_name: string }[]>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'
-         AND table_name ~* 'correct|collect|qr|shortage|served' AND table_name !~ '^meal_(passes|collections|collection_voids|shortages)$' AND table_name <> 'shortage_reports'`,
+         AND table_name ~* 'correct|collect|qr|shortage|served' AND table_name !~ '^meal_(passes|collections|collection_voids|shortages)$' AND table_name <> 'shortage_reports'
+         AND table_name <> 'mess_kitchen_qr'`,
     );
     expect(menuTables).toEqual([]);
+    // The dine-in kitchen QR names a MESS (its dining counter), not a menu or a student: its table is a sibling of
+    // messes, outside the menu model, and refers to nothing but the mess and the people who made or revoked it.
+    const kitchenQrRefs = await prisma.$queryRawUnsafe<{ ref: string }[]>(
+      `SELECT DISTINCT cl.relname AS ref FROM pg_constraint c JOIN pg_class cl ON cl.oid = c.confrelid
+        WHERE c.contype = 'f' AND c.conrelid = 'mess_kitchen_qr'::regclass ORDER BY 1`,
+    );
+    expect(kitchenQrRefs.map((r) => r.ref)).toEqual(["messes", "users"]);
     // Step 7 · M2 adds exactly these operational tables (W4 adds meal_shortages), and no others of this kind.
     const operational = await prisma.$queryRawUnsafe<{ table_name: string }[]>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name ~ '^meal_(passes|collections|collection_voids|shortages)$' ORDER BY 1`,

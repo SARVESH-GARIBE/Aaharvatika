@@ -13,6 +13,8 @@ export default function PartnerLayout() {
   return (
     <Stack screenOptions={stackOptions}>
       <Stack.Screen name="trips" options={{ title: "My deliveries" }} />
+      <Stack.Screen name="trip-history" options={{ title: "Past deliveries" }} />
+      <Stack.Screen name="trip-alerts" options={{ title: "Notifications" }} />
       <Stack.Screen name="trip/[tripId]" options={{ title: "Trip" }} />
     </Stack>
   );

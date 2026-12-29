@@ -12,7 +12,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 
 export type NotifyDb = Pick<Prisma.TransactionClient, "notification" | "notificationRead" | "messMember" | "mealType">;
 
-export type Audience = "MESSWALA" | "KITCHEN_STAFF";
+export type Audience = "MESSWALA" | "KITCHEN_STAFF" | "DELIVERY_PARTNER";
 export type Severity = "INFO" | "SUCCESS" | "WARNING" | "CRITICAL";
 
 export interface NotificationDraft {
@@ -22,8 +22,10 @@ export interface NotificationDraft {
   important?: boolean;
   title: string;
   body?: string | null;
-  /** Path inside the app; must start with /m/ (messwala) or /kitchen/ (kitchen). */
+  /** Path inside the app; must start with /m/ (messwala), /kitchen/ (kitchen) or /trip/ (a delivery partner's own trip). */
   link?: string | null;
+  /** The one person it is for (always set for DELIVERY_PARTNER, never for the others). */
+  recipientUserId?: string | null;
 }
 
 /** Writes drafts for one event; duplicates of an already-notified event are skipped. Marks them read for the actor. */
@@ -39,6 +41,7 @@ export async function createNotifications(db: NotifyDb, messId: string, sourceKe
       title: d.title.slice(0, 160),
       body: d.body ? d.body.slice(0, 300) : null,
       link: d.link ?? null,
+      recipientUserId: d.recipientUserId ?? null,
       sourceKey,
     })),
     skipDuplicates: true,
@@ -162,6 +165,17 @@ export async function draftsForAudit(db: NotifyDb, e: AuditLike): Promise<Notifi
     }
     case "weekly_off.ended":
       return both({ kind: "weekly_off_ended", severity: "INFO", title: "Weekly off ended", body: `Last day ${dayLabel(str(m.effectiveUntil))}` }, { m: `${M}/closures`, k: "/kitchen/menu" });
+    // The kitchen QR: facts about the dining counter's printout. No student, no money. Only the kitchen is told; the
+    // messwala who acted already knows.
+    case "kitchen_qr.shared":
+      return [{ audience: "KITCHEN_STAFF", kind: "kitchen_qr_shared", severity: "INFO", important: true, title: "Kitchen QR ready", body: "Your Messwala has generated a Kitchen QR. Open it to view and print.", link: "/kitchen/qr" }];
+    case "kitchen_qr.created":
+      // A first QR waits for the messwala to share it; a REPLACEMENT makes every printed copy stale, so say so at once.
+      return num(m.replaced) > 0
+        ? [{ audience: "KITCHEN_STAFF", kind: "kitchen_qr_replaced", severity: "WARNING", important: true, title: "Kitchen QR replaced", body: "Your Messwala has replaced the Kitchen QR. Old printouts no longer work. Open the new one to view and print.", link: "/kitchen/qr" }]
+        : [];
+    case "kitchen_qr.revoked":
+      return [{ audience: "KITCHEN_STAFF", kind: "kitchen_qr_revoked", severity: "WARNING", important: true, title: "Kitchen QR turned off", body: "Your Messwala has turned off the Kitchen QR. Printouts no longer work until a new one is made.", link: "/kitchen/qr" }];
     default:
       return [];
   }

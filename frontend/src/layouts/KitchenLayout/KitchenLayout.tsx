@@ -76,6 +76,10 @@ export function KitchenLayout() {
             <BookIcon className="size-[1.15rem]" />
             Published menus
           </NavLink>
+          <NavLink to="qr" className={({ isActive }) => kitchenTab(isActive)}>
+            <ScanIcon className="size-[1.15rem]" />
+            Kitchen QR
+          </NavLink>
         </nav>
       </header>
       <main id="main-content" className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">

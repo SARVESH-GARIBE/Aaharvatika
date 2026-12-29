@@ -5,7 +5,7 @@ import { useLogout, useMe } from "../auth/auth.hooks";
 import { partnerMemberships } from "../auth/gate";
 import { describeError } from "../lib/errors";
 import { formatDay } from "../lib/format";
-import { Avatar, Button, EmptyState, ErrorState, ListRow, MessChips, Pill, SectionTitle, Splash } from "../ui/components";
+import { Avatar, Button, EmptyState, ErrorState, ListRow, MessChips, Pill, SectionTitle, Splash, StaleBanner } from "../ui/components";
 import { colors, space } from "../ui/theme";
 import { useMyTrips } from "./queries";
 import { plural, progress, sortTrips, TRIP_STATUS } from "./view";
@@ -23,6 +23,7 @@ export function TripsScreen() {
 }
 
 function TripList({ messId, messName, name, chips, onOpen, onSignOut, signingOut }: { messId: string; messName: string; name: string; chips: React.ReactNode; onOpen: (tripId: string) => void; onSignOut: () => void; signingOut: boolean }) {
+  const router = useRouter();
   const q = useMyTrips(messId);
   const trips = sortTrips(q.data?.items ?? []);
   return (
@@ -37,6 +38,7 @@ function TripList({ messId, messName, name, chips, onOpen, onSignOut, signingOut
       {chips}
       <SectionTitle>Your trips</SectionTitle>
       {q.isPending ? <Text style={s.muted}>Loading your trips…</Text> : null}
+      {q.isError && q.data ? <StaleBanner onRetry={() => void q.refetch()} busy={q.isRefetching} /> : null}
       {q.isError && !q.data ? <ErrorState title="Could not load your trips" message={describeError(q.error).message} requestId={describeError(q.error).requestId ?? null} onRetry={() => void q.refetch()} /> : null}
       {q.data && trips.length === 0 ? <EmptyState title="No trips yet" text="When the mess assigns you a delivery trip it appears here." art="emptyPlate" /> : null}
       {trips.map((t) => {
@@ -54,6 +56,8 @@ function TripList({ messId, messName, name, chips, onOpen, onSignOut, signingOut
         );
       })}
       <View style={{ height: space.lg }} />
+      <Button label="Past deliveries" variant="secondary" onPress={() => router.push("/trip-history" as never)} />
+      <Button label="Notifications" variant="secondary" onPress={() => router.push("/trip-alerts" as never)} />
       <Button label="Sign out" variant="secondary" onPress={onSignOut} busy={signingOut} />
     </ScrollView>
   );

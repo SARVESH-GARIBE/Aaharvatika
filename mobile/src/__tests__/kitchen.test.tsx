@@ -1,17 +1,12 @@
 import { fireEvent, waitFor } from "@testing-library/react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
-import { camera, resetCameraMocks } from "../test/native-mocks";
-import { checkToken, describeScanError, isRepeatScan, REPEAT_SCAN_MS } from "../kitchen/scan";
-import { ApiError } from "../api/client";
 import { tree } from "../test/tree";
 import { installFakeApi, kitchenMe } from "../test/fake-api";
 
 beforeAll(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = "http://t.local/api/v1";
 });
-beforeEach(() => resetCameraMocks());
 
-const TOKEN = "AHV1.abcdefghijklmnopqrstuv";
 const me = { "GET /auth/me": { body: kitchenMe } };
 const MEAL = "33333333-3333-4333-8333-333333333333";
 const summary = { body: { now: "2026-12-25T06:00:00Z", businessDate: "2026-12-25", timeZone: "Asia/Kolkata", date: "2026-12-25", meals: [{ mealTypeId: MEAL, name: "Lunch", collected: 4, closed: false }] } };
@@ -22,26 +17,6 @@ const meal = (status = "NOT_STARTED") => ({
   counts: { basis: "PROVISIONAL", cutoffAt: null, scheduled: 10, skipped: 1, extraMeals: 0, guests: 0, expectedStudents: 9, expectedTotal: 9, collected: 4, remaining: 5 }, items: [], cooking: { status, updatedAt: null, updatedByName: null },
 });
 const today = (status?: string) => ({ body: { mess: { id: "m1", name: "Annapurna" }, now: "2026-12-25T05:00:00Z", businessDate: "2026-12-25", timeZone: "Asia/Kolkata", date: "2026-12-25", plansInUse: false, meals: [meal(status)], attention: [] } });
-
-describe("scan rules", () => {
-  it("accepts only the meal-pass shape and strips whitespace", () => {
-    expect(checkToken(` ${TOKEN}\n`)).toEqual({ ok: true, token: TOKEN });
-    expect(checkToken("hello")).toEqual({ ok: false, reason: "NOT_A_PASS" });
-    expect(checkToken("  ")).toEqual({ ok: false, reason: "EMPTY" });
-  });
-  it("treats the same code within 4 seconds as a repeat, and only that", () => {
-    const last = { token: TOKEN, at: 1000 };
-    expect(isRepeatScan(TOKEN, last, 1000 + REPEAT_SCAN_MS - 1)).toBe(true);
-    expect(isRepeatScan(TOKEN, last, 1000 + REPEAT_SCAN_MS)).toBe(false);
-    expect(isRepeatScan("AHV1.zzzzzzzzzzzzzzzzzzzzzz", last, 1001)).toBe(false);
-    expect(isRepeatScan(TOKEN, null, 1)).toBe(false);
-  });
-  it("explains a duplicate collection with the time, without inventing anything", () => {
-    const o = describeScanError(new ApiError(409, "ALREADY_COLLECTED", "x", { studentName: "Ravi K.", collectedAt: "2026-12-25T06:30:00Z" }), "Asia/Kolkata");
-    expect(o).toMatchObject({ tone: "warning", title: "Already collected" });
-    expect(o.text).toContain("Ravi K. already collected this meal at 12:00 pm");
-  });
-});
 
 describe("kitchen app", () => {
   it("opens on Today with the cooking status, and sets it", async () => {
@@ -54,47 +29,51 @@ describe("kitchen app", () => {
     expect(JSON.parse(String(calls.find((c) => c.key === "POST /kitchen/cooking")?.init.body))).toEqual({ date: "2026-12-25", mealTypeId: MEAL, status: "COOKING" });
   });
 
-  it("records a camera scan once, shows the student, and does not resend a repeat", async () => {
-    const { calls } = installFakeApi({ ...me, "GET /kitchen/collections/summary": summary, "POST /kitchen/collections": collected });
+  const found = (status: string) => ({ body: { date: "2026-12-25", students: [{ memberId: "11111111-1111-4111-8111-111111111111", name: "Ravi Kumar", meals: [{ mealTypeId: MEAL, mealName: "Lunch", status }] }] } });
+
+  it("confirms a student's meal by name, with no pass or camera", async () => {
+    const { calls } = installFakeApi({ ...me, "GET /kitchen/collections/summary": summary, "GET /kitchen/students": found("AVAILABLE"), "POST /kitchen/dine-in/collections": { status: 201, body: collected.body } });
     await renderRouter(tree, { initialUrl: "/kitchen-collect" });
     await screen.findByText("Lunch: 4");
-    expect(screen.getByTestId("camera-view")).toBeTruthy();
-    camera.scan(TOKEN);
-    await screen.findByText("Meal collected");
-    expect(screen.getByText("Ravi K.")).toBeTruthy();
-    camera.scan(TOKEN);
-    await screen.findByText("Same pass again");
-    expect(calls.filter((c) => c.key === "POST /kitchen/collections")).toHaveLength(1);
-    expect(JSON.parse(String(calls.find((c) => c.key === "POST /kitchen/collections")?.init.body))).toEqual({ token: TOKEN });
+    await fireEvent.changeText(screen.getByLabelText("Student name"), "Ravi");
+    await fireEvent.press(screen.getByText("Search"));
+    await fireEvent.press(await screen.findByText("Confirm Lunch"));
+    await screen.findByText("Ravi Kumar: Lunch recorded.");
+    expect(JSON.parse(String(calls.find((c) => c.key === "POST /kitchen/dine-in/collections")?.init.body))).toEqual({ memberId: "11111111-1111-4111-8111-111111111111", mealTypeId: MEAL });
+    expect(screen.queryByTestId("camera-view")).toBeNull();
   });
 
-  it("says a non-pass code is not a pass without calling the server", async () => {
-    const { calls } = installFakeApi({ ...me, "GET /kitchen/collections/summary": summary });
+  it("offers no confirm button for a meal that is not ready or already collected", async () => {
+    installFakeApi({ ...me, "GET /kitchen/collections/summary": summary, "GET /kitchen/students": found("COLLECTED") });
     await renderRouter(tree, { initialUrl: "/kitchen-collect" });
-    await screen.findByText("Lunch: 4");
-    camera.scan("https://example.com");
-    await screen.findByText("Not a meal pass");
-    expect(calls.some((c) => c.key === "POST /kitchen/collections")).toBe(false);
+    await fireEvent.changeText(await screen.findByLabelText("Student name"), "Ravi");
+    await fireEvent.press(screen.getByText("Search"));
+    await screen.findByText("Collected");
+    expect(screen.queryByText("Confirm Lunch")).toBeNull();
   });
 
   it("shows the server's refusal when the student already collected", async () => {
-    installFakeApi({ ...me, "GET /kitchen/collections/summary": summary, "POST /kitchen/collections": { status: 409, body: { error: { code: "ALREADY_COLLECTED", message: "x", details: { studentName: "Ravi K.", collectedAt: "2026-12-25T06:30:00Z" } } } } });
+    installFakeApi({ ...me, "GET /kitchen/collections/summary": summary, "GET /kitchen/students": found("AVAILABLE"), "POST /kitchen/dine-in/collections": { status: 409, body: { error: { code: "ALREADY_COLLECTED", message: "x" } } } });
     await renderRouter(tree, { initialUrl: "/kitchen-collect" });
-    await screen.findByText("Lunch: 4");
-    await fireEvent.changeText(screen.getByLabelText("Meal pass code"), TOKEN);
-    await fireEvent.press(screen.getByText("Record collection"));
-    await screen.findByText("Already collected");
+    await fireEvent.changeText(await screen.findByLabelText("Student name"), "Ravi");
+    await fireEvent.press(screen.getByText("Search"));
+    await fireEvent.press(await screen.findByText("Confirm Lunch"));
+    await screen.findByText("This meal was already collected.");
   });
 
-  it("asks for the camera when it is not allowed, and still offers typing", async () => {
-    camera.permission = { granted: false, canAskAgain: true };
-    installFakeApi({ ...me, "GET /kitchen/collections/summary": summary });
-    await renderRouter(tree, { initialUrl: "/kitchen-collect" });
-    await screen.findByText("Camera needed to scan");
-    expect(screen.queryByTestId("camera-view")).toBeNull();
-    expect(screen.getByLabelText("Meal pass code")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Allow camera"));
-    expect(camera.request).toHaveBeenCalled();
+  it("shows the Kitchen QR and the alert that opens it", async () => {
+    const rows = Array.from({ length: 21 }, (_, i) => (i % 2 ? "101010101010101010101" : "010101010101010101010"));
+    installFakeApi({
+      ...me,
+      "GET /kitchen/kitchen-qr": { body: { messName: "Annapurna", qr: { id: "q1", token: "t", createdAt: "2026-12-25T05:00:00Z", url: "https://x.example/k/t", matrix: { size: 21, rows } } } },
+      "GET /kitchen/notifications": { body: { items: [{ id: "n1", kind: "kitchen_qr_shared", severity: "INFO", title: "Kitchen QR ready", body: "Your Messwala has generated a Kitchen QR. Open it to view and print.", link: "/kitchen/qr", createdAt: "2026-12-25T05:00:00Z", read: false }], unread: 1, nextCursor: null } },
+      "POST /kitchen/notifications/read": { body: { unread: 0 } },
+    });
+    await renderRouter(tree, { initialUrl: "/kitchen-alerts" });
+    await screen.findByText("Kitchen QR ready");
+    await fireEvent.press(screen.getByText("Open"));
+    await screen.findByLabelText("Kitchen QR code for Annapurna");
+    expect(screen.getByText("Print")).toBeTruthy();
   });
 
   it("shows the published menu", async () => {

@@ -17,6 +17,7 @@ export const mr: Record<MessageKey, string> = {
   "nav.closures": "सुट्ट्या आणि बंद दिवस",
   "nav.collections": "जेवण वाटप",
   "nav.join": "विद्यार्थी सामील होणे",
+  "nav.kitchenQr": "किचन क्यूआर कोड",
   "nav.announcements": "विद्यार्थ्यांना कळवा",
   "nav.mealRequests": "जेवण विनंत्या",
   "nav.billing": "बिले",

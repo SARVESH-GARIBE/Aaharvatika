@@ -42,12 +42,10 @@ const enroll = async (name: string, phone: string) => {
 };
 const issue = (t: Date, memberId: string, o: { mealTypeId?: string; replace?: boolean } = {}) =>
   manual(t).issue(messwala(w.messA), memberId, { date: D, mealTypeId: o.mealTypeId ?? w.meal.Lunch, replace: o.replace ?? false }, actorOf(w.boss));
-const whatsappPass = async (t: Date, phone: string) => {
-  await createWhatsAppService(prisma, { clock: () => t }).handleInbound({ providerMessageId: `wamid.${++seq}`, from: phone, text: "PASS" });
-  await dispatch(t);
-  const sent = mock.sent.at(-1) as { kind: string; token: string };
-  expect(sent.kind).toBe("MEAL_PASS");
-  return sent.token;
+/** A pass the way WhatsApp used to make one (channel WHATSAPP). The PASS command itself is retired; the pass service is not. */
+const whatsappPass = async (t: Date, phone: string, mealTypeId = w.meal.Lunch) => {
+  const m = await prisma.messMember.findFirstOrThrow({ where: { messId: w.messA, user: { phone } }, select: { id: true } });
+  return (await meals(t).issuePass({ messId: w.messA, memberId: m.id, date: D, mealTypeId, channel: "WHATSAPP" })).token;
 };
 const notices = (shortageId: string) => prisma.whatsAppMessage.findMany({ where: { shortageId }, orderBy: { memberId: "asc" } });
 
@@ -115,21 +113,18 @@ describe("manual meal pass (no WhatsApp needed)", () => {
     expect(await prisma.mealPass.count()).toBe(0);
   });
 
-  it("HTTP: messwala only, own mess only, validated, never cached", async () => {
+  it("HTTP: the issuing routes are retired (410) for the messwala, and still closed to everyone else", async () => {
     const path = `${base()}/students/${asha}/meal-passes`;
     const kitchen = as(w.server, w.kitchen);
     expect((await kitchen.get(`${path}/open`)).status).toBe(403);
     expect((await kitchen.post(path, { date: D, mealTypeId: w.meal.Lunch })).status).toBe(403);
     const other = as(w.server, w.bossB);
     expect((await other.post(path, { date: D, mealTypeId: w.meal.Lunch })).status).toBe(404);
-    expect((await other.post(`${base(w.messB)}/students/${asha}/meal-passes`, { date: D, mealTypeId: w.meal.Lunch })).status).toBe(404);
-    expect((await boss().post(path, { date: "2026-02-30", mealTypeId: w.meal.Lunch })).status).toBe(400);
-    expect((await boss().get(`${path}/open`)).status).toBe(200);
-    // D is next month: right now the window is not open.
-    const res = await boss().post(path, { date: D, mealTypeId: w.meal.Lunch });
-    expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe("NOT_YET_OPEN");
-    expect(res.headers["cache-control"]).toBe("no-store");
+    for (const res of [await boss().get(`${path}/open`), await boss().post(path, { date: D, mealTypeId: w.meal.Lunch })]) {
+      expect(res.status).toBe(410);
+      expect(res.body.error.code).toBe("MEAL_PASS_RETIRED");
+    }
+    expect(await prisma.mealPass.count()).toBe(0);
   });
 });
 
@@ -151,7 +146,7 @@ describe("W3 · collection confirmations", () => {
 
     // Dinner: collected, then voided before the confirmation went out.
     const d = at(D, "19:10");
-    const dinner = await whatsappPass(d, "+919876500001");
+    const dinner = await whatsappPass(d, "+919876500001", w.meal.Dinner);
     const c = await scan(d, dinner);
     if (c.status !== "COLLECTED") throw new Error("not collected");
     expect((await boss().post(`${base()}/meal-collections/${c.collection.id}/void`, { reason: "Wrong student" })).status).toBe(201);

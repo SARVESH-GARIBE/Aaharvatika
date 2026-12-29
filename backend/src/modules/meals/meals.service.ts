@@ -1,5 +1,7 @@
 import type {
   CollectResponse,
+  DineInMeal,
+  DineInMealStatus,
   KitchenCollectionSummary,
   MealCollectionListResponse,
   MealCollectionView,
@@ -222,7 +224,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
       memberId: string;
       date: string;
       mealTypeId: string;
-      channel: "WHATSAPP" | "DEV" | "MESSWALA";
+      channel: "WHATSAPP" | "DEV" | "MESSWALA" | "KITCHEN";
       /** The messwala who issued it (MESSWALA channel), for the audit. */
       actorUserId?: string;
       /**
@@ -410,6 +412,67 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
         if (isActiveCollectionViolation(err)) throw AppError.conflict("ALREADY_COLLECTED", "This meal has already been collected");
         throw err;
       }
+    },
+
+    /**
+     * Where each of the mess's meals stands TODAY for the given students (the mess's business date, its own clock).
+     * Read-only. One answer per student, from the same rules the pass uses: meal eligibility, the plan or extra-meal
+     * order (billingAllowsPass), the published menu, closures, the collection window and any ACTIVE collection.
+     * A student of another mess is simply absent from the result.
+     */
+    async dayStatus(messId: string, memberIds: string[], at?: string): Promise<{ date: string; timeZone: string; byMember: Map<string, DineInMeal[]> }> {
+      return prisma.$transaction(async (tx) => {
+        const clock = await clockFor(tx, messId);
+        const date = at ?? clock.businessDate;
+        const types = await tx.mealType.findMany({ where: { messId, archivedAt: null }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true } });
+        const members = await tx.messMember.findMany({
+          where: { messId, id: { in: memberIds } },
+          select: { id: true, role: true, deactivatedAt: true, wrongNumberAt: true },
+        });
+        const states = new Map<string, MealState>();
+        for (const t of types) states.set(t.id, await readMealState(tx, messId, date, t.id, closures));
+        const byMember = new Map<string, DineInMeal[]>();
+        for (const m of members) {
+          const rows: DineInMeal[] = [];
+          for (const t of types) {
+            const state = states.get(t.id)!;
+            const collected = (await activeCollection(tx, messId, m.id, date, t.id)).active;
+            let status: DineInMealStatus;
+            if (collected) status = "COLLECTED";
+            else if (!isMealEligible(m) || !(await billingAllowsPass(tx, { messId, memberId: m.id, date, mealTypeId: t.id }))) status = "NOT_INCLUDED";
+            else if (state.closed) status = "CLOSED";
+            else if (!state.publishedMeal || !state.window) status = "NOT_SERVED";
+            else {
+              const position = positionInWindow(clock.now, state.window);
+              status = position === "INSIDE" ? "AVAILABLE" : position === "BEFORE" ? "UPCOMING" : "MISSED";
+            }
+            const w = state.window ? scanWindow(state.window) : null;
+            rows.push({
+              mealTypeId: t.id,
+              mealName: t.name,
+              status,
+              startsAt: w ? w.from.toISOString() : null,
+              endsAt: w ? w.until.toISOString() : null,
+              collectedAt: collected ? collected.createdAt.toISOString() : null,
+            });
+          }
+          byMember.set(m.id, rows);
+        }
+        return { date, timeZone: clock.timeZone, byMember };
+      });
+    },
+
+    /** One student's ACTIVE (not voided) collections in one month (YYYY-MM), oldest first. Own records only: memberId is the caller's. */
+    async collectionHistory(messId: string, memberId: string, month: string): Promise<{ date: string; mealTypeId: string; mealName: string; collectedAt: string }[]> {
+      const from = toDbDate(`${month}-01`);
+      const [y, m] = month.split("-").map(Number) as [number, number];
+      const to = toDbDate(`${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, "0")}-01`);
+      const rows = await prisma.mealCollection.findMany({
+        where: { messId, memberId, date: { gte: from, lt: to }, void: { is: null } },
+        orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+        select: { date: true, mealTypeId: true, createdAt: true, publishedMeal: { select: { mealTypeName: true } } },
+      });
+      return rows.map((r) => ({ date: fromDbDate(r.date), mealTypeId: r.mealTypeId, mealName: r.publishedMeal.mealTypeName, collectedAt: r.createdAt.toISOString() }));
     },
 
     /** Counts of ACTIVE collections per published meal of one date (default: the mess's today). */

@@ -76,7 +76,6 @@ export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>):
         "Send any of these:",
         "MENU - see the menu",
         "DUES - check your dues",
-        "PASS - get your meal pass (during meal time)",
         "TIMINGS - see meal timings",
         "HELP - see what else you can ask",
         "",
@@ -88,6 +87,7 @@ export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>):
     case "FEE_REMINDER":
       return `Hello ${safeName(m.studentName)}, this is a friendly reminder that your mess fee for ${monthLabel(m.month)} is still pending. ${m.sentence} Please clear your pending balance. Thank you!`;
     case "PASS_UNAVAILABLE":
+      if (m.reason === "PASS_RETIRED") return `${m.messName}: meal passes are no longer used. Scan the kitchen QR at the counter to see your meals; the kitchen will confirm your meal.`;
       return `${m.messName}: no meal pass right now, because ${REASONS[m.reason] ?? "a pass cannot be issued"}. Ask at the mess if you need help.`;
     case "COLLECTION_CONFIRMED":
       return `${m.messName}: your ${m.mealName} for ${day(m.date)} was collected at ${time(m.collectedAt, m.timeZone)}.`;

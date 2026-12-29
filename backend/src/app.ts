@@ -41,6 +41,9 @@ import { agentRouter } from "./modules/agents/agent.routes.js";
 import { createAgentQueue } from "./modules/agents/agent-queue.js";
 import { createJoinService } from "./modules/join/join.service.js";
 import { joinRouter, publicJoinRouter } from "./modules/join/join.routes.js";
+import { kitchenDineInRouter, kitchenQrRouter, publicKitchenQrRouter, studentAccessRouter, studentDineInRouter } from "./modules/dine-in/dine-in.routes.js";
+import { createDineInService } from "./modules/dine-in/dine-in.service.js";
+import { createKitchenQrService } from "./modules/dine-in/kitchen-qr.service.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
 import { ownerLinkRouter } from "./modules/whatsapp/owner.routes.js";
 import { createOwnerService } from "./modules/whatsapp/owner.service.js";
@@ -223,6 +226,9 @@ export function createApp(deps: AppDependencies): Express {
   const ownerService = createOwnerService(prisma, { deliveryEnabled });
   const staffInvitations = createStaffInvitationService(prisma);
   const joinService = createJoinService(prisma, studentService);
+  const notificationService = createNotificationService(prisma);
+  const kitchenQrService = createKitchenQrService(prisma, () => new Date(), config.appBaseUrl ?? null);
+  const dineInService = createDineInService(prisma, mealsService);
   // A model is given only when the server's AI switch is on; without one nothing is ever queued.
   const agentQueue = createAgentQueue(prisma, { model: deps.agentModel ?? null, logger: deps.logger });
   const delivery = createDeliveryService(prisma);
@@ -268,6 +274,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/public/staff-invitations", publicStaffInvitationRouter(staffInvitations));
   // The joining QR: asks to join, grants nothing.
   app.use("/api/v1/public/join", publicJoinRouter(joinService));
+  app.use("/api/v1/public/kitchen-qr", publicKitchenQrRouter(kitchenQrService));
   // A student's delivery tracking link and address link: each a secret, expiring, revocable token, no session.
   app.use("/api/v1/public/delivery", publicDeliveryRouter(deliveryLinks));
 
@@ -286,16 +293,19 @@ export function createApp(deps: AppDependencies): Express {
       ? null
       : createEmailVerificationService(prisma, authService, deps.emailSender ?? null, { passwordHashing: config.passwordHashing });
   const passwordReset = createPasswordResetService(prisma, deps.emailSender ?? null, { appBaseUrl: config.appBaseUrl ?? null, passwordHashing: config.passwordHashing });
+  app.use("/api/v1/student-access", studentAccessRouter(prisma, kitchenQrService, authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
   app.use("/api/v1", studentAuthRouter(prisma, authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
   app.use("/api/v1/auth", authRouter(authService, { passwordReset, cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
   app.use("/api/v1/kitchen/guest-meals", guestMealsKitchenRouter(prisma, guestMealService));
+  app.use("/api/v1/kitchen", kitchenDineInRouter(prisma, dineInService, kitchenQrService, config.scanRateLimits));
   app.use("/api/v1/kitchen", kitchenRouter(prisma, publishedMenuService, mealsService, todayService, shortageService, config.scanRateLimits));
   const manualPassService = createManualPassService(prisma, mealsService);
   app.use("/api/v1/messes", mealsRouter(prisma, mealsService, manualPassService));
   // The signed-in student's own routes (the Android app): the student is the caller's own membership of :messId.
+  app.use("/api/v1/student/messes", studentDineInRouter(prisma, mealsService));
   app.use("/api/v1/student/messes", studentPortalRouter(prisma, { published: publishedMenuService, subscriptions: subscriptionService, upi: upiService, passes: manualPassService, delivery: deliveryLinks, addresses: delivery }));
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
   if (razorpay) app.use("/api/v1/messes", razorpayMessRouter(prisma, razorpay.service));
@@ -307,9 +317,10 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService));
   app.use("/api/v1/messes", feeReminderRouter(prisma, createFeeReminderService(prisma, { connected: deliveryEnabled, templateConfigured: Boolean(config.whatsappSignup?.templates?.FEE_REMINDER) })));
   app.use("/api/v1/messes", staffInvitationRouter(prisma, staffInvitations));
-  app.use("/api/v1/messes", deliveryRouter(prisma, delivery, deliveryLinks));
+  app.use("/api/v1/messes", deliveryRouter(prisma, delivery, deliveryLinks, notificationService));
   app.use("/api/v1/staff-invitations", staffInvitationAcceptRouter(staffInvitations));
   app.use("/api/v1/messes", joinRouter(prisma, joinService));
+  app.use("/api/v1/messes", kitchenQrRouter(prisma, kitchenQrService));
   app.use("/api/v1/messes", agentRouter(prisma, deps.agentModel !== undefined, (messId) => resolveDelivery(deliveryEnabled, messId)));
   app.use("/api/v1/messes", connectionRouter(prisma, connections));
   app.use("/api/v1/whatsapp/owner-link", ownerLinkRouter(ownerService));
@@ -322,7 +333,6 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", menuShareRouter(prisma, menuShareService));
   app.use("/api/v1/messes", analyticsRouter(prisma, createAnalyticsService(prisma, ledgerService)));
   app.use("/api/v1/messes", inventoryRouter(prisma, createInventoryService(prisma)));
-  const notificationService = createNotificationService(prisma);
   app.use("/api/v1/messes", notificationRouter(prisma, notificationService, deps.notificationHub ?? null));
   // The kitchen's copy of the same routes, with the mess taken from the kitchen membership.
   app.use("/api/v1/kitchen", notificationRouter(prisma, notificationService, deps.notificationHub ?? null, "kitchen"));

@@ -195,40 +195,21 @@ describe("W2 · meal-pass delivery", () => {
     mock.sent.length = 0;
   };
 
-  it("PASS issues a fresh pass through the meal-pass service at send time; the token is never stored; the kitchen scans it", async () => {
+  it("PASS is retired: the student is told the kitchen confirms meals, and no pass, QR or token is ever made", async () => {
     await optIn(asha, ASHA);
     const D = day(w.m(0), 10);
     await publishRange(w, D, D);
     await boss().post(`${base()}/billing/subscriptions`, { memberId: asha, planVersionId: w.plan.versionId, startsOn: `${w.m(0)}-01` });
     const t = at(D, "12:15");
 
-    expect((await inbound(t, ASHA, "pass")).outcome).toBe("PASS_QUEUED");
-    expect((await inbound(t, ASHA, "QR")).outcome).toBe("PASS_QUEUED"); // already waiting: no second message
-    expect(await prisma.whatsAppMessage.count({ where: { memberId: asha, kind: "MEAL_PASS" } })).toBe(1);
-    expect(await dispatcher(t).run()).toMatchObject({ sent: 1 });
-    const [sent] = mock.sent;
-    expect(sent).toMatchObject({ kind: "MEAL_PASS", to: ASHA, messName: "Annapurna Mess", mealName: "Lunch", date: D });
-    const token = (sent as { token: string }).token;
-    const row = (await messagesOf(asha)).find((m) => m.kind === "MEAL_PASS")!;
-    expect(row).toMatchObject({ status: "SENT", passId: expect.any(String) });
-    expect(await prisma.mealPass.findUniqueOrThrow({ where: { id: row.passId! } })).toMatchObject({ channel: "WHATSAPP", memberId: asha });
-    const everything = JSON.stringify([await prisma.whatsAppMessage.findMany(), await prisma.whatsAppInbound.findMany(), await prisma.auditLog.findMany()]);
-    expect(everything).not.toContain(token);
-    expect(everything).not.toContain("9876500041");
+    for (const text of ["pass", "QR", "पास"]) expect((await inbound(t, ASHA, text)).outcome).toBe("PASS_RETIRED");
+    expect(await prisma.whatsAppMessage.count({ where: { memberId: asha, kind: "MEAL_PASS" } })).toBe(0);
+    expect(await dispatcher(t).run()).toMatchObject({ sent: 3 });
+    expect(mock.sent.every((m) => m.kind === "PASS_UNAVAILABLE" && (m as { reason: string }).reason === "PASS_RETIRED")).toBe(true);
+    expect(await prisma.mealPass.count()).toBe(0);
+    expect(await prisma.mealCollection.count()).toBe(0);
 
-    const meals = createMealsService(prisma, { clock: () => at(D, "12:20") });
-    await expect(meals.collect(kitchenOf(w.messA, w.kitchenMemberId), token, actorOf(w.kitchen))).resolves.toMatchObject({ status: "COLLECTED" });
-
-    // After collecting: the pass service refuses, the student is told why (once).
-    await inbound(at(D, "12:30"), ASHA, "PASS");
-    await dispatcher(at(D, "12:30")).run();
-    expect((await messagesOf(asha)).filter((m) => m.kind === "MEAL_PASS").map((m) => [m.status, m.detail])).toEqual([["SENT", null], ["CANCELLED", "ALREADY_COLLECTED"]]);
-    await dispatcher(at(D, "12:30")).run();
-    expect(mock.sent.at(-1)).toMatchObject({ kind: "PASS_UNAVAILABLE", reason: "ALREADY_COLLECTED" });
-
-    // No meal open: told so. Unknown or not-opted-in numbers: nothing at all.
-    expect((await inbound(at(D, "09:00"), ASHA, "PASS")).outcome).toBe("PASS_NONE_OPEN");
-    expect((await messagesOf(asha)).filter((m) => m.detail === "NO_MEAL_OPEN")).toHaveLength(1);
+    // Unknown or not-opted-in numbers: nothing at all.
     const queued = await prisma.whatsAppMessage.count();
     expect((await inbound(t, "+919876500099", "PASS")).outcome).toBe("PASS_NOT_ALLOWED");
     expect((await inbound(t, BEN, "PASS")).outcome).toBe("PASS_NOT_ALLOWED");
@@ -237,7 +218,11 @@ describe("W2 · meal-pass delivery", () => {
     expect(await prisma.whatsAppMessage.count()).toBe(queued);
   });
 
-  it("retries with backoff, fails permanently on an invalid number, re-queues a crashed send, issues a fresh pass per attempt, and never double-sends under concurrency", async () => {
+  /** A pass message queued BEFORE the retirement: it still delivers (and is withdrawn if the meal was collected). */
+  const legacyPass = (t: Date, memberId: string, date: string, mealTypeId: string) =>
+    prisma.whatsAppMessage.create({ data: { messId: w.messA, memberId, kind: "MEAL_PASS", date: new Date(`${date}T00:00:00Z`), mealTypeId, dedupeKey: `legacy:${++seq}`, nextAttemptAt: t, createdAt: t } });
+
+  it("already-queued pass messages: retries with backoff, fails permanently on an invalid number, re-queues a crashed send, issues a fresh pass per attempt, and never double-sends under concurrency", async () => {
     await optIn(asha, ASHA);
     await optIn(ben, BEN);
     const D = day(w.m(0), 10);
@@ -246,7 +231,7 @@ describe("W2 · meal-pass delivery", () => {
     const t0 = at(D, "12:00");
 
     // Retryable failure, then success: a new pass each attempt, the first revoked.
-    await inbound(t0, ASHA, "PASS");
+    await legacyPass(t0, asha, D, w.meal.Lunch);
     mock.failNext(new WhatsAppSendError("PROVIDER_UNAVAILABLE", true));
     expect(await dispatcher(t0).run()).toMatchObject({ retried: 1 });
     let row = (await messagesOf(asha)).at(-1)!;
@@ -258,14 +243,14 @@ describe("W2 · meal-pass delivery", () => {
     expect(await prisma.mealPass.count({ where: { memberId: asha, revokedAt: { not: null } } })).toBe(1);
 
     // Permanent: not a WhatsApp number. No retry.
-    await inbound(t0, BEN, "PASS");
+    await legacyPass(t0, ben, D, w.meal.Lunch);
     mock.failNext(new WhatsAppSendError("INVALID_RECIPIENT", false));
     expect(await dispatcher(t0).run()).toMatchObject({ failed: 1 });
     expect((await messagesOf(ben)).at(-1)).toMatchObject({ status: "FAILED", attempts: 1, lastError: "INVALID_RECIPIENT", failedAt: t0 });
 
     // Five retryable failures → FAILED.
     const t1 = at(D, "12:30");
-    await inbound(t1, BEN, "PASS");
+    await legacyPass(t1, ben, D, w.meal.Lunch);
     let clock = t1;
     for (let i = 0; i < 5; i += 1) {
       mock.failNext(new WhatsAppSendError("PROVIDER_UNAVAILABLE", true));
@@ -276,7 +261,7 @@ describe("W2 · meal-pass delivery", () => {
 
     // A crashed sender left a row SENDING: after 5 minutes it is re-queued (delivery unknown) and sent.
     const t2 = at(D, "13:00");
-    await inbound(t2, ASHA, "PASS");
+    await legacyPass(t2, asha, D, w.meal.Lunch);
     const crashed = (await messagesOf(asha)).at(-1)!;
     await prisma.whatsAppMessage.update({ where: { id: crashed.id }, data: { status: "SENDING", attempts: 1, lastAttemptAt: t2 } });
     expect(await dispatcher(new Date(t2.getTime() + 60_000)).run()).toMatchObject({ sent: 0 });
@@ -284,12 +269,12 @@ describe("W2 · meal-pass delivery", () => {
     expect(await prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: crashed.id } })).toMatchObject({ status: "SENT", attempts: 2 });
 
     // Disabled provider: nothing is claimed or sent; messages wait.
-    await inbound(at(D, "13:10"), BEN, "PASS");
+    await legacyPass(at(D, "13:10"), ben, D, w.meal.Lunch);
     expect(await dispatcher(at(D, "13:10"), createDisabledProvider() as never).run()).toEqual({ sent: 0, failed: 0, retried: 0, cancelled: 0, uncertain: 0, templateRequired: 0 });
     expect((await messagesOf(ben)).at(-1)).toMatchObject({ status: "QUEUED", attempts: 0 });
 
     // Concurrency: two runners, each message sent once.
-    await inbound(at(D, "13:10"), ASHA, "PASS");
+    await legacyPass(at(D, "13:10"), asha, D, w.meal.Lunch);
     const before = mock.sent.length;
     const results = await Promise.all([dispatcher(at(D, "13:10")).run(), dispatcher(at(D, "13:10")).run()]);
     expect(results.reduce((s, r) => s + r.sent, 0)).toBe(2);

@@ -45,58 +45,14 @@ function student(opts: ManualPassOptionsResponse, role: "MESSWALA" = "MESSWALA")
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("manual meal pass on the student page", () => {
-  it("shows the pass as a QR code with print, without WhatsApp; the token is sent nowhere but the screen", async () => {
+describe("the retired meal pass on the student page", () => {
+  it("is gone: no Meal pass panel, and nothing asks the server for a pass", async () => {
     const api = student(options());
-    api.on("POST", PASSES, ok(issued(), 201));
-    const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
-    const { user } = renderApp(`/m/${MESS_A}/students/${S1}`);
-    const panel = await screen.findByRole("region", { name: "Meal pass" });
-    expect(await within(panel).findByRole("heading", { name: "Meal pass" })).toBeTruthy();
-    await user.click(await within(panel).findByRole("button", { name: "Show pass" }));
-    const card = await within(panel).findByRole("region", { name: "Meal pass to show" });
-    expect(within(card).getByRole("img", { name: "Meal pass QR code for Ravi Kumar" }).querySelector("path")?.getAttribute("d")).toMatch(/^M4 5h1v1h-1z/);
-    expect(card.textContent).toContain("Valid 06:00 – 09:30. Works once.");
-    expect(within(card).getByLabelText("Pass code for typing").textContent).toBe(TOKEN);
-    expect(api.callsTo("POST", PASSES)[0]?.body).toEqual({ date: DAY, mealTypeId: "lunch", replace: false });
-    // The token is in no URL or query.
-    expect(api.calls.some((c) => c.path.includes(TOKEN) || JSON.stringify(c.query).includes(TOKEN))).toBe(false);
-    await user.click(within(card).getByRole("button", { name: "Print" }));
-    expect(print).toHaveBeenCalledTimes(1);
-    await user.click(within(card).getByRole("button", { name: "Hide pass" }));
-    expect(screen.queryByText(TOKEN)).toBeNull();
-  });
-
-  it("never replaces a working pass without confirming, and explains refusals", async () => {
-    const api = student(options({ meals: [option({ livePass: { issuedAt: `${DAY}T06:10:00.000Z`, channel: "WHATSAPP" } })] }));
-    api.on("POST", PASSES, ok(issued({ replaced: 1 }), 201));
-    const { user } = renderApp(`/m/${MESS_A}/students/${S1}`);
-    const panel = await screen.findByRole("region", { name: "Meal pass" });
-    expect(await within(panel).findByText("A pass issued over WhatsApp at 06:10 still works.")).toBeTruthy();
-    expect(within(panel).queryByRole("button", { name: "Show pass" })).toBeNull();
-    await user.click(within(panel).getByRole("button", { name: "Replace pass" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("The earlier pass stops working immediately, including one sent on WhatsApp.");
-    expect(api.callsTo("POST", PASSES)).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "Replace pass" }));
-    expect(await within(panel).findByText("The earlier pass no longer works.")).toBeTruthy();
-    expect(api.callsTo("POST", PASSES)[0]?.body).toMatchObject({ replace: true });
-  });
-
-  it("shows server refusals and the no-meal-open state", async () => {
-    const api = student(options());
-    api.on("POST", PASSES, fail(409, "NOT_SUBSCRIBED"));
-    const { user } = renderApp(`/m/${MESS_A}/students/${S1}`);
-    const panel = await screen.findByRole("region", { name: "Meal pass" });
-    await user.click(await within(panel).findByRole("button", { name: "Show pass" }));
-    expect(await within(panel).findByText("No meal plan or extra-meal order covers this meal for the student.")).toBeTruthy();
-  });
-
-  it("says when no meal is open", async () => {
-    student(options({ meals: [] }));
     renderApp(`/m/${MESS_A}/students/${S1}`);
-    const panel = await screen.findByRole("region", { name: "Meal pass" });
-    expect(await within(panel).findByText(/No meal open now/)).toBeTruthy();
+    await screen.findByRole("heading", { name: "Ravi Kumar", level: 1 });
+    expect(screen.queryByRole("region", { name: "Meal pass" })).toBeNull();
+    expect(api.callsTo("GET", `${PASSES}/open`)).toHaveLength(0);
+    expect(api.callsTo("POST", PASSES)).toHaveLength(0);
   });
 });
 

@@ -51,6 +51,9 @@ model User {
   passwordResetTokens      PasswordResetToken[]
   memberships              MessMember[]
   joinDecisions            JoinRequest[]
+  notificationsReceived    Notification[]  @relation("NotificationRecipient")
+  kitchenQrsCreated        MessKitchenQr[] @relation("KitchenQrCreator")
+  kitchenQrsRevoked        MessKitchenQr[] @relation("KitchenQrRevoker")
   agentJobs                AgentJob[]
   conversationTurns        ConversationTurn[]
   auditLogs                AuditLog[]           @relation("AuditActor")
@@ -205,6 +208,7 @@ model Mess {
   members           MessMember[]
   auditLogs         AuditLog[]
   joinRequests      JoinRequest[]
+  kitchenQrs        MessKitchenQr[]
   agentJobs         AgentJob[]
   conversationTurns ConversationTurn[]
   staffInvitations  StaffInvitation[]
@@ -662,6 +666,8 @@ enum MealPassChannel {
   DEV
   /// Shown on screen (and printable) by a messwala: the fallback for students without WhatsApp.
   MESSWALA
+  /// Confirmed by kitchen staff from the student's dine-in dashboard: no student-held QR or pass.
+  KITCHEN
 
   @@map("meal_pass_channel")
 }
@@ -1888,6 +1894,8 @@ model MealCookingStatus {
 enum NotificationAudience {
   MESSWALA
   KITCHEN_STAFF
+  /// Always for one person (recipientUserId): their own deliveries. Shown in the Android app only.
+  DELIVERY_PARTNER
 
   @@map("notification_audience")
 }
@@ -1912,14 +1920,18 @@ model Notification {
   title     String               @db.VarChar(160)
   body      String?              @db.VarChar(300)
   link      String?              @db.VarChar(300)
+  /// Set only when the notification is for one person (a delivery partner's own trip); null = the whole audience.
+  recipientUserId String?            @map("recipient_user_id") @db.Uuid
   /// The event it reports (e.g. "audit:<id>"): unique per mess and audience, so nothing is notified twice.
   sourceKey String               @map("source_key") @db.VarChar(200)
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  mess  Mess               @relation(fields: [messId], references: [id], onDelete: Restrict)
-  reads NotificationRead[]
+  mess      Mess               @relation(fields: [messId], references: [id], onDelete: Restrict)
+  recipient User?              @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  reads     NotificationRead[]
 
   @@unique([messId, audience, sourceKey])
+  @@index([messId, recipientUserId, createdAt(sort: Desc)])
   @@index([messId, audience, createdAt(sort: Desc), id(sort: Desc)])
   @@map("notifications")
 }
@@ -3021,4 +3033,23 @@ model GuestPayment {
   @@unique([messId, requestKey])
   @@index([messId, guestMealId])
   @@map("guest_payments")
+}
+
+/// One kitchen QR per mess at a time (partial unique index on mess_id WHERE revoked_at IS NULL, in SQL). The token names
+/// the MESS only: it is no credential and carries nothing about any student. Kept readable so the owner can print again.
+model MessKitchenQr {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  messId      String    @map("mess_id") @db.Uuid
+  token       String    @unique @db.VarChar(32)
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedById String?   @map("revoked_by_id") @db.Uuid
+
+  mess      Mess  @relation(fields: [messId], references: [id], onDelete: Restrict)
+  createdBy User  @relation("KitchenQrCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  revokedBy User? @relation("KitchenQrRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+
+  @@index([messId, createdAt])
+  @@map("mess_kitchen_qr")
 }

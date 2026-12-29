@@ -37,9 +37,9 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
   let dummyHash: Promise<string> | undefined;
   const getDummyHash = () => (dummyHash ??= hashPassword("dummy-password-for-timing", options.passwordHashing));
 
-  async function issueSession(db: Prisma.TransactionClient | PrismaClient, userId: string): Promise<IssuedSession> {
+  async function issueSession(db: Prisma.TransactionClient | PrismaClient, userId: string, ttlMs: number = options.sessionTtlMs): Promise<IssuedSession> {
     const token = generateSessionToken();
-    const expiresAt = new Date(Date.now() + options.sessionTtlMs);
+    const expiresAt = new Date(Date.now() + ttlMs);
     await db.session.create({ data: { userId, tokenHash: hashSessionToken(token), expiresAt } });
     return { token, expiresAt };
   }
@@ -226,11 +226,11 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
      * not-opted-out STUDENT membership in a mess that is not suspended. The session grants no dashboard permission
      * (ROLE_PERMISSIONS.STUDENT is empty); it only identifies the student to the student routes.
      */
-    async signInStudent(userId: string, previousToken: string | undefined, ipAddress: string | undefined) {
+    async signInStudent(userId: string, previousToken: string | undefined, ipAddress: string | undefined, ttlMs?: number) {
       await revokeToken(prisma, previousToken);
       return prisma.$transaction(async (tx) => {
         await recordAudit(tx, { action: "auth.student_login_succeeded", actorUserId: userId, targetType: "user", targetId: userId, ipAddress });
-        return issueSession(tx, userId);
+        return issueSession(tx, userId, ttlMs);
       });
     },
 

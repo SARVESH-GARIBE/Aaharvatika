@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { collectMeal, getKitchenCollectionSummary, getMealCollection, listMealCollections, voidMealCollection } from "./meals.api";
+import { getKitchenCollectionSummary, getMealCollection, listMealCollections, voidMealCollection } from "./meals.api";
 
 /** Kitchen keys are never under ["mess", …] (the kitchen has no mess id); messwala keys always are. */
 export const mealKeys = {
@@ -17,15 +17,6 @@ export function useKitchenCollectionSummary() {
     queryKey: mealKeys.kitchenSummary,
     queryFn: ({ signal }) => getKitchenCollectionSummary(signal),
     refetchInterval: KITCHEN_SUMMARY_REFRESH_MS,
-  });
-}
-
-/** One scan. A recorded collection refreshes the counts at once. */
-export function useCollectMeal() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (token: string) => collectMeal(token),
-    onSuccess: () => void client.invalidateQueries({ queryKey: mealKeys.kitchenSummary }),
   });
 }
 

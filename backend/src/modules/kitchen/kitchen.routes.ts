@@ -3,6 +3,7 @@ import { Router } from "express";
 import type { PrismaClient } from "../../config/database.js";
 import { requireAuth } from "../../middleware/authenticate.js";
 import { requireKitchenMess } from "../../middleware/require-kitchen-mess.js";
+import { mealPassRetired } from "../meals/pass-retired.js";
 import { authOf, tenantOf, validate } from "../../shared/http/validate.js";
 import type { MealsService } from "../meals/meals.service.js";
 import { createScanRateLimiters, DEFAULT_SCAN_RATE_LIMITS, type ScanRateLimits } from "../meals/scan-rate-limits.js";
@@ -60,9 +61,9 @@ export function kitchenRouter(
 
   const collect = requireKitchenMess(prisma, PERMISSIONS.MEALS_COLLECT);
 
-  router.post("/collections", ...createScanRateLimiters(scanLimits), collect, async (req, res) => {
-    const { token } = validate(collectRequestSchema, req.body);
-    res.status(201).json(await meals.collect(tenantOf(req), token, { userId: authOf(req).userId, ipAddress: req.ip }));
+  // RETIRED: scanning a student's pass. The kitchen confirms by name (POST /dine-in/collections, modules/dine-in).
+  router.post("/collections", collect, async (_req, _res) => {
+    throw mealPassRetired();
   });
 
   router.get("/collections/summary", collect, async (req, res) => {

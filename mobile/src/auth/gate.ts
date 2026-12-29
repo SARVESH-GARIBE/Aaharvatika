@@ -14,10 +14,10 @@ export const kitchenMemberships = (me: CurrentUserResponse): MembershipSummary[]
 
 /**
  * "ok" = Messwala screens, "partner" = delivery-partner screens, "kitchen" = kitchen-staff screens, "unsupported" = a
- * Student (who signs in another way, see docs/ANDROID_SCOPE.md). Someone with several roles gets the first that applies,
+ * Student or anyone else (students use the website). Someone with several roles gets the first that applies,
  * in this order: owner, delivery partner, kitchen.
  */
-export type Access = "signed-out" | "unsupported" | "ok" | "partner" | "kitchen" | "student";
+export type Access = "signed-out" | "unsupported" | "ok" | "partner" | "kitchen";
 export const accessFor = (me: CurrentUserResponse | null | undefined): Access =>
   !me
     ? "signed-out"
@@ -29,8 +29,8 @@ export const accessFor = (me: CurrentUserResponse | null | undefined): Access =>
           ? "kitchen"
           : "unsupported";
 
-/** Where each kind of person belongs. "student" is decided by useAccess (a student has no staff membership to read here). */
-export const HOME = { "signed-out": "/login", unsupported: "/unsupported", ok: "/today", partner: "/trips", kitchen: "/kitchen-today", student: "/student-home" } as const satisfies Record<Access, string>;
+/** Where each kind of person belongs. */
+export const HOME = { "signed-out": "/login", unsupported: "/unsupported", ok: "/today", partner: "/trips", kitchen: "/kitchen-today" } as const satisfies Record<Access, string>;
 
 /** Null when this person already is in the right place (`mine`); otherwise where to send them. */
 export const redirectFor = (access: Access, mine: Access): (typeof HOME)[Access] | null => (access === mine ? null : HOME[access]);

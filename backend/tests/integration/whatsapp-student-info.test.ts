@@ -256,11 +256,14 @@ describe("idempotency, flood limits and the HELP fallback", () => {
     expect(mock.sent.filter((m) => m.kind === "STUDENT_INFO").every((m) => /MENU/.test((m as { text: string }).text))).toBe(true);
   });
 
-  it("JOIN, STOP and PASS still behave as before", async () => {
+  it("JOIN and STOP behave as before, and PASS says meal passes are retired", async () => {
     expect((await ask(T, RAVI, "JOIN NOTACODE")).outcome).toBe("JOIN_NO_MATCH");
-    expect((await ask(T, PRIYA, "pass")).outcome).toBe("PASS_QUEUED"); // lunch is open; whether a pass can be issued is decided at send time
-    expect((await ask(T, PRIYA, "पास")).outcome).toBe("PASS_QUEUED"); // already waiting: no second message
-    expect(await prisma.whatsAppMessage.count({ where: { memberId: w.priya, kind: "MEAL_PASS" } })).toBe(1);
+    // PASS is retired: the student is told the kitchen confirms meals, and no pass or QR is ever made.
+    expect((await ask(T, PRIYA, "pass")).outcome).toBe("PASS_RETIRED");
+    expect((await ask(T, PRIYA, "पास")).outcome).toBe("PASS_RETIRED");
+    expect(await prisma.whatsAppMessage.count({ where: { memberId: w.priya, kind: "MEAL_PASS" } })).toBe(0);
+    expect(await prisma.whatsAppMessage.count({ where: { memberId: w.priya, kind: "PASS_UNAVAILABLE", detail: "PASS_RETIRED" } })).toBe(2);
+    expect(await prisma.mealPass.count()).toBe(0);
     expect((await ask(T, PRIYA, "STOP")).outcome).toBe("OPTED_OUT");
     expect((await ask(T, PRIYA, "STOP")).outcome).toBe("NOTHING_TO_STOP");
   });

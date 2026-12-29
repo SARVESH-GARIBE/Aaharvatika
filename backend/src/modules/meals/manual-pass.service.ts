@@ -20,7 +20,7 @@ import { openMealsAt } from "./open-meals.js";
  * (only its hash), logged, audited or put in a URL. A pass that still works is never replaced silently.
  */
 
-const REFUSALS: Record<PassRefusal, { status: number; message: string }> = {
+export const REFUSALS: Record<PassRefusal, { status: number; message: string }> = {
   NOT_ELIGIBLE: { status: 409, message: "This student is deactivated or has a wrong number" },
   NO_WHATSAPP_CONSENT: { status: 409, message: "WhatsApp consent is required" }, // never for this channel
   NOT_SUBSCRIBED: { status: 409, message: "No meal plan or extra-meal order covers this meal for the student" },

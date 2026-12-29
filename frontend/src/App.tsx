@@ -41,6 +41,9 @@ const PublishedMenuPage = lazyPage(() => import("./pages/messwala/PublishedMenuP
 const StudentMenuLinkPage = lazyPage(() => import("./pages/messwala/StudentMenuLinkPage"), "StudentMenuLinkPage");
 const JoinStaffPage = lazyPage(() => import("./pages/public/JoinStaffPage"), "JoinStaffPage");
 const StudentJoiningPage = lazyPage(() => import("./pages/messwala/StudentJoiningPage"), "StudentJoiningPage");
+const KitchenQrPage = lazyPage(() => import("./pages/messwala/KitchenQrPage"), "KitchenQrPage");
+const KitchenQrScreen = lazyPage(() => import("./pages/kitchen/KitchenQrPage"), "KitchenQrPage");
+const KitchenQrEntryPage = lazyPage(() => import("./pages/public/KitchenQrEntryPage"), "KitchenQrEntryPage");
 const JoinPage = lazyPage(() => import("./pages/public/JoinPage"), "JoinPage");
 const PublicMenuPage = lazyPage(() => import("./pages/public/PublicMenuPage"), "PublicMenuPage");
 const TrackPage = lazyPage(() => import("./pages/public/TrackPage"), "TrackPage");
@@ -118,6 +121,8 @@ export function AppRoutes() {
         <Route path="/join-staff/:token" element={<JoinStaffPage />} />
         {/* Students: asking to join a mess, from its QR code. */}
         <Route path="/join/:token" element={<JoinPage />} />
+        {/* Students at the counter: the kitchen QR opens the mess's sign-in page. The token names the mess only. */}
+        <Route path="/k/:token" element={<KitchenQrEntryPage />} />
         {/* Students: their bill and the UPI QR to pay it, by the link their mess sends; the token is after the #. */}
         <Route path="/pay" element={<BillPage />} />
         {/* Students: following a delivery, and setting their delivery address, by private links. No account. */}
@@ -132,6 +137,7 @@ export function AppRoutes() {
             <Route path="menu" element={<KitchenMenuPage />} />
             <Route path="collect" element={<KitchenCollectPage />} />
             <Route path="today" element={<KitchenTodayPage />} />
+            <Route path="qr" element={<KitchenQrScreen />} />
             <Route path="notifications" element={<KitchenNotificationsPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
@@ -148,6 +154,7 @@ export function AppRoutes() {
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="expenses/:expenseId" element={<ExpenseDetailPage />} />
               <Route path="join" element={<StudentJoiningPage />} />
+              <Route path="kitchen-qr" element={<KitchenQrPage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="delivery" element={<DeliveryPage />} />
               <Route path="delivery/:tripId" element={<DeliveryTripPage />} />

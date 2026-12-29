@@ -52,7 +52,7 @@ import {
  * The sender number is the identity; no HTTP client can supply it. Each provider message id is processed once.
  *   JOIN <code>  opt in to the ONE membership the code was made for, if the sender is that membership's number;
  *   STOP         opt out of every membership of the sender (nothing is sent afterwards);
- *   PASS         queue a meal pass for each meal whose collection window is open now, in each mess the sender has
+ *   PASS         RETIRED: answers that meal passes are no longer used (the kitchen confirms meals); no pass is made. Was: a pass for each open meal, in each mess the sender has
  *                opted in to; the pass itself is issued at send time by the meal-pass service.
  *   MENU, TIMINGS, DUES, PAYMENTS, PLAN, HELP (Phase 1; English, romanized Hindi/Marathi and Devanagari words, intents.ts)
  *                queue one STUDENT_INFO reply per opted-in membership (HELP: one). The answer is built from live data
@@ -103,8 +103,7 @@ export type InboundOutcome =
   | "OPTED_OUT"
   | "NOTHING_TO_STOP"
   | "REQUEST_ANSWERED"
-  | "PASS_QUEUED"
-  | "PASS_NONE_OPEN"
+  | "PASS_RETIRED"
   | "PASS_NOT_ALLOWED"
   | "INFO_QUEUED"
   | "INFO_NOT_ALLOWED"
@@ -614,42 +613,25 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     return "HELP_FALLBACK";
   }
 
+  /**
+   * PASS is retired: a dine-in meal is confirmed by the kitchen, so no pass or QR is queued. The student gets one
+   * short answer per mess saying so (a repeat of the same message adds nothing). Eligibility is still checked, so a
+   * number that belongs to no mess is told nothing.
+   */
   async function requestPass(tx: Tx, now: Date, inboundId: string, userId: string | null, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "PASS_NOT_ALLOWED";
     const memberships = await tx.messMember.findMany({
       where: { ...inMess(scope), userId, ...whatsAppEligibleWhere, mess: { status: { not: "SUSPENDED" } } },
       orderBy: [{ messId: "asc" }],
-      select: { id: true, messId: true, mess: { select: { timeZone: true } } },
+      select: { id: true, messId: true },
     });
     if (memberships.length === 0) return "PASS_NOT_ALLOWED";
-    let queued = 0;
-    let waiting = 0;
     for (const m of memberships) {
-      const { businessDate } = await readClock(tx, m.mess.timeZone, options);
-      const open = await openMealsAt(tx, m.messId, now, businessDate);
-      if (open.length === 0) {
-        await tx.whatsAppMessage.create({
-          data: { messId: m.messId, memberId: m.id, kind: "PASS_UNAVAILABLE", detail: "NO_MEAL_OPEN", dedupeKey: `unavailable:${inboundId}:${m.id}`, inboundId, nextAttemptAt: now, createdAt: now },
-        });
-        continue;
-      }
-      for (const { date, mealTypeId } of open) {
-        // One pending pass message per student and meal: repeated requests while one waits add nothing.
-        const pending = await tx.whatsAppMessage.findFirst({
-          where: { messId: m.messId, memberId: m.id, kind: "MEAL_PASS", date: toDbDate(date), mealTypeId, status: { in: ["QUEUED", "SENDING"] } },
-          select: { id: true },
-        });
-        if (pending) {
-          waiting += 1;
-          continue;
-        }
-        await tx.whatsAppMessage.create({
-          data: { messId: m.messId, memberId: m.id, kind: "MEAL_PASS", date: toDbDate(date), mealTypeId, dedupeKey: `pass:${inboundId}:${m.id}:${date}|${mealTypeId}`, inboundId, nextAttemptAt: now, createdAt: now },
-        });
-        queued += 1;
-      }
+      await tx.whatsAppMessage.create({
+        data: { messId: m.messId, memberId: m.id, kind: "PASS_UNAVAILABLE", detail: "PASS_RETIRED", dedupeKey: `unavailable:${inboundId}:${m.id}`, inboundId, nextAttemptAt: now, createdAt: now },
+      });
     }
-    return queued + waiting > 0 ? "PASS_QUEUED" : "PASS_NONE_OPEN";
+    return "PASS_RETIRED";
   }
 }
 

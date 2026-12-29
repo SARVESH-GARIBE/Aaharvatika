@@ -1,6 +1,8 @@
 import {
   createTripSchema,
   deliveryAddressSchema,
+  markNotificationsReadSchema,
+  notificationQuerySchema,
   PERMISSIONS,
   reportDelaySchema,
   stopParamsSchema,
@@ -17,9 +19,9 @@ import { AppError } from "../../shared/errors/app-error.js";
 import { authOf, tenantOf, validate } from "../../shared/http/validate.js";
 import type { Actor } from "../mess/mess.service.js";
 import type { RateLimitRule } from "../auth/rate-limits.js";
+import type { NotificationService } from "../notifications/notification.service.js";
 import type { DeliveryLinksService } from "./delivery-links.service.js";
 import type { DeliveryService } from "./delivery.service.js";
-import { notifyTripAssigned } from "../whatsapp/driver-notify.js";
 
 const actorOf = (req: Request): Actor => ({ userId: authOf(req).userId, ipAddress: req.ip });
 const noStore: RequestHandler = (_req, res, next) => {
@@ -40,7 +42,7 @@ const stopOf = (req: Request) => validate(stopParamsSchema, req.params);
  *   delivery:run    (DELIVERY_PARTNER) /:messId/delivery/my/...      only their own trips
  * The student's address is students:manage (messwala).
  */
-export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, links: DeliveryLinksService): Router {
+export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, links: DeliveryLinksService, notifications: NotificationService): Router {
   const router = Router();
   router.use(requireAuth);
   const manage = requireMessAccess(prisma, PERMISSIONS.DELIVERY_MANAGE);
@@ -56,8 +58,15 @@ export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, l
   });
 
   // Partner: their own trips (registered before the generic :tripId routes so "my" is never read as a trip id)
+  // Partner: their own in-app notifications (assigned / cancelled). The partner sees only those addressed to them.
+  router.get("/:messId/delivery/my/notifications", run, noStore, async (req, res) => {
+    res.json(await notifications.list(tenantOf(req), authOf(req).userId, validate(notificationQuerySchema, req.query)));
+  });
+  router.post("/:messId/delivery/my/notifications/read", run, noStore, async (req, res) => {
+    res.json(await notifications.markRead(tenantOf(req), authOf(req).userId, validate(markNotificationsReadSchema, req.body)));
+  });
   router.get("/:messId/delivery/my/trips", run, noStore, async (req, res) => {
-    res.json(await service.myTrips(tenantOf(req)));
+    res.json(await service.myTrips(tenantOf(req), { history: req.query.history === "1" }));
   });
   router.get("/:messId/delivery/my/trips/:tripId", run, noStore, async (req, res) => {
     res.json(await service.myTrip(tenantOf(req), tripOf(req)));
@@ -89,8 +98,6 @@ export function deliveryRouter(prisma: PrismaClient, service: DeliveryService, l
   router.post("/:messId/delivery/trips", manage, noStore, async (req, res) => {
     const input = validate(createTripSchema, req.body);
     const trip = await service.createTrip(tenantOf(req), input, actorOf(req));
-    // Best effort: telling the partner on WhatsApp must never fail or delay the assignment itself.
-    await notifyTripAssigned(prisma, { messId: tenantOf(req).messId, tripId: trip.id, partnerMemberId: input.partnerMemberId, serviceDate: input.serviceDate }).catch(() => undefined);
     res.status(201).json(trip);
   });
   router.get("/:messId/delivery/trips/:tripId", manage, noStore, async (req, res) => {

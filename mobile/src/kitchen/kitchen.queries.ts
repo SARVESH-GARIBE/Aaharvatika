@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { checkIn, checkOut, collect, getKitchenMenus, getKitchenSummary, getKitchenToday, getOwnAttendance, setCooking } from "./kitchen.api";
+import { checkIn, checkOut, confirmMeal, getKitchenMenus, getKitchenSummary, getKitchenToday, getOwnAttendance, searchStudents, setCooking } from "./kitchen.api";
 
 export const kitchenKeys = { all: ["kitchen"] as const, today: ["kitchen", "today"] as const, summary: ["kitchen", "summary"] as const, menus: ["kitchen", "menus"] as const, attendance: ["kitchen", "attendance"] as const };
 
@@ -8,9 +8,12 @@ export const useKitchenSummary = () => useQuery({ queryKey: kitchenKeys.summary,
 export const useKitchenMenus = () => useQuery({ queryKey: kitchenKeys.menus, queryFn: ({ signal }) => getKitchenMenus(signal) });
 export const useOwnAttendance = () => useQuery({ queryKey: kitchenKeys.attendance, queryFn: ({ signal }) => getOwnAttendance(signal) });
 
-export function useCollect() {
+export const useStudentSearch = (q: string) => useQuery({ queryKey: ["kitchen", "students", q], queryFn: ({ signal }) => searchStudents(q, signal), enabled: q.trim().length >= 2 });
+
+/** Confirms one student's meal. Also after a refusal the search is re-read: the meal may just have been collected elsewhere. */
+export function useConfirmMeal() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (token: string) => collect(token), onSuccess: () => qc.invalidateQueries({ queryKey: kitchenKeys.all }) });
+  return useMutation({ mutationFn: (b: Parameters<typeof confirmMeal>[0]) => confirmMeal(b), onSettled: () => qc.invalidateQueries({ queryKey: kitchenKeys.all }) });
 }
 export function useSetCooking() {
   const qc = useQueryClient();

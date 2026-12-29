@@ -11,7 +11,6 @@ import { EnrollStudentDialog } from "../../features/students/EnrollStudentDialog
 import { isDemo } from "../../features/demo/demo-mode";
 import { StudentDeliveryAddress } from "../../features/delivery/StudentDeliveryAddress";
 import { WhatsAppPanel } from "../../features/whatsapp/WhatsAppPanel";
-import { ManualPassPanel } from "../../features/meals/ManualPassPanel";
 import { HistoryTimeline } from "../../features/students/HistoryTimeline";
 import { StudentStatusBadge, WhatsAppBadge } from "../../features/students/StatusBadge";
 import { useStudent, useStudentActions } from "../../features/students/students.queries";
@@ -143,8 +142,6 @@ export function StudentDetailPage() {
           ) : null}
         </div>
       ) : null}
-
-      {canManage && s.status === "ACTIVE" ? <ManualPassPanel messId={messId} studentId={s.id} studentName={s.name} /> : null}
 
       {canManage && s.status === "ACTIVE" && !isDemo() ? <StudentDeliveryAddress messId={messId} studentId={s.id} studentName={s.name} phone={s.phone} /> : null}
 

@@ -16,6 +16,7 @@ export * from "./contracts/mess/mess.contract.js";
 export * from "./contracts/student/student.contract.js";
 export * from "./contracts/staff-invitation/staff-invitation.contract.js";
 export * from "./contracts/join/join.contract.js";
+export * from "./contracts/dine-in/dine-in.contract.js";
 export * from "./contracts/delivery/delivery.contract.js";
 export * from "./contracts/demo-import/demo-import.contract.js";
 export * from "./contracts/student-import/student-import.contract.js";

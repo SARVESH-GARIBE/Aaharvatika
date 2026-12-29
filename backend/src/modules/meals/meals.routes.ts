@@ -3,6 +3,7 @@ import { Router, type Request } from "express";
 import type { PrismaClient } from "../../config/database.js";
 import { requireAuth } from "../../middleware/authenticate.js";
 import { requireMessAccess } from "../../middleware/require-mess-access.js";
+import { mealPassRetired } from "./pass-retired.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { authOf, tenantOf, validate } from "../../shared/http/validate.js";
 import type { ManualPassService } from "./manual-pass.service.js";
@@ -24,6 +25,7 @@ function collectionIdOf(req: Request): string {
  * POST /:messId/meal-collections/:collectionId/void        { reason } (3–300 chars); appends a void    [meals:void] → 201
  *
  * Manual pass (fallback for students without WhatsApp; messwala only):
+ * RETIRED (410 MEAL_PASS_RETIRED) — the kitchen now confirms dine-in meals by name:
  * GET  /:messId/students/:studentId/meal-passes/open        meals open for collection now              [students:manage] → 200
  * POST /:messId/students/:studentId/meal-passes             { date, mealTypeId, replace? } → the pass and its QR,
  *                                                            shown once (no-store)                      [students:manage] → 201
@@ -55,15 +57,12 @@ export function mealsRouter(prisma: PrismaClient, meals: MealsService, manual: M
     return parsed.data.studentId;
   };
 
-  router.get("/:messId/students/:studentId/meal-passes/open", issuer, async (req, res) => {
-    res.json(await manual.options(tenantOf(req), studentIdOf(req)));
+  router.get("/:messId/students/:studentId/meal-passes/open", issuer, async (_req, _res) => {
+    throw mealPassRetired();
   });
 
-  router.post("/:messId/students/:studentId/meal-passes", issuer, async (req, res) => {
-    const input = validate(issueManualPassSchema, req.body);
-    // The body holds a live credential: never cached.
-    res.set("Cache-Control", "no-store");
-    res.status(201).json(await manual.issue(tenantOf(req), studentIdOf(req), input, { userId: authOf(req).userId, ipAddress: req.ip }));
+  router.post("/:messId/students/:studentId/meal-passes", issuer, async (_req, _res) => {
+    throw mealPassRetired();
   });
 
   return router;

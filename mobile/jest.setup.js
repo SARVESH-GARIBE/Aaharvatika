@@ -10,15 +10,5 @@ jest.mock("@maplibre/maplibre-react-native", () => {
   return { Map: ({ children, mapStyle }) => React.createElement(View, { testID: "trip-map", accessibilityHint: mapStyle }, children), Camera: () => null, GeoJSONSource: Pass, Layer: () => null, Marker: Pass };
 });
 
-jest.mock("expo-camera", () => {
-  const React = require("react");
-  const { View } = require("react-native");
-  const { camera } = require("./src/test/native-mocks");
-  return {
-    CameraView: ({ onBarcodeScanned }) => {
-      camera.onScan = onBarcodeScanned ?? null;
-      return React.createElement(View, { testID: "camera-view" });
-    },
-    useCameraPermissions: () => [camera.permission, camera.request],
-  };
-});
+jest.mock("expo-print", () => ({ printAsync: jest.fn(async () => undefined), printToFileAsync: jest.fn(async () => ({ uri: "file:///tmp/x.pdf" })) }));
+jest.mock("expo-sharing", () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => undefined) }));

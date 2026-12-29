@@ -82,11 +82,12 @@ describe("reading their own records", () => {
     expect(bill.body).toMatchObject({ messName: "Annapurna Mess", studentName: "Ravi Kumar", duePaise: 0 });
     expect(JSON.stringify(bill.body)).not.toContain("Priya");
   });
-  it("meal pass options are for the student and a bad request is refused", async () => {
-    const opts = await get("/meal-passes/open");
-    expect(opts.status, JSON.stringify(opts.body)).toBe(200);
-    expect(opts.body.eligible).toBe(true);
-    expect((await post("/meal-passes", { date: "nope" })).status).toBe(400);
+  it("meal passes are retired: a student can neither list nor issue one, and no pass is made", async () => {
+    for (const res of [await get("/meal-passes/open"), await post("/meal-passes", { date: "2026-12-01", mealTypeId: w.meal.Lunch })]) {
+      expect(res.status, JSON.stringify(res.body)).toBe(410);
+      expect(res.body.error.code).toBe("MEAL_PASS_RETIRED");
+    }
+    expect(await prisma.mealPass.count()).toBe(0);
   });
 });
 

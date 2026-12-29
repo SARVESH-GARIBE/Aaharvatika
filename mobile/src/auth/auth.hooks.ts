@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { LoginRequest, StudentLoginRequest } from "@aaharvatika/shared";
-import { fetchMe, login, logout, studentLogin } from "./auth.api";
+import type { LoginRequest } from "@aaharvatika/shared";
+import { fetchMe, login, logout } from "./auth.api";
 
 export const ME_KEY = ["auth", "me"] as const;
-export const STUDENT_ME_KEY = ["auth", "student-me"] as const;
 
 /** Forget everything cached except the session query (clearing that would detach the observers watching it). */
 export const dropCachedData = (qc: QueryClient) => qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
@@ -21,18 +20,6 @@ export function useLogin() {
   });
 }
 
-export function useStudentLogin() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: StudentLoginRequest) => studentLogin(body),
-    onSuccess: async (me) => {
-      dropCachedData(qc);
-      qc.setQueryData(STUDENT_ME_KEY, me);
-      await qc.invalidateQueries({ queryKey: ME_KEY });
-    },
-  });
-}
-
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
@@ -40,7 +27,6 @@ export function useLogout() {
     onSettled: () => {
       dropCachedData(qc);
       qc.setQueryData(ME_KEY, null);
-      qc.setQueryData(STUDENT_ME_KEY, null);
     },
   });
 }

@@ -455,12 +455,14 @@ describe("sending through the Meta provider: retries, backoff and failures", () 
     expect(stored).not.toContain(digits(RAVI));
   });
 
-  it("sends a meal pass as an uploaded QR image; a retry after a failed message call issues a fresh pass", async () => {
+  it("sends an already-queued meal pass as an uploaded QR image; a retry after a failed message call issues a fresh pass", async () => {
     const D = day(w.m(0), 10);
     await publishRange(w, D, D);
     expect((await boss().post(`${base()}/billing/subscriptions`, { memberId: w.ravi, planVersionId: w.plan.versionId, startsOn: `${w.m(0)}-01` })).status).toBe(201);
     const t = at(D, "12:15");
-    expect((await wa(t).handleInbound({ providerMessageId: `wamid.P-${++seq}`, from: RAVI, text: "PASS" })).outcome).toBe("PASS_QUEUED");
+    // PASS itself is retired, so queue the message as it was queued before: the provider still delivers those.
+    const lunch = w.meal.Lunch;
+    await prisma.whatsAppMessage.create({ data: { messId: w.messA, memberId: w.ravi, kind: "MEAL_PASS", date: new Date(`${D}T00:00:00Z`), mealTypeId: lunch, dedupeKey: `legacy:${++seq}`, nextAttemptAt: t, createdAt: t } });
 
     // First attempt: the image uploads, the message call fails (a temporary error). Second: both succeed.
     const f = fakeFetch(json({ id: "media-1" }), metaError(130429, 429), json({ id: "media-2" }), accepted("wamid.PASS-OK", digits(RAVI)));

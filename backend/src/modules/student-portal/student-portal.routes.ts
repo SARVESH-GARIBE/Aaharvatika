@@ -10,6 +10,7 @@ import { readMessToday } from "../billing/billing-tx.js";
 import type { SubscriptionService } from "../billing/subscription.service.js";
 import type { DeliveryService } from "../delivery/delivery.service.js";
 import type { DeliveryLinksService } from "../delivery/delivery-links.service.js";
+import { mealPassRetired } from "../meals/pass-retired.js";
 import type { ManualPassService } from "../meals/manual-pass.service.js";
 import type { PublishedMenuService } from "../menus/published-menu.service.js";
 import type { UpiService } from "../upi/upi.service.js";
@@ -80,13 +81,13 @@ export function studentPortalRouter(prisma: PrismaClient, services: StudentPorta
     res.json(body);
   });
 
-  router.get("/:messId/meal-passes/open", gate, noStore, async (req, res) => {
-    res.json(await services.passes.options(tenantOf(req), me(req)));
+  // RETIRED: dine-in meals are confirmed by the kitchen; a student carries no pass (see meals/pass-retired.ts).
+  router.get("/:messId/meal-passes/open", gate, noStore, async (_req, _res) => {
+    throw mealPassRetired();
   });
 
-  router.post("/:messId/meal-passes", gate, noStore, async (req, res) => {
-    const input = validate(issueManualPassSchema, req.body);
-    res.status(201).json(await services.passes.issue(tenantOf(req), me(req), input, { userId: authOf(req).userId, ipAddress: req.ip }));
+  router.post("/:messId/meal-passes", gate, noStore, async (_req, _res) => {
+    throw mealPassRetired();
   });
 
   router.get("/:messId/delivery-address", gate, noStore, async (req, res) => {

@@ -6,7 +6,6 @@ const withSignal = (signal?: AbortSignal) => (signal ? { signal } : {});
 // ── Kitchen: /kitchen/… only. No mess id is ever sent; the server takes it from the kitchen membership. ──
 
 /** Records one collection from the scanned pass token. The server decides everything (D5, D6, D11). */
-export const collectMeal = (token: string) => api<CollectResponse>("/kitchen/collections", { method: "POST", body: { token } });
 
 /** Active collection COUNTS per published meal of the mess's today (the kitchen never sees who collected). */
 export const getKitchenCollectionSummary = (signal?: AbortSignal) =>

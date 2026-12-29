@@ -19,6 +19,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
 import { recordAudit } from "../audit/audit.service.js";
+import { createNotifications } from "../notifications/notify.js";
 import type { Actor } from "../mess/mess.service.js";
 
 /**
@@ -163,7 +164,7 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
 
     // ── Trips (messwala) ────────────────────────────────────────────────────────────────────────────────────────
     async createTrip(tenant: TenantContext, input: CreateTripRequest, actor: Actor): Promise<TripView> {
-      const partner = await prisma.messMember.findFirst({ where: { id: input.partnerMemberId, messId: tenant.messId, role: "DELIVERY_PARTNER", deactivatedAt: null, wrongNumberAt: null }, select: { id: true } });
+      const partner = await prisma.messMember.findFirst({ where: { id: input.partnerMemberId, messId: tenant.messId, role: "DELIVERY_PARTNER", deactivatedAt: null, wrongNumberAt: null }, select: { id: true, userId: true } });
       if (!partner) throw AppError.badRequest("Choose an active delivery partner of this mess");
       if (input.mealTypeId) {
         const mt = await prisma.mealType.findFirst({ where: { id: input.mealTypeId, messId: tenant.messId }, select: { id: true } });
@@ -191,6 +192,10 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
           });
         }
         await recordAudit(tx, { action: "delivery_trip.created", actorUserId: actor.userId, messId: tenant.messId, targetType: "delivery_trip", targetId: trip.id, metadata: { stops: input.studentIds.length, serviceDate: input.serviceDate }, ipAddress: actor.ipAddress });
+        // In the partner's app, in the same transaction as the assignment. Never WhatsApp: partners do not use it.
+        await createNotifications(tx, tenant.messId, `trip-assigned:${trip.id}`, [
+          { audience: "DELIVERY_PARTNER", recipientUserId: partner.userId, kind: "trip_assigned", severity: "INFO", important: true, title: "New delivery assigned", body: `${input.studentIds.length} ${input.studentIds.length === 1 ? "stop" : "stops"} on ${input.serviceDate}`, link: `/trip/${trip.id}` },
+        ], actor.userId);
         return trip.id;
       });
       return tripView(await loadTrip(tenant.messId, id), now());
@@ -223,6 +228,12 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
         }
         await tx.deliveryStop.updateMany({ where: { tripId, messId: tenant.messId, status: { in: ["ASSIGNED", "DELIVERED"] } }, data: { status: "CANCELLED", deliveredAt: null } });
         await recordAudit(tx, { action: "delivery_trip.cancelled", actorUserId: actor.userId, messId: tenant.messId, targetType: "delivery_trip", targetId: tripId, ipAddress: actor.ipAddress });
+        const trip = await tx.deliveryTrip.findFirst({ where: { id: tripId, messId: tenant.messId }, select: { partner: { select: { userId: true } } } });
+        if (trip) {
+          await createNotifications(tx, tenant.messId, `trip-cancelled:${tripId}`, [
+            { audience: "DELIVERY_PARTNER", recipientUserId: trip.partner.userId, kind: "trip_cancelled", severity: "WARNING", important: true, title: "Delivery cancelled", body: "Your messwala cancelled this delivery.", link: `/trip/${tripId}` },
+          ], actor.userId);
+        }
       });
       return tripView(await loadTrip(tenant.messId, tripId), now());
     },
@@ -284,14 +295,15 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
     },
 
     // ── Partner (their own trips only) ──────────────────────────────────────────────────────────────────────────
-    async myTrips(tenant: TenantContext): Promise<{ items: PartnerTripView[] }> {
+    /** Recent trips by default (what the partner is working on); `history` reaches back 90 days and includes cancelled ones. */
+    async myTrips(tenant: TenantContext, opts: { history?: boolean } = {}): Promise<{ items: PartnerTripView[] }> {
       await completeTimedOutTrips(tenant.messId);
-      const since = new Date(now().getTime() - 2 * 24 * HOUR);
+      const since = new Date(now().getTime() - (opts.history ? 90 : 2) * 24 * HOUR);
       const rows = await prisma.deliveryTrip.findMany({
-        where: { messId: tenant.messId, partnerMemberId: tenant.membershipId, status: { in: ["PLANNED", "ACTIVE", "COMPLETED"] }, serviceDate: { gte: new Date(dateOnly(since) + "T00:00:00.000Z") } },
+        where: { messId: tenant.messId, partnerMemberId: tenant.membershipId, status: { in: opts.history ? ["COMPLETED", "CANCELLED"] : ["PLANNED", "ACTIVE", "COMPLETED"] }, serviceDate: { gte: new Date(dateOnly(since) + "T00:00:00.000Z") } },
         include: tripInclude,
         orderBy: [{ serviceDate: "desc" }, { createdAt: "desc" }],
-        take: 20,
+        take: opts.history ? 60 : 20,
       });
       return { items: rows.map(partnerView) };
     },

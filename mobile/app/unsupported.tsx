@@ -16,7 +16,7 @@ export default function Unsupported() {
       <Card>
         <Illustration name="emptyPlate" width={140} />
         <Title>No access in this app</Title>
-        <Body>This account is not an active mess owner, delivery partner, kitchen staff member or student of any mess. Ask your mess to check your account, or use the website.</Body>
+        <Body>This account is not an active mess owner, delivery partner or kitchen staff member of any mess. Students use the website: scan your mess's Kitchen QR with your phone camera.</Body>
         <Button label="Sign out" variant="secondary" onPress={() => logout.mutate()} busy={logout.isPending} />
       </Card>
     </Screen>

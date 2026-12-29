@@ -350,3 +350,17 @@ describe("GPS and the trip lifecycle", () => {
     expect(audit).not.toMatch(/Rose Residency|411038|18\.5/);
   });
 });
+
+describe("partner trip history", () => {
+  it("lists a cancelled trip only under history, and only for its own partner", async () => {
+    const trip = await makeTrip();
+    const cancel = await api(w.boss).post(`${base()}/delivery/trips/${trip.id}/cancel`, {});
+    expect(cancel.status, JSON.stringify(cancel.body)).toBe(200);
+    const ids = (r: { body: { items: { id: string }[] } }) => r.body.items.map((i) => i.id);
+    expect(ids(await api(partner).get(`${base()}/delivery/my/trips`))).not.toContain(trip.id);
+    expect(ids(await api(partner).get(`${base()}/delivery/my/trips?history=1`))).toContain(trip.id);
+    expect(ids(await api(partner2).get(`${base()}/delivery/my/trips?history=1`))).not.toContain(trip.id);
+    expect((await api(w.boss).get(`${base()}/delivery/my/trips?history=1`)).status).toBe(403);
+    expect((await api(w.kitchen).get(`${base()}/delivery/my/trips?history=1`)).status).toBe(403);
+  });
+});

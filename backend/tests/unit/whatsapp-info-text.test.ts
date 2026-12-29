@@ -109,6 +109,8 @@ describe("planText", () => {
 describe("helpText", () => {
   it("names the mess and every command", () => {
     const text = helpText("Annapurna Mess");
-    for (const word of ["MENU", "TIMINGS", "PASS", "DUES", "PLAN", "STOP", "Annapurna Mess"]) expect(text).toContain(word);
+    for (const word of ["MENU", "TIMINGS", "DUES", "PLAN", "STOP", "Annapurna Mess"]) expect(text).toContain(word);
+    // Meal passes are retired: the help no longer offers one.
+    expect(text).not.toMatch(/\bPASS\b/);
   });
 });

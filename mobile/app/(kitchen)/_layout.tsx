@@ -28,7 +28,9 @@ export default function KitchenLayout() {
       }}
     >
       <Tabs.Screen name="kitchen-today" options={{ title: "Today", tabBarIcon: icon("today") }} />
-      <Tabs.Screen name="kitchen-collect" options={{ title: "Scan", tabBarIcon: icon("check") }} />
+      <Tabs.Screen name="kitchen-collect" options={{ title: "Meals", tabBarIcon: icon("check") }} />
+      <Tabs.Screen name="kitchen-station-qr" options={{ title: "Kitchen QR", tabBarIcon: icon("info") }} />
+      <Tabs.Screen name="kitchen-alerts" options={{ title: "Alerts", tabBarIcon: icon("info") }} />
       <Tabs.Screen name="kitchen-shortage" options={{ title: "Shortage", tabBarIcon: icon("info") }} />
       <Tabs.Screen name="kitchen-menu" options={{ title: "Menu", tabBarIcon: icon("calendar") }} />
       <Tabs.Screen name="kitchen-me" options={{ title: "Me", tabBarIcon: icon("user") }} />

@@ -61,6 +61,7 @@ function groups(role: MessRole, notifications: boolean): Group[] {
       tabs: [
         { path: "students", label: "nav.students", show: students },
         { path: "join", label: "nav.join", show: can(role, PERMISSIONS.STUDENTS_MANAGE) },
+        { path: "kitchen-qr", label: "nav.kitchenQr", show: can(role, PERMISSIONS.STUDENTS_MANAGE) },
       ],
     },
     {

@@ -129,11 +129,11 @@ describe("demo mode screens", () => {
     expect(screen.getByRole("link", { name: "Back to the dashboard" })).toBeTruthy();
   });
 
-  it("simulates a scan at the counter", async () => {
+  it("shows the kitchen collection page with no scan button", async () => {
     startDemo("KITCHEN_STAFF");
-    const { user } = renderApp("/kitchen/collect");
-    await user.click(await screen.findByRole("button", { name: "Simulate a scan (demo)" }));
-    expect(await screen.findByText("Meal collected")).toBeTruthy();
+    renderApp("/kitchen/collect");
+    await screen.findByLabelText("Student name");
+    expect(screen.queryByRole("button", { name: "Simulate a scan (demo)" })).toBeNull();
   });
 
   it("keeps roles apart, refuses unknown actions and turns downloads off", async () => {

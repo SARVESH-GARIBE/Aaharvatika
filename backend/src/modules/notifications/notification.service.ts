@@ -10,6 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function audienceOf(tenant: TenantContext): Audience {
   if (tenant.role === "MESSWALA") return "MESSWALA";
   if (tenant.role === "KITCHEN_STAFF") return "KITCHEN_STAFF";
+  if (tenant.role === "DELIVERY_PARTNER") return "DELIVERY_PARTNER";
   throw AppError.forbidden();
 }
 
@@ -23,8 +24,10 @@ function decodeCursor(cursor: string): { at: Date; id: string } {
 
 /** Reads and read-state for one person, always within (their mess, their role's audience). */
 export function createNotificationService(prisma: PrismaClient) {
+  /** A partner sees only notifications addressed to them; the other audiences share theirs (recipient null). */
+  const mineOnly = (audience: Audience, userId: string) => (audience === "DELIVERY_PARTNER" ? { recipientUserId: userId } : {});
   const unreadCount = (messId: string, audience: Audience, userId: string) =>
-    prisma.notification.count({ where: { messId, audience, reads: { none: { userId } } } });
+    prisma.notification.count({ where: { messId, audience, ...mineOnly(audience, userId), reads: { none: { userId } } } });
 
   return {
     async list(tenant: TenantContext, userId: string, q: NotificationQuery): Promise<NotificationListResponse> {
@@ -34,6 +37,7 @@ export function createNotificationService(prisma: PrismaClient) {
         where: {
           messId: tenant.messId,
           audience,
+          ...mineOnly(audience, userId),
           ...(cursor ? { OR: [{ createdAt: { lt: cursor.at } }, { createdAt: cursor.at, id: { lt: cursor.id } }] } : {}),
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -60,7 +64,7 @@ export function createNotificationService(prisma: PrismaClient) {
     async markRead(tenant: TenantContext, userId: string, input: MarkNotificationsReadRequest): Promise<{ unread: number }> {
       const audience = audienceOf(tenant);
       const mine = await prisma.notification.findMany({
-        where: { messId: tenant.messId, audience, reads: { none: { userId } }, ...(input.ids ? { id: { in: input.ids } } : {}) },
+        where: { messId: tenant.messId, audience, ...mineOnly(audience, userId), reads: { none: { userId } }, ...(input.ids ? { id: { in: input.ids } } : {}) },
         select: { id: true },
       });
       if (mine.length > 0) await prisma.notificationRead.createMany({ data: mine.map((n) => ({ notificationId: n.id, userId })), skipDuplicates: true });
