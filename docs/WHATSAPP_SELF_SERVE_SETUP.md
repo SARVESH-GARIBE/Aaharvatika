@@ -39,9 +39,29 @@ If `WHATSAPP_APP_ID` or `WHATSAPP_ES_CONFIG_ID` is missing, the dashboard says "
 2. Facebook Login for Business: enable Client OAuth login, Web OAuth login, Enforce HTTPS, Embedded Browser OAuth Login, Login with the JavaScript SDK.
 3. Add the dashboard's HTTPS host to **Allowed domains** and **Valid OAuth redirect URIs**.
 4. Create an Embedded Signup configuration (from the WhatsApp Embedded Signup template). Its ID is `WHATSAPP_ES_CONFIG_ID`. App ID and App Secret come from App settings, Basic.
-5. Webhooks: callback URL `/api/v1/whatsapp/webhook` on the backend, verify token = `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, subscribe the `messages` field.
+5. Webhooks: callback URL `/api/v1/whatsapp/webhook` on the backend, verify token = `WHATSAPP_WEBHOOK_VERIFY_TOKEN`. Subscribe all four fields the code handles (`backend/src/modules/whatsapp/webhook.ts`):
+
+   | Field | What the server does with it |
+   |---|---|
+   | `messages` | Incoming messages and delivery status updates: student and owner commands, replies, send results |
+   | `account_update` | Meta removing our access to a business account marks that Mess's connection "Reconnect needed". Meta's Embedded Signup page also says to be subscribed to `account_update` |
+   | `account_offboarded` | Handled the same way as a removal of access |
+   | `message_template_status_update` | Keeps the approval state of message templates current |
+
+   Without `account_update` and `account_offboarded` the server cannot learn that access was removed, and a dead connection keeps showing as connected until the next health check. Meta's Embedded Signup pages name only `account_update` as required; the other three are subscribed because the code reads them.
 6. Permissions `whatsapp_business_management` and `whatsapp_business_messaging` need advanced access (App Review).
 7. For customers other than your own team: Business Verification, Tech Provider status, App Live mode. In Development mode only app admins, developers and testers can complete the flow. Meta limits new accounts per week until verification is complete.
+
+## 3b. Embedded Signup version (checked against Meta's pages on 2026-12-29)
+
+Sources: Meta for Developers, WhatsApp Embedded Signup, "Implementation" and "Versions" pages.
+
+- Meta lists **v5** as the latest version (released 2026-10-20). v2 and v3 are deprecated.
+- The browser code sends **no `version`**. Meta states that a launch with no version, or an invalid one, is served as **v4**. So this implementation runs as **v4**, not the latest. It has not been moved to v5; that needs `extras.version` and a separate review, because v5 turns WhatsApp Business app onboarding on by default.
+- The launch call matches Meta's sample: `config_id`, `response_type: "code"`, `override_default_response_type: true` and `extras: { setup: {} }`. The code is read from `authResponse.code`; Meta says it is valid for 5 minutes.
+- **Not confirmed for v4:** our `extras` also carries `features: [{ name: "whatsapp_business_app_onboarding", enabled: false }]`. Meta documents that exact entry for v5. For v4 its page lists the feature type but shows no `features` array example. It also says `sessionInfoVersion` is "not an input" for v5 and does not say whether v4 needs it, and this code does not send it. **Do not describe this integration as "verified v4 compatible"** until the launch configuration has been checked in Meta's dashboard (App Dashboard, WhatsApp, Embedded Signup Builder, "Check a launch config") and one real signup has completed.
+- Events Meta documents: `FINISH`, `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`, `CANCEL` and `ERROR`. The code handles all four, and also `FINISH_ONLY_WABA` (answered with "No phone number was added"), which is not described on the pages that were read.
+- The permissions the login configuration must contain were not stated on those pages. Select the WhatsApp products in the Facebook Login for Business configuration and keep `whatsapp_business_management` and `whatsapp_business_messaging` (needed by the server calls).
 
 ## 4. Not confirmed in Meta's documentation (verify before relying on it)
 
@@ -65,4 +85,17 @@ If `WHATSAPP_APP_ID` or `WHATSAPP_ES_CONFIG_ID` is missing, the dashboard says "
 - The Embedded Signup configuration ID (exists only in Meta's dashboard) and the matching Render variables.
 - Meta Live mode, App Review, Business Verification and Tech Provider status for outside customers.
 - Eligibility of any specific existing number, which only Meta can confirm.
-- Production still runs older code, and no deploy or migration was done. This work adds no database migration.
+- Production still runs older code, and no deploy or migration was done.
+
+## 7. Database migrations
+
+**This change ships no migration.** It adds no table, column or constraint and changes no Prisma schema. Production's `whatsapp_connections` table already has every column it uses.
+
+Two migrations exist on another, unmerged branch (`feature/whatsapp-self-serve-onboarding`) and are **not part of this change**:
+
+| Migration | What it does | Belongs to |
+|---|---|---|
+| `20270110090000_whatsapp_driver_trip_notices` | Adds three delivery-partner topics to the `whatsapp_owner_messages` topic check | WhatsApp trip notices for delivery partners |
+| `20270111090000_whatsapp_link_failure_replies` | Makes `link_id` optional, adds `to_phone`, allows two LINK-failure topics | Replies to a failed `LINK <code>` |
+
+Neither is needed for self-service Embedded Signup. If that work is released later, apply them first (they are additive), record `SELECT count(*) FROM whatsapp_owner_messages` before and after, and take a backup.
