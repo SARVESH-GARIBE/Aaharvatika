@@ -41,7 +41,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
       // Ask for location first: a trip that cannot be seen is better started knowingly than silently.
       await requestTrackingPermissions();
       await start.mutateAsync();
-      await tracking.turnOn();
+      await tracking.turnOn(true);
     } catch (e) {
       fail(e);
     }
@@ -82,7 +82,7 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
           stale={stale}
           needsLogin={tracking.status.needsLogin}
           tripActive={trip.status === "ACTIVE"}
-          onTurnOn={() => void tracking.turnOn()}
+          onTurnOn={() => void tracking.turnOn(true)}
           onSync={() => void tracking.syncNow()}
         />
 

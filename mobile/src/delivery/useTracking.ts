@@ -29,8 +29,9 @@ export function useTracking(messId: string, tripId: string, tripStatus: string |
     await refresh();
   }, [refresh]);
 
-  const turnOn = useCallback(async (): Promise<TrackingMode> => {
-    const mode = await startTracking(messId, tripId);
+  /** `fresh`: the partner pressed a button (so the one-time notification question may be asked); false on an automatic restart. */
+  const turnOn = useCallback(async (fresh = false): Promise<TrackingMode> => {
+    const mode = await startTracking(messId, tripId, { fresh });
     setRefused(mode === "denied" || mode === "services-off" ? mode : null);
     await refresh();
     return mode;

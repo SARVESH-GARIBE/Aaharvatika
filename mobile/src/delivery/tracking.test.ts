@@ -115,3 +115,38 @@ describe("wording and staleness", () => {
     expect(isStaleFix(now - 121_000, now)).toBe(true);
   });
 });
+
+describe("the one-time notification question (Android 13+)", () => {
+  const rn = jest.requireActual("react-native") as { Platform: { OS: string; Version: number | string }; PermissionsAndroid: { check: jest.Mock; request: jest.Mock } };
+  const Platform = rn.Platform;
+  const original = { os: Platform.OS, version: Platform.Version };
+  afterEach(() => {
+    Platform.OS = original.os;
+    Platform.Version = original.version;
+    jest.restoreAllMocks();
+  });
+  const stub = (granted: boolean) => {
+    Platform.OS = "android";
+    Platform.Version = 34;
+    const check = jest.spyOn(rn.PermissionsAndroid, "check").mockResolvedValue(granted);
+    const request = jest.spyOn(rn.PermissionsAndroid, "request").mockResolvedValue("denied" as never);
+    return { check, request };
+  };
+
+  it("is asked when the partner starts sharing, once, and a refusal does not stop tracking", async () => {
+    const { request } = stub(false);
+    expect(await startTracking(MESS, TRIP, { fresh: true })).toBe("background");
+    expect(request).toHaveBeenCalledWith("android.permission.POST_NOTIFICATIONS");
+  });
+  it("is not asked again when already allowed", async () => {
+    const { request } = stub(true);
+    await startTracking(MESS, TRIP, { fresh: true });
+    expect(request).not.toHaveBeenCalled();
+  });
+  it("is never asked on an automatic restart", async () => {
+    const { check, request } = stub(false);
+    await startTracking(MESS, TRIP);
+    expect(check).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+});

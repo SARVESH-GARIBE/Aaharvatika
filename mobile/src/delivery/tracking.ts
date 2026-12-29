@@ -1,6 +1,6 @@
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
-import { Linking } from "react-native";
+import { Linking, PermissionsAndroid, Platform } from "react-native";
 import { flushQueue, recordFixes } from "./tracking-core";
 import { clearSession, locked, newSession, readSession, writeSession } from "./tracking-store";
 import type { RawFix } from "./location-queue";
@@ -64,15 +64,32 @@ export async function handleLocations(locations: readonly Location.LocationObjec
 }
 
 /**
+ * Android 13+ hides the "sharing your location" notice of a running trip unless notifications are allowed. It is asked
+ * only when the partner presses a button to start sharing (never on an automatic restart), and the answer never blocks
+ * the trip: after a refusal Android does not ask again, and tracking still runs (the service stays listed in the
+ * system's "active apps").
+ */
+async function askToShowNotification(): Promise<void> {
+  if (Platform.OS !== "android" || Number(Platform.Version) < 33) return;
+  try {
+    const name = "android.permission.POST_NOTIFICATIONS" as const;
+    if (!(await PermissionsAndroid.check(name))) await PermissionsAndroid.request(name);
+  } catch {
+    // The notice is a courtesy; the trip does not depend on it.
+  }
+}
+
+/**
  * Starts tracking a running trip. Returns the mode actually achieved; never throws for a refusal.
  * The foreground-service notification ("Aaharvatika is sharing your location for this delivery") is what keeps
  * Android from stopping the app while the screen is off. It is a requirement of the system, not decoration.
  */
-export async function startTracking(messId: string, tripId: string): Promise<TrackingMode> {
+export async function startTracking(messId: string, tripId: string, options: { fresh?: boolean } = {}): Promise<TrackingMode> {
   if (!(await Location.hasServicesEnabledAsync())) return "services-off";
   let perm = await getPermissionState();
   if (!perm.foreground) perm = await requestTrackingPermissions();
   if (!perm.foreground) return "denied";
+  if (options.fresh) await askToShowNotification();
 
   await locked(async () => {
     const existing = await readSession();

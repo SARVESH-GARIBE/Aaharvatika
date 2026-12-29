@@ -143,5 +143,11 @@ describe("android permissions in the generated configuration", () => {
     expect(options("expo-location")["isAndroidBackgroundLocationEnabled"]).toBe(false);
     expect(options("expo-location")["isAndroidForegroundServiceEnabled"]).toBe(true);
   });
-  it("blocks the overlay permission as well", () => expect(cfg.android?.blockedPermissions).toContain("android.permission.SYSTEM_ALERT_WINDOW"));
+  it("blocks the overlay, vibrate, Wi-Fi state and boot permissions that nothing here uses", () =>
+    expect(cfg.android?.blockedPermissions).toEqual(expect.arrayContaining(["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.VIBRATE", "android.permission.ACCESS_WIFI_STATE", "android.permission.RECEIVE_BOOT_COMPLETED"])));
+  it("never blocks the camera or the network-state permission the app uses", () => {
+    expect(cfg.android?.blockedPermissions).not.toContain("android.permission.CAMERA");
+    expect(cfg.android?.blockedPermissions).not.toContain("android.permission.ACCESS_NETWORK_STATE");
+    expect(cfg.android?.blockedPermissions).not.toContain("android.permission.INTERNET");
+  });
 });
