@@ -149,7 +149,7 @@ function TrackingCard(props: { trackingText: string; tone: "success" | "warning"
       {props.pending > 0 ? <Text style={s.muted}>{`${plural(props.pending, "position")} waiting to be sent`}</Text> : null}
       {props.stale ? <Text style={s.warn}>No new GPS position for a while. Check that location is on and you have a clear sky view.</Text> : null}
       {props.needsLogin ? <Text style={s.warn}>Your sign-in has expired, so positions are not being sent. Sign out and sign in again; nothing saved is lost.</Text> : null}
-      {props.mode === "foreground-only" ? <Text style={s.muted}>Keep this screen open. To share with the screen off, set Location to “Allow all the time” in phone settings.</Text> : null}
+      {props.mode === "foreground-only" ? <Text style={s.muted}>Keep this screen open. Android did not allow sharing with the screen off; check that Aaharvatika is not restricted in battery settings.</Text> : null}
       {denied ? <Button label="Open phone settings" variant="secondary" onPress={() => void openPhoneSettings()} /> : null}
       {props.tripActive && props.mode === "off" ? <Button label="Share my location" onPress={props.onTurnOn} /> : null}
       {props.pending > 0 && props.online ? <Button label="Send now" variant="secondary" onPress={props.onSync} /> : null}

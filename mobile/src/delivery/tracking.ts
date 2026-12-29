@@ -11,36 +11,36 @@ export const LOCATION_TASK = "aaharvatika-delivery-location";
 export type TrackingMode =
   /** No trip is being tracked. */
   | "off"
-  /** The system is giving this app fixes even with the screen off (needs "Allow all the time" and the notification). */
+  /** The location foreground service is running: Android keeps giving this app fixes with the screen off or the app minimized. */
   | "background"
-  /** Fixes only while the app is on screen: the partner did not allow background location. */
+  /** Fixes only while the app is on screen: Android did not let the foreground service start. */
   | "foreground-only"
   /** Location permission is denied (or was taken back). */
   | "denied"
   /** Location is switched off on the phone. */
   | "services-off";
 
+/**
+ * Only "while using the app" location is asked for. The app does NOT declare or request ACCESS_BACKGROUND_LOCATION:
+ * a location foreground service (with its visible notification), started while the app is on screen, keeps the
+ * while-in-use grant alive after the app is minimized or the screen is locked. expo-location documents this
+ * ("a user-initiated foreground service ... does NOT require the background location permission"). See
+ * docs/ANDROID_PERMISSIONS_AUDIT.md. Calling the background-permission functions on a build without the permission
+ * in its manifest throws, so they must not be called here.
+ */
 export interface PermissionState {
   foreground: boolean;
-  background: boolean;
   canAskAgain: boolean;
 }
 
 export async function getPermissionState(): Promise<PermissionState> {
   const fg = await Location.getForegroundPermissionsAsync();
-  const bg = fg.granted ? await Location.getBackgroundPermissionsAsync() : { granted: false };
-  return { foreground: fg.granted, background: bg.granted, canAskAgain: fg.canAskAgain };
+  return { foreground: fg.granted, canAskAgain: fg.canAskAgain };
 }
 
-/**
- * Android asks in two steps: "while using the app" first, then (a separate system screen) "all the time". Background
- * tracking is only attempted when both are granted; the partner can still work with the first.
- */
 export async function requestTrackingPermissions(): Promise<PermissionState> {
   const fg = await Location.requestForegroundPermissionsAsync();
-  if (!fg.granted) return { foreground: false, background: false, canAskAgain: fg.canAskAgain };
-  const bg = await Location.requestBackgroundPermissionsAsync();
-  return { foreground: true, background: bg.granted, canAskAgain: fg.canAskAgain };
+  return { foreground: fg.granted, canAskAgain: fg.canAskAgain };
 }
 
 export const openPhoneSettings = () => Linking.openSettings();
@@ -80,7 +80,7 @@ export async function startTracking(messId: string, tripId: string): Promise<Tra
     if (!existing || existing.tripId !== tripId || existing.messId !== messId) await writeSession(newSession(messId, tripId));
   });
 
-  if (perm.background) {
+  {
     try {
       if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) {
         await Location.startLocationUpdatesAsync(LOCATION_TASK, {
@@ -99,7 +99,8 @@ export async function startTracking(messId: string, tripId: string): Promise<Tra
       await stopForegroundWatcher();
       return "background";
     } catch {
-      // Falls through to the foreground-only mode below, and says so to the partner.
+      // Android refused to start the service (for example the app was not on screen): fall back to the foreground-only
+      // mode below, and say so to the partner.
     }
   }
   await startForegroundWatcher();
@@ -155,7 +156,7 @@ export async function readTrackingStatus(tripId?: string): Promise<TrackingStatu
   const perm = await getPermissionState();
   if (!perm.foreground) return { mode: "denied", ...base };
   const started = await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false);
-  return { mode: started && perm.background ? "background" : "foreground-only", ...base };
+  return { mode: started ? "background" : "foreground-only", ...base };
 }
 
 /** Plain-language status for the partner. */

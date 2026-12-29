@@ -17,18 +17,27 @@ beforeEach(async () => {
 });
 
 describe("starting tracking", () => {
-  it("uses the background task with a foreground-service notification when 'all the time' is allowed", async () => {
+  it("uses the location foreground service (with its notification) on 'while using the app' alone, and never touches background permission", async () => {
     expect(await startTracking(MESS, TRIP)).toBe("background");
     const [task, options] = location.startLocationUpdatesAsync.mock.calls[0] as unknown as [string, { foregroundService: { notificationTitle: string } }];
     expect(task).toBe(LOCATION_TASK);
     expect(options.foregroundService.notificationTitle).toBeTruthy();
     expect(location.watchPositionAsync).not.toHaveBeenCalled();
+    // The manifest has no ACCESS_BACKGROUND_LOCATION, so expo-location would throw if these were called.
+    expect(location.requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
+    expect(location.getBackgroundPermissionsAsync).not.toHaveBeenCalled();
   });
-  it("falls back to foreground-only, and says so, when background location is refused", async () => {
+  it("starts the foreground service even when a background grant would have been refused (it is never asked for)", async () => {
     location.getBackgroundPermissionsAsync.mockImplementation(async () => ({ granted: false }));
-    expect(await startTracking(MESS, TRIP)).toBe("foreground-only");
-    expect(location.startLocationUpdatesAsync).not.toHaveBeenCalled();
-    expect(location.watchPositionAsync).toHaveBeenCalled();
+    location.requestBackgroundPermissionsAsync.mockImplementation(async () => ({ granted: false }));
+    expect(await startTracking(MESS, TRIP)).toBe("background");
+    expect(location.startLocationUpdatesAsync).toHaveBeenCalled();
+  });
+  it("asks for 'while using the app' only", async () => {
+    location.getForegroundPermissionsAsync.mockImplementation(async () => ({ granted: false, canAskAgain: true }));
+    await startTracking(MESS, TRIP);
+    expect(location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(location.requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
   });
   it("falls back to foreground-only when the system refuses to start the background service", async () => {
     location.startLocationUpdatesAsync.mockRejectedValueOnce(new Error("not allowed") as never);

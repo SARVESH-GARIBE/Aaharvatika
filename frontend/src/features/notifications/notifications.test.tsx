@@ -179,6 +179,38 @@ describe("notifications", () => {
     expect(JSON.stringify(api.calls)).not.toContain(MESS_K);
   });
 
+  describe("kitchen staff: Kitchen QR notification → Kitchen QR page", () => {
+    const qrNote = n({ id: "0190ffff-0000-7000-8000-0000000000aa", kind: "kitchen_qr_shared", severity: "INFO", important: true, title: "Kitchen QR ready", body: "Your Messwala has generated a Kitchen QR. Open it to view and print.", link: "/kitchen/qr" });
+    const kitchenWorld = (items: NotificationView[]) => {
+      vi.stubGlobal("EventSource", FakeEventSource);
+      const api = signedIn([membership({ messId: MESS_K, role: "KITCHEN_STAFF", messName: "Kitchen Mess" })]);
+      api.on("GET", "/kitchen/notifications", ok(page(items)));
+      api.on("POST", "/kitchen/notifications/read", ok({ unread: 0 }));
+      api.on("GET", "/kitchen/kitchen-qr", ok({ messName: "Kitchen Mess", qr: { id: "q1", token: "AbCdEfGhIjKlMnOpQrStUv", createdAt: "2027-01-05T00:00:00Z" } }));
+      return api;
+    };
+
+    it("tapping it in the bell, from another kitchen page, marks it read and opens the QR", async () => {
+      const api = kitchenWorld([qrNote]);
+      const { user } = renderApp("/kitchen/collect");
+      await user.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+      await user.click(within(screen.getByRole("dialog", { name: "Notifications" })).getByRole("button", { name: /Kitchen QR ready/ }));
+      await waitFor(() => expect(currentUrl()).toBe("/kitchen/qr"));
+      expect(await screen.findByAltText("Kitchen QR code for Kitchen Mess")).toBeTruthy();
+      expect(api.callsTo("POST", "/kitchen/notifications/read")[0]?.body).toEqual({ ids: [qrNote.id] });
+      expect(JSON.stringify(api.calls)).not.toContain(MESS_K); // the kitchen path never carries a mess id
+    });
+
+    it("tapping it in the notification centre, opened cold, goes to the same QR page", async () => {
+      kitchenWorld([qrNote]);
+      const { user } = renderApp("/kitchen/notifications");
+      await screen.findByRole("heading", { name: "Notifications", level: 1 });
+      await user.click((await screen.findAllByRole("button", { name: /Kitchen QR ready/ }))[0]!);
+      await waitFor(() => expect(currentUrl()).toBe("/kitchen/qr"));
+      expect(await screen.findByAltText("Kitchen QR code for Kitchen Mess")).toBeTruthy();
+    });
+  });
+
   it("formats counts and times compactly", () => {
     expect([badgeText(3), badgeText(100)]).toEqual(["3", "99+"]);
     const now = new Date(2026, 11, 10, 15, 0);

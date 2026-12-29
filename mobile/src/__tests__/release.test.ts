@@ -113,3 +113,19 @@ describe("over-the-air updates", () => {
     expect(cfg.extra).toEqual({ eas: { projectId: "c12268af-9717-4a94-b73c-01faa9c2f62b" } });
   });
 });
+
+describe("Android permissions", () => {
+  const cfg = buildConfig({});
+  const location = (cfg.plugins ?? []).find((p) => Array.isArray(p) && p[0] === "expo-location") as [string, Record<string, unknown>] | undefined;
+
+  it("declares only location (while in use), the location foreground service and notifications", () => {
+    expect([...(cfg.android?.permissions ?? [])].sort()).toEqual(["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_LOCATION", "POST_NOTIFICATIONS"]);
+  });
+  it("does not request background location or the camera, in the permission list or the plugins", () => {
+    expect(cfg.android?.permissions).not.toContain("ACCESS_BACKGROUND_LOCATION");
+    expect(cfg.android?.permissions).not.toContain("CAMERA");
+    expect(location?.[1]["isAndroidBackgroundLocationEnabled"]).toBe(false);
+    expect(location?.[1]["isAndroidForegroundServiceEnabled"]).toBe(true);
+    expect(JSON.stringify(cfg.plugins)).not.toContain("expo-camera");
+  });
+});

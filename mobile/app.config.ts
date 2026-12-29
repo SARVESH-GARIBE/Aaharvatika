@@ -56,17 +56,19 @@ export function buildConfig(env: Env): ExpoConfig {
       icon: "./assets/icon.png",
       adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", backgroundColor: "#FAF4E6" },
       allowBackup: false,
-      // Delivery partners share their position while a trip runs. Background location and the foreground-service
-      // notification are what let Android keep sending it with the screen off. Declared here, asked of the partner at
-      // run time, and only for a running trip.
+      // Delivery partners share their position while a trip runs. A location foreground service (with its visible
+      // notification), started while the app is on screen, is what lets Android keep sending it with the screen off.
+      // ACCESS_BACKGROUND_LOCATION is deliberately NOT declared: see docs/ANDROID_PERMISSIONS_AUDIT.md.
       permissions: [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION",
         "POST_NOTIFICATIONS",
       ],
+      // Added to every Expo app by default and not needed here: the overlay permission is for the dev menu, and the
+      // app reads and writes no shared storage (the Kitchen QR PDF goes through the share sheet from the cache).
+      blockedPermissions: ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"],
     },
     plugins: [
       "expo-status-bar",
@@ -76,7 +78,7 @@ export function buildConfig(env: Env): ExpoConfig {
         {
           locationAlwaysAndWhenInUsePermission: "Aaharvatika shares your position with the mess and the students waiting for a delivery, only while a trip is running.",
           locationWhenInUsePermission: "Aaharvatika shows your position on the delivery map and shares it while a trip is running.",
-          isAndroidBackgroundLocationEnabled: true,
+          isAndroidBackgroundLocationEnabled: false,
           isAndroidForegroundServiceEnabled: true,
         },
       ],

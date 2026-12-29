@@ -17,7 +17,7 @@ export function NotificationsScreen({ scope }: { scope: NotificationScope }) {
   const items = list.data?.items ?? [];
   const open = (id: string, link: string | null, read: boolean) => {
     if (!read) mark.mutate({ ids: [id] });
-    const to = screenFor(link);
+    const to = screenFor(link, scope);
     if (to) router.push(to as never);
   };
   return (
@@ -33,7 +33,7 @@ export function NotificationsScreen({ scope }: { scope: NotificationScope }) {
             {!n.read ? <Pill text="New" tone={TONE[n.severity]} /> : null}
           </View>
           {n.body ? <Body>{n.body}</Body> : null}
-          {screenFor(n.link) ? <Button label="Open" variant="secondary" onPress={() => open(n.id, n.link, n.read)} /> : n.read ? null : <Button label="Mark read" variant="secondary" onPress={() => mark.mutate({ ids: [n.id] })} />}
+          {screenFor(n.link, scope) ? <Button label="Open" variant="secondary" onPress={() => open(n.id, n.link, n.read)} /> : n.read ? null : <Button label="Mark read" variant="secondary" onPress={() => mark.mutate({ ids: [n.id] })} />}
         </Card>
       ))}
     </ScrollView>
