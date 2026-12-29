@@ -85,11 +85,16 @@ const signupConfig: ConnectionConfig | null =
       }
     : null;
 
-// Say plainly why the dashboard's "Connect WhatsApp Business" button is missing. Names only: never a value.
+// Say plainly whether the dashboard's "Connect WhatsApp Business" button is on, and why not. Names only: never a value.
+// Messaging itself (webhook, sending, existing connections) does not depend on any of this.
 {
-  const missing = (["WHATSAPP_APP_ID", "WHATSAPP_ES_CONFIG_ID", "WHATSAPP_TOKEN_KEYS"] as const).filter((k) => !env[k]);
-  if (missing.length > 0 && env.WHATSAPP_PROVIDER === "meta") logger.warn({ missing }, "WhatsApp self-service connection is OFF: messwalas cannot connect their own number until these are set");
-  else if (env.WHATSAPP_PROVIDER !== "meta") logger.info("WhatsApp self-service connection is OFF: WHATSAPP_PROVIDER is not meta");
+  if (env.WHATSAPP_PROVIDER !== "meta") logger.info("WhatsApp self-service connection is OFF: WHATSAPP_PROVIDER is not meta");
+  else if (!env.WHATSAPP_ES_CONFIG_ID) logger.warn({ missing: ["WHATSAPP_ES_CONFIG_ID"] }, "WhatsApp Embedded Signup is disabled because WHATSAPP_ES_CONFIG_ID is missing: existing WhatsApp messaging is unaffected, but messwalas cannot connect a new number yet");
+  else {
+    const missing = (["WHATSAPP_APP_ID", "WHATSAPP_TOKEN_KEYS"] as const).filter((k) => !env[k]);
+    if (missing.length > 0) logger.warn({ missing }, "WhatsApp Embedded Signup is disabled: these are not set");
+    else logger.info("WhatsApp Embedded Signup is enabled");
+  }
 }
 
 const agentModel = env.AI_AGENT_ENABLED === "true" && env.GEMINI_API_KEY ? createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) : null;

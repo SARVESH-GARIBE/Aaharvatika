@@ -130,12 +130,20 @@ const envSchema = z.object({
     const keys = parseUpiKeys(env.UPI_ENCRYPTION_KEYS);
     if ("problem" in keys) ctx.addIssue({ code: "custom", message: keys.problem, path: ["UPI_ENCRYPTION_KEYS"] });
   }
+  // Messaging (the webhook, outgoing messages, existing connections) needs only the Meta provider settings below.
+  // Embedded Signup (messwalas connecting NEW numbers themselves) is OPTIONAL and is switched on only when the app id,
+  // the configuration id and the token keys are all present. The configuration id comes from Meta's Embedded Signup
+  // setup, which can lag behind the rest: without it the server must still start, with signup off (see server.ts).
   // TOKEN_KEYS alone is valid: numbers are then connected by the operator only (scripts/whatsapp-connect-number.ts).
-  const button = ["WHATSAPP_APP_ID", "WHATSAPP_ES_CONFIG_ID"] as const;
-  if (button.some((key) => env[key])) {
-    for (const key of [...button, "WHATSAPP_TOKEN_KEYS"] as const) if (!env[key]) ctx.addIssue({ code: "custom", message: "is required to connect WhatsApp numbers", path: [key] });
+  // An app id without a configuration id is valid too (signup stays off). A configuration id needs the app id, and
+  // either needs the keys, because a token received from Meta must be stored encrypted.
+  if (env.WHATSAPP_ES_CONFIG_ID && !env.WHATSAPP_APP_ID) {
+    ctx.addIssue({ code: "custom", message: "needs WHATSAPP_APP_ID to connect WhatsApp numbers", path: ["WHATSAPP_APP_ID"] });
   }
-  if ((env.WHATSAPP_TOKEN_KEYS || button.some((key) => env[key])) && env.WHATSAPP_PROVIDER !== "meta") {
+  if ((env.WHATSAPP_APP_ID || env.WHATSAPP_ES_CONFIG_ID) && !env.WHATSAPP_TOKEN_KEYS) {
+    ctx.addIssue({ code: "custom", message: "is required to connect WhatsApp numbers", path: ["WHATSAPP_TOKEN_KEYS"] });
+  }
+  if ((env.WHATSAPP_TOKEN_KEYS || env.WHATSAPP_APP_ID || env.WHATSAPP_ES_CONFIG_ID) && env.WHATSAPP_PROVIDER !== "meta") {
     ctx.addIssue({ code: "custom", message: "must be meta when WhatsApp numbers can be connected", path: ["WHATSAPP_PROVIDER"] });
   }
   if (env.WHATSAPP_TOKEN_KEYS !== undefined) {

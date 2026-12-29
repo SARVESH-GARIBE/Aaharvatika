@@ -766,3 +766,50 @@ describe("secrets in the logs", () => {
     for (const secret of [A.code, "135790", "246810", "112233", A.token]) expect(log).not.toContain(secret);
   });
 });
+
+describe("with and without the Embedded Signup configuration id", () => {
+  const VERIFY = "connections-verify-token-01";
+  const rebuild = (signup: typeof config) => {
+    config = signup;
+    hook = buildTestApp({ prisma, config: { whatsappSignup: config, whatsappWebhook: { appSecret: APP_SECRET, verifyToken: VERIFY } } });
+  };
+  const handshake = () => request(hook.app).get("/api/v1/whatsapp/webhook").query({ "hub.mode": "subscribe", "hub.verify_token": VERIFY, "hub.challenge": "echo-me" });
+
+  /** Everything that is NOT onboarding: existing connections, the webhook, student commands and sending. */
+  async function messagingWorks() {
+    expect((await handshake()).text).toBe("echo-me");
+    expect((await request(hook.app).get("/api/v1/whatsapp/webhook").query({ "hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "x" })).status).toBe(403);
+    expect((await as(hook.app, w.boss).get(url(w.messA))).body.connection).toMatchObject({ status: "CONNECTED", displayPhoneNumber: A.display });
+    calls = [];
+    expect((await webhook(A.phone, RAVI, "help")).status).toBe(200);
+    await webhook(B.phone, RAVI, "dues"); // another mess's number: still nothing
+    await dispatch();
+    expect(sent()).toEqual([{ from: A.phone, token: A.token, to: RAVI.slice(1) }]);
+  }
+
+  it("signup ON (app id and configuration id): the button is offered, connecting works, messaging works", async () => {
+    await bothConnected();
+    expect((await as(hook.app, w.boss).get(url(w.messA))).body.signup).toEqual({ appId: "999999", configId: "888888", graphVersion: "v23.0" });
+    await messagingWorks();
+    expect((await connect(w.boss, w.messA, A)).status).toBe(201);
+  });
+
+  it("signup OFF (no configuration id): existing connections keep receiving and sending, and connecting says it is unavailable", async () => {
+    await bothConnected();
+    const { configId: _omit, ...withoutConfigId } = config;
+    rebuild(withoutConfigId);
+    expect((await as(hook.app, w.boss).get(url(w.messA))).body.signup).toBeNull();
+    await messagingWorks();
+
+    const stored = await prisma.whatsAppConnection.findMany({ where: { disconnectedAt: null }, select: { messId: true } });
+    const attempt = await connect(w.boss, w.messA, A);
+    expect(attempt.status).toBe(503);
+    expect(attempt.body.error.code).toBe("WHATSAPP_SIGNUP_UNAVAILABLE");
+    // Nothing was asked of Meta, and no connection changed.
+    expect(calls.filter((c) => !c.path.endsWith("/messages"))).toEqual([]);
+    expect(await prisma.whatsAppConnection.findMany({ where: { disconnectedAt: null }, select: { messId: true } })).toEqual(stored);
+    // Still the messwala's own mess only, and still signed in.
+    expect((await connect(w.bossB, w.messA, A)).status).toBeGreaterThanOrEqual(403);
+    expect((await request(hook.app).post(url(w.messA)).send({})).status).toBe(401);
+  });
+});

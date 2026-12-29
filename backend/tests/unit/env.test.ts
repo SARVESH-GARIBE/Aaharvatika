@@ -129,8 +129,36 @@ describe("WhatsApp Embedded Signup variables", () => {
 
   it("accepts token keys alone, and wants the button's variables together with a valid key", () => {
     expect(parseEnv({ ...meta, WHATSAPP_TOKEN_KEYS: signup.WHATSAPP_TOKEN_KEYS }).WHATSAPP_TOKEN_KEYS).toBeDefined();
-    for (const name of Object.keys(signup)) expect(() => parseEnv({ ...meta, ...signup, [name]: undefined })).toThrow(/WHATSAPP/);
+    for (const name of ["WHATSAPP_APP_ID", "WHATSAPP_TOKEN_KEYS"]) expect(() => parseEnv({ ...meta, ...signup, [name]: undefined })).toThrow(/WHATSAPP/);
     expect(() => parseEnv({ DATABASE_URL: SECRET_URL, ...signup })).toThrow(/WHATSAPP/);
     expect(() => parseEnv({ ...meta, ...signup, WHATSAPP_TOKEN_KEYS: "1:too-short" })).toThrow(/WHATSAPP_TOKEN_KEYS/);
+  });
+
+  it("starts with messaging on and Embedded Signup off when only the configuration id is missing", () => {
+    const { WHATSAPP_ES_CONFIG_ID: _omit, ...withoutConfig } = signup;
+    const env = parseEnv({ ...meta, ...withoutConfig });
+    expect(env.WHATSAPP_PROVIDER).toBe("meta");
+    expect(env.WHATSAPP_APP_SECRET).toBe("a".repeat(32));
+    expect(env.WHATSAPP_WEBHOOK_VERIFY_TOKEN).toBe("v".repeat(32));
+    expect(env.WHATSAPP_APP_ID).toBe("123456789");
+    expect(env.WHATSAPP_TOKEN_KEYS).toBe(signup.WHATSAPP_TOKEN_KEYS);
+    expect(env.WHATSAPP_ES_CONFIG_ID).toBeUndefined();
+    // An empty value (NAME=) counts as not set.
+    expect(parseEnv({ ...meta, ...withoutConfig, WHATSAPP_ES_CONFIG_ID: "" }).WHATSAPP_ES_CONFIG_ID).toBeUndefined();
+  });
+
+  it("still validates what is set: the meta provider's secrets, the app id, the keys, and a configuration id without them", () => {
+    const { WHATSAPP_ES_CONFIG_ID: _omit, ...withoutConfig } = signup;
+    expect(() => parseEnv({ ...meta, ...withoutConfig, WHATSAPP_APP_SECRET: undefined })).toThrow(/WHATSAPP_APP_SECRET/);
+    expect(() => parseEnv({ ...meta, ...withoutConfig, WHATSAPP_WEBHOOK_VERIFY_TOKEN: undefined })).toThrow(/WHATSAPP_WEBHOOK_VERIFY_TOKEN/);
+    expect(() => parseEnv({ ...meta, ...withoutConfig, WHATSAPP_APP_ID: "not-numeric" })).toThrow(/WHATSAPP_APP_ID/);
+    expect(() => parseEnv({ ...meta, ...withoutConfig, WHATSAPP_TOKEN_KEYS: undefined })).toThrow(/WHATSAPP_TOKEN_KEYS/);
+    expect(() => parseEnv({ ...meta, WHATSAPP_ES_CONFIG_ID: "987654321", WHATSAPP_TOKEN_KEYS: signup.WHATSAPP_TOKEN_KEYS })).toThrow(/WHATSAPP_APP_ID/);
+    expect(() => parseEnv({ ...meta, WHATSAPP_PROVIDER: "mock", ...withoutConfig })).toThrow(/WHATSAPP_PROVIDER/);
+  });
+
+  it("with all of them set, signup is configured as before", () => {
+    const env = parseEnv({ ...meta, ...signup });
+    expect([env.WHATSAPP_APP_ID, env.WHATSAPP_ES_CONFIG_ID]).toEqual(["123456789", "987654321"]);
   });
 });
