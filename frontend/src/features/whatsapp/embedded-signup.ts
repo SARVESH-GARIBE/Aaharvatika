@@ -100,8 +100,13 @@ export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promi
       clearTimeout(timer);
       timer = setTimeout(() => fail("Meta didn't finish. Please connect again."), SECOND_HALF_MS);
     };
+    // The popup's window is not handed to us by Meta's SDK, so the first accepted message names it and the rest must match.
+    let popup: MessageEventSource | null = null;
     function onMessage(event: MessageEvent) {
       if (!fromFacebook(event.origin)) return;
+      // Real messages come from another window. One with no source, or one our own page sent to itself, is not from Meta's popup.
+      if (!event.source || event.source === window) return;
+      if (popup && event.source !== popup) return;
       let message: SignupEvent;
       try {
         message = (typeof event.data === "string" ? JSON.parse(event.data) : event.data) as SignupEvent;
@@ -109,6 +114,7 @@ export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promi
         return; // the SDK's own messages are not JSON
       }
       if (message?.type !== "WA_EMBEDDED_SIGNUP") return;
+      popup ??= event.source;
       if (message.event === "CANCEL") return fail("The Meta window was closed before you finished.");
       if (message.event === "ERROR") return fail("Meta reported a problem. Please try again.");
       if (message.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING") {

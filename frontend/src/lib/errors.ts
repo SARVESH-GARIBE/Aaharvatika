@@ -144,6 +144,8 @@ const KNOWN: Record<string, string> = {
   // WhatsApp number connection
   WHATSAPP_SIGNUP_UNAVAILABLE: "Connecting WhatsApp is not set up on this server yet.",
   WHATSAPP_NUMBER_IN_USE: "This WhatsApp number is already connected to another mess.",
+  WHATSAPP_NUMBER_MISMATCH: "The number you chose in Meta is not the number you entered. Connect again and choose the same number.",
+  WHATSAPP_NOT_CONNECTED: "Connect your WhatsApp Business number first.",
   WHATSAPP_NUMBER_NOT_FOUND: "We couldn't find that number. Please connect again.",
   META_CODE_REJECTED: "That took too long. Please connect again.",
   META_ACCOUNT_REFUSED: "Meta didn't give permission. Please connect again and approve.",

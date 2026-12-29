@@ -216,13 +216,28 @@ describe("switches", () => {
   it("can be turned on by the messwala only, and is off for a new mess", async () => {
     await prisma.mess.updateMany({ data: { assistantEnabled: false } });
     const url = `/api/v1/messes/${w.messA}/whatsapp-agent`;
-    const app = buildTestApp({ prisma, agentModel: fakeModel(sensible).model }).app;
-    expect((await as(app, w.boss).get(url)).body).toMatchObject({ enabled: false, available: true, limits: { perMessPerDay: 300 }, today: { messages: 0, tokens: 0 } });
+    const app = buildTestApp({ prisma, agentModel: fakeModel(sensible).model, config: { whatsappDeliveryEnabled: true } }).app; // a mess with a connected number
+    expect((await as(app, w.boss).get(url)).body).toMatchObject({ enabled: false, available: true, connected: true, limits: { perMessPerDay: 300 }, today: { messages: 0, tokens: 0 } });
     for (const who of [w.kitchen, w.bossB]) expect((await as(app, who).put(url, { enabled: true })).status).toBeGreaterThanOrEqual(403);
     expect((await as(app, w.boss).put(url, { enabled: true, messId: w.messB })).status).toBe(400);
     expect((await as(app, w.boss).put(url, { enabled: true })).body).toMatchObject({ enabled: true, available: true });
     expect(await prisma.mess.findMany({ where: { assistantEnabled: true }, select: { id: true } })).toEqual([{ id: w.messA }]);
     expect((await as(w.server, w.boss).get(url)).body).toMatchObject({ enabled: true, available: false });
+  });
+
+  it("cannot be turned on until the mess has a WhatsApp Business connection, but can always be turned off", async () => {
+    await prisma.mess.updateMany({ data: { assistantEnabled: false } });
+    const url = `/api/v1/messes/${w.messA}/whatsapp-agent`;
+    const notConnected = buildTestApp({ prisma, agentModel: fakeModel(sensible).model }).app;
+    expect((await as(notConnected, w.boss).get(url)).body).toMatchObject({ enabled: false, connected: false });
+    const refused = await as(notConnected, w.boss).put(url, { enabled: true });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe("WHATSAPP_NOT_CONNECTED");
+    expect(await prisma.mess.findUniqueOrThrow({ where: { id: w.messA }, select: { assistantEnabled: true } })).toEqual({ assistantEnabled: false });
+    expect(await prisma.auditLog.count({ where: { action: "whatsapp.agent_switched" } })).toBe(0);
+    // Already on (it was connected earlier, then the number went away): turning it OFF is never blocked.
+    await prisma.mess.update({ where: { id: w.messA }, data: { assistantEnabled: true } });
+    expect((await as(notConnected, w.boss).put(url, { enabled: false })).body).toMatchObject({ enabled: false, connected: false });
   });
 });
 

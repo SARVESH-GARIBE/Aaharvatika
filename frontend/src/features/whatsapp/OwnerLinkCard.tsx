@@ -41,9 +41,20 @@ export function OwnerLinkCard({ staff = false }: { staff?: boolean } = {}) {
             {staff ? "Link your phone, then send PRESENT to mark yourself present or ATTENDANCE to see your own attendance." : <>Ask about today&apos;s meals, attendance, payments, dues, a student, the menu or low stock from your own phone. You can also record stock used
             or decide a shortage: nothing changes until you reply YES with the code sent to you.</>}
           </p>
-          {!q.data.deliveryEnabled ? <p className="text-xs text-amber-800">WhatsApp is not connected yet, so answers cannot be sent.</p> : null}
+          {q.data.linked && !q.data.deliveryEnabled ? (
+            <Alert tone="warning" title="Your assistant is paused">
+              {staff ? "Your mess's WhatsApp Business number is not connected, so messages to the assistant are not answered." : "Your WhatsApp Business number is not connected, so the assistant cannot answer. Connect it above and it works again with the same linked phone."}
+            </Alert>
+          ) : null}
+          {!q.data.linked && !q.data.deliveryEnabled ? (
+            <Alert tone="info" title="Connect your WhatsApp Business number first">
+              {staff
+                ? "Your mess has not connected its WhatsApp Business number yet, so a link code cannot be made."
+                : "The assistant answers from your mess's WhatsApp Business number, so connect it above first. Then you can link your own personal WhatsApp here."}
+            </Alert>
+          ) : null}
 
-          {code ? (
+          {code && q.data.deliveryEnabled ? (
             <div role="status" className="rounded-md border border-brand-200 bg-brand-50 px-4 py-3">
               <p className="font-medium">Send this message from your phone to your mess&apos;s connected WhatsApp number. It is shown only once.</p>
               <p className="my-2 font-mono text-2xl font-semibold tracking-widest" aria-label="Link message">
@@ -54,7 +65,7 @@ export function OwnerLinkCard({ staff = false }: { staff?: boolean } = {}) {
           ) : null}
 
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" disabled={actions.makeCode.isPending} onClick={() => actions.makeCode.mutate()}>
+            <Button variant="primary" disabled={actions.makeCode.isPending || !q.data.deliveryEnabled} onClick={() => actions.makeCode.mutate()}>
               {q.data.linked ? "Link a different number" : "Create link code"}
             </Button>
             {q.data.linked ? <Button onClick={() => setConfirmUnlink(true)}>Unlink this number</Button> : null}

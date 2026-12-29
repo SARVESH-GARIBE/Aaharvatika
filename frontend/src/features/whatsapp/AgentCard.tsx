@@ -24,11 +24,11 @@ export function AgentCard({ messId, canManage }: { messId: string; canManage: bo
       {s ? (
         <div className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={s.enabled && s.available ? "success" : s.enabled ? "warning" : "neutral"}>
-              {s.enabled && s.available ? "On" : s.enabled ? "On, but unavailable" : "Off"}
+            <Badge tone={s.enabled && s.available && s.connected ? "success" : s.enabled ? "warning" : "neutral"}>
+              {s.enabled && !s.connected ? "On, but paused" : s.enabled && s.available ? "On" : s.enabled ? "On, but unavailable" : "Off"}
             </Badge>
             {canManage ? (
-              <Button role="switch" aria-checked={s.enabled} aria-label="AI replies for this mess" variant={s.enabled ? "secondary" : "primary"} disabled={set.isPending} onClick={() => set.mutate(!s.enabled)}>
+              <Button role="switch" aria-checked={s.enabled} aria-label="AI replies for this mess" variant={s.enabled ? "secondary" : "primary"} disabled={set.isPending || (!s.enabled && !s.connected)} onClick={() => set.mutate(!s.enabled)}>
                 {s.enabled ? "Turn off" : "Turn on"}
               </Button>
             ) : null}
@@ -37,6 +37,9 @@ export function AgentCard({ messId, canManage }: { messId: string; canManage: bo
             Lets people ask questions in their own words. The AI only picks which answer to give; the answer itself comes from your records. Keyword
             commands (MENU, DUES, HELP…) work whether this is on or off.
           </p>
+          {!s.connected ? (
+            <p className="text-amber-800">Connect your WhatsApp Business number above before turning on AI replies. They are sent from that number.</p>
+          ) : null}
           {!s.available ? <p className="text-amber-800">AI replies are switched off on the server, so only keyword commands are answered for now.</p> : null}
           {set.isError ? <p className="text-red-800">{describeError(set.error).message}</p> : null}
           <dl className="grid grid-cols-2 gap-3">
