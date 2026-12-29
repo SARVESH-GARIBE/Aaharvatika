@@ -23,6 +23,13 @@ export class ApiError extends Error {
 /** A request that has not answered in this long is given up (a phone on a bad connection otherwise waits forever). */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+/**
+ * Reading a photo (receipt, register page, payment proof) runs a text-recognition engine on the server, which allows itself
+ * 45 seconds per pass and may try a turned or straightened copy. Giving up at 30 seconds abandoned work the server was still
+ * doing and made every retry queue behind it.
+ */
+export const READ_PHOTO_TIMEOUT_MS = 120_000;
+
 export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
@@ -31,6 +38,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Extra headers (e.g. an Idempotency-Key for billing writes). */
   headers?: Record<string, string>;
+  /** Give up after this long. Defaults to REQUEST_TIMEOUT_MS; a request the server legitimately works on for longer (reading a photo) asks for more. */
+  timeoutMs?: number;
 }
 
 export function buildUrl(base: string, path: string, query: RequestOptions["query"]): string {
@@ -47,7 +56,7 @@ interface ErrorBody {
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, query, signal, headers } = options;
+  const { method = "GET", body, query, signal, headers, timeoutMs = REQUEST_TIMEOUT_MS } = options;
   let response: Response;
   // Our own controller carries the timeout; the caller's signal (react-query cancelling a request) is forwarded to it.
   const controller = new AbortController();
@@ -55,7 +64,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  }, timeoutMs);
   const forward = () => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();

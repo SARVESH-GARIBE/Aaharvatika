@@ -1,15 +1,15 @@
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text } from "react-native";
 import { useRouter } from "expo-router";
 import { EXPENSE_LIMITS, type ReceiptScanResponse } from "@aaharvatika/shared";
-import { describeError } from "../lib/errors";
 import { useActiveMess } from "../mess/ActiveMess";
 import { ImageSource, type PickedImage } from "../ocr/ImageSource";
+import { ScanProgress } from "../ocr/ScanProgress";
 import { Body, Button, Card } from "../ui/components";
 import { colors, space } from "../ui/theme";
 import { ExpenseForm } from "./ExpenseForm";
 import { useCreateExpense, useScanReceipt } from "./expenses.queries";
-import { formFromDraft, scanHeadline, scanNotes } from "./view";
+import { formFromDraft, scanFailure, scanHeadline, scanNotes } from "./view";
 
 /**
  * Photograph or choose a receipt, let the server read it, then REVIEW what it read in an editable form. The reading is only
@@ -26,6 +26,7 @@ export default function ReceiptScanScreen() {
   const [fresh, setFresh] = useState(0);
 
   function send(image: PickedImage) {
+    if (scan.isPending) return; // a second tap never sends a second copy
     setPhoto(image);
     scan.mutate(image, { onSuccess: (r) => setResult(r) });
   }
@@ -53,6 +54,7 @@ export default function ReceiptScanScreen() {
             <Button label="Open the saved expense" variant="secondary" onPress={() => router.replace({ pathname: "/expenses/[expenseId]", params: { expenseId: result.duplicateExpenseId! } })} />
           </Card>
         ) : null}
+        {result.status !== "OK" && photo ? <Button label="Read the same photo again" onPress={() => { setResult(null); send(photo); }} /> : null}
         <Button label="Take the photo again" variant="secondary" onPress={again} />
         <ExpenseForm
           key={result.receiptId}
@@ -70,21 +72,13 @@ export default function ReceiptScanScreen() {
     );
   }
 
-  if (scan.isPending) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, backgroundColor: colors.canvas }}>
-        <ActivityIndicator color={colors.brand600} size="large" />
-        <Text style={{ color: colors.charcoal, fontWeight: "600" }}>Reading the receipt…</Text>
-        <Text style={{ color: colors.muted }}>This can take up to half a minute.</Text>
-      </View>
-    );
-  }
+  if (scan.isPending) return <ScanProgress what="receipt" />;
 
   return (
     <ScrollView {...page}>
       {scan.isError ? (
         <Card title="The receipt was not sent">
-          <Body tone="error">{describeError(scan.error).message}</Body>
+          <Body tone="error">{scanFailure(scan.error)}</Body>
           {photo ? <Button label="Send the same photo again" onPress={() => send(photo)} /> : null}
         </Card>
       ) : null}

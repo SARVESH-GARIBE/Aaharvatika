@@ -16,6 +16,8 @@ import {
   type ReceiptScanResponse,
   GSTIN_PATTERN,
 } from "@aaharvatika/shared";
+import { ApiError } from "../api/client";
+import { describeError } from "../lib/errors";
 import { formatPaise } from "../lib/format";
 
 export interface LineForm {
@@ -220,4 +222,19 @@ export const isCategory = (v: string): v is ExpenseCategory => (EXPENSE_CATEGORI
 export function money(paise: number, currency: ExpenseCurrency): string {
   if (currency === "INR") return formatPaise(paise);
   return `${(paise / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+}
+
+/**
+ * Why a photo could not be read, in words that say what to do next. The photo is still on the screen's side, so every
+ * answer ends with sending the same one again (or a new one when the photo itself is the problem).
+ */
+export function scanFailure(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "TIMEOUT") return "Reading the receipt took too long. The server may be busy or the connection slow. Send the same photo again.";
+    if (error.code === "NETWORK_ERROR") return "The receipt was not sent: the phone could not reach the server. Check your internet connection, then send the same photo again.";
+    if (error.code === "IMAGE_TOO_LARGE") return "The photo is too large. Take a new one a little further away, or choose a smaller photo.";
+    if (error.code === "INVALID_IMAGE") return "That file could not be opened as a photo. Use a JPEG, PNG, WebP or HEIC picture, or take a new photo.";
+    if (error.code === "OCR_BUSY") return "The server is busy reading other receipts. Wait a moment, then send the same photo again.";
+  }
+  return describeError(error).message;
 }

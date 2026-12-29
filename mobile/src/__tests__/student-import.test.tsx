@@ -2,7 +2,7 @@ import { fireEvent, waitFor } from "@testing-library/react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
 import { tree } from "../test/tree";
 import { installFakeApi, messwalaMe } from "../test/fake-api";
-import { files, imagePicker, resetCameraMocks, sharing } from "../test/native-mocks";
+import { files, imagePicker, picked, resetCameraMocks, sharing } from "../test/native-mocks";
 
 beforeAll(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = "http://t.local/api/v1";
@@ -124,7 +124,7 @@ describe("scan a student register page", () => {
   });
 
   it("works from the gallery", async () => {
-    imagePicker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ base64: "R0FMTEVSWQ==" }] });
+    imagePicker.launchImageLibraryAsync.mockResolvedValue(picked("R0FMTEVSWQ==") as never);
     const api = installFakeApi({ ...me, ...students, "POST /messes/m1/student-import/preview": preview([row(1)]) } as never);
     await renderRouter(tree, { initialUrl: "/students/import" });
     await fireEvent.press(await screen.findByText("Choose from gallery"));

@@ -78,3 +78,19 @@ describe("checks on a model's answer", () => {
     expect(await structureWithModel(bad as never, text)).toBeNull();
   });
 });
+
+describe("receipt parser: a bill with no Total line (gas, service slips)", () => {
+  it.each([
+    ["Amount Paid  ₹ 2,150.00", 215000],
+    ["Amt Received Rs. 1,25,000.50", 12500050],
+    ["Total Paid 840.00", 84000],
+  ])("takes the amount paid from %s", (line, expected) => expect(read(`Date: 02/12/2026\n${line}`).totalPaise).toBe(expected));
+
+  it("still prefers a real total over the amount paid", () => {
+    expect(read("GRAND TOTAL 900.00\nAmount Paid 1000.00").totalPaise).toBe(90000);
+    expect(read("TOTAL 900.00\nAmount Paid 1000.00").totalPaise).toBe(90000);
+  });
+  it("does not take cash handed over or change as the total", () => {
+    expect(read("Cash Tendered 1000.00\nChange 100.00").totalPaise).toBeNull();
+  });
+});

@@ -31,7 +31,7 @@ export const camera = {
   request: jest.fn(async () => ({ granted: true })),
   onScan: null as null | ((e: { data: string }) => void),
   /** What CameraView.takePictureAsync answers (a base64 JPEG), for document scanning. */
-  takePicture: jest.fn(async (_options?: unknown): Promise<{ base64?: string } | undefined> => ({ base64: "AAAA" })),
+  takePicture: jest.fn(async (_options?: unknown): Promise<{ base64?: string; uri?: string; width?: number; height?: number } | undefined> => shot("AAAA")),
   scan(data: string) {
     camera.onScan?.({ data });
   },
@@ -41,8 +41,51 @@ export function resetCameraMocks() {
   camera.onScan = null;
   camera.request.mockClear();
   camera.takePicture.mockReset();
-  camera.takePicture.mockImplementation(async () => ({ base64: "AAAA" }));
+  camera.takePicture.mockImplementation(async () => shot("AAAA"));
+  manipulator.calls.length = 0;
+  manipulator.fail = false;
+  photos.clear();
 }
+
+/** expo-image-manipulator: shrinks a photo "file" and encodes it. The text each fake file encodes to is set with shot() / asset(). */
+export const photos = new Map<string, string>();
+export const manipulator = { calls: [] as { uri: string; resize: { width?: number; height?: number } | null; compress: number | null }[], fail: false };
+let photoCount = 0;
+/** A camera picture: a file of the given size that encodes to `base64`. (`base64` is also returned, as a payment-proof photo wants it.) */
+export function shot(base64: string, width = 4000, height = 3000) {
+  const uri = `file:///cache/photo-${++photoCount}.jpg`;
+  photos.set(uri, base64);
+  return { uri, width, height, base64 };
+}
+/** What the gallery returns when the person picks a photo of the given size. */
+export const picked = (base64: string, width = 4000, height = 3000) => ({ canceled: false, assets: [{ uri: shot(base64, width, height).uri, width, height }] });
+export const fakeManipulator = {
+  ImageManipulator: {
+    manipulate(uri: string) {
+      const call = { uri, resize: null as { width?: number; height?: number } | null, compress: null as number | null };
+      manipulator.calls.push(call);
+      const context = {
+        resize(size: { width?: number; height?: number }) {
+          call.resize = size;
+          return context;
+        },
+        async renderAsync() {
+          if (manipulator.fail) throw new Error("cannot decode");
+          return {
+            width: 1,
+            height: 1,
+            async saveAsync(options: { compress?: number }) {
+              call.compress = options.compress ?? null;
+              return { uri, width: 1, height: 1, base64: photos.get(uri) ?? "AAAA" };
+            },
+          };
+        },
+      };
+      return context;
+    },
+  },
+  SaveFormat: { JPEG: "jpeg", PNG: "png" },
+};
 
 /** expo-image-picker: the gallery returns whatever the test sets. */
 export const imagePicker = {

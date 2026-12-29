@@ -6,12 +6,12 @@ import type {
   StudentImportRow,
   StudentImportRowInput,
 } from "@aaharvatika/shared";
-import { api } from "../api/client";
+import { api, READ_PHOTO_TIMEOUT_MS } from "../api/client";
 
 const base = (messId: string) => `/messes/${encodeURIComponent(messId)}/student-import`;
 
 /** Reads a photo of a registration page into rows to check. Writes nothing. */
-export const previewImport = (messId: string, body: { fileName: string; data: string }) => api<StudentImportPreviewResponse>(`${base(messId)}/preview`, { method: "POST", body });
+export const previewImport = (messId: string, body: { fileName: string; data: string }) => api<StudentImportPreviewResponse>(`${base(messId)}/preview`, { method: "POST", body, timeoutMs: READ_PHOTO_TIMEOUT_MS });
 /** The same checks on rows the person has edited. Writes nothing. */
 export const checkImport = (messId: string, body: StudentImportConfirmRequest) => api<StudentImportCheckResponse>(`${base(messId)}/check`, { method: "POST", body });
 /** Checks the rows once more and enrols the ready ones. Only called after the person has confirmed. */

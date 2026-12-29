@@ -27,5 +27,6 @@ jest.mock("expo-camera", () => {
 
 // Photos, files and sharing: fakes the tests can drive (see src/test/native-mocks.ts).
 jest.mock("expo-image-picker", () => require("./src/test/native-mocks").imagePicker);
+jest.mock("expo-image-manipulator", () => require("./src/test/native-mocks").fakeManipulator);
 jest.mock("expo-sharing", () => require("./src/test/native-mocks").sharing);
 jest.mock("expo-file-system", () => require("./src/test/native-mocks").fileSystem);

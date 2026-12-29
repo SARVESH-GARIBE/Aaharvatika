@@ -1,8 +1,9 @@
+import { Linking } from "react-native";
 import { fireEvent, waitFor } from "@testing-library/react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
 import { tree } from "../test/tree";
 import { installFakeApi, messwalaMe } from "../test/fake-api";
-import { files, imagePicker, resetCameraMocks, sharing, camera } from "../test/native-mocks";
+import { files, imagePicker, manipulator, picked, resetCameraMocks, sharing, shot, camera } from "../test/native-mocks";
 
 beforeAll(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = "http://t.local/api/v1";
@@ -263,7 +264,7 @@ describe("receipt OCR", () => {
   });
 
   it("reads a gallery photo the same way", async () => {
-    imagePicker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ base64: "QkJCQg==" }] });
+    imagePicker.launchImageLibraryAsync.mockResolvedValue(picked("QkJCQg==") as never);
     const { calls } = installFakeApi({ ...base, "GET /messes/m1/expenses": list([]), "POST /messes/m1/expenses/receipts": scan() } as never);
     await renderRouter(tree, { initialUrl: "/expenses/scan" });
     await fireEvent.press(await screen.findByText("Choose from gallery"));
@@ -327,13 +328,78 @@ describe("receipt OCR", () => {
   });
 
   it("refuses an oversized photo before sending anything", async () => {
-    camera.takePicture.mockImplementation(async () => ({ base64: "A".repeat(5_700_000) }));
+    camera.takePicture.mockImplementation(async () => shot("A".repeat(5_700_000)));
     const { calls } = installFakeApi({ ...base, "GET /messes/m1/expenses": list([]) } as never);
     await renderRouter(tree, { initialUrl: "/expenses/scan" });
     await fireEvent.press(await screen.findByText("Take a photo"));
     await fireEvent.press(await screen.findByText("Take picture"));
     await screen.findByText(/too large/);
     expect(called(calls, "POST /messes/m1/expenses/receipts")).toBe(0);
+  });
+
+  it("shrinks the camera photo before sending it, and takes it without encoding the full-size original", async () => {
+    const { calls } = installFakeApi({ ...base, "GET /messes/m1/expenses": list([]), "POST /messes/m1/expenses/receipts": scan() } as never);
+    await renderRouter(tree, { initialUrl: "/expenses/scan" });
+    await fireEvent.press(await screen.findByText("Take a photo"));
+    await fireEvent.press(await screen.findByText("Take picture"));
+    await screen.findByText("Check what was read");
+    expect(camera.takePicture).toHaveBeenCalledWith(expect.objectContaining({ base64: false }));
+    expect(manipulator.calls).toHaveLength(1);
+    expect(manipulator.calls[0]).toMatchObject({ resize: { width: 2000 }, compress: 0.8 });
+    expect(body(calls, "POST /messes/m1/expenses/receipts").data).toBe("AAAA");
+  });
+
+  it("does not send a photo that could not be prepared, and says so", async () => {
+    manipulator.fail = true;
+    const { calls } = installFakeApi({ ...base, "GET /messes/m1/expenses": list([]) } as never);
+    await renderRouter(tree, { initialUrl: "/expenses/scan" });
+    await fireEvent.press(await screen.findByText("Take a photo"));
+    await fireEvent.press(await screen.findByText("Take picture"));
+    await screen.findByText(/could not be prepared/);
+    expect(called(calls, "POST /messes/m1/expenses/receipts")).toBe(0);
+  });
+
+  it("shows what is happening while the server reads, and nothing is saved meanwhile", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { calls } = installFakeApi({ ...base, "GET /messes/m1/expenses": list([]), "POST /messes/m1/expenses/receipts": async () => (await gate, scan()) } as never);
+    await renderRouter(tree, { initialUrl: "/expenses/scan" });
+    await fireEvent.press(await screen.findByText("Take a photo"));
+    await fireEvent.press(await screen.findByText("Take picture"));
+    expect(await screen.findByLabelText("Preparing receipt: done")).toBeTruthy();
+    expect(screen.getByLabelText("Uploading, reading and extracting details: in progress")).toBeTruthy();
+    expect(screen.getByLabelText("Ready for review: waiting")).toBeTruthy();
+    expect(called(calls, "POST /messes/m1/expenses/receipts")).toBe(1);
+    release();
+    await screen.findByText("Check what was read");
+    expect(called(calls, "POST /messes/m1/expenses")).toBe(0);
+  });
+
+  it("reads the same photo again, without another picture, when a reading fails", async () => {
+    let n = 0;
+    const { calls } = installFakeApi({
+      ...base,
+      "GET /messes/m1/expenses": list([]),
+      "POST /messes/m1/expenses/receipts": () => (++n === 1 ? scan({ status: "FAILED", draft: draft({ vendor: null, spentOn: null, totalPaise: null, lines: [], check: [] }) }) : scan()),
+    } as never);
+    await renderRouter(tree, { initialUrl: "/expenses/scan" });
+    await fireEvent.press(await screen.findByText("Take a photo"));
+    await fireEvent.press(await screen.findByText("Take picture"));
+    await screen.findByText("Could not read the receipt");
+    await fireEvent.press(screen.getByText("Read the same photo again"));
+    await screen.findByText("Check what was read");
+    expect(calls.filter((c) => c.key === "POST /messes/m1/expenses/receipts")).toHaveLength(2);
+    expect(camera.takePicture).toHaveBeenCalledTimes(1);
+    expect(called(calls, "POST /messes/m1/expenses")).toBe(0);
+  });
+
+  it("offers no re-read after a good reading", async () => {
+    installFakeApi({ ...base, "GET /messes/m1/expenses": list([]), "POST /messes/m1/expenses/receipts": scan() } as never);
+    await renderRouter(tree, { initialUrl: "/expenses/scan" });
+    await fireEvent.press(await screen.findByText("Take a photo"));
+    await fireEvent.press(await screen.findByText("Take picture"));
+    await screen.findByText("Check what was read");
+    expect(screen.queryByText("Read the same photo again")).toBeNull();
   });
 
   it("asks for the camera first, and offers the gallery when it is refused for good", async () => {
@@ -343,5 +409,19 @@ describe("receipt OCR", () => {
     await fireEvent.press(await screen.findByText("Take a photo"));
     await screen.findByText(/Camera access is off/);
     expect(screen.getByText("Choose from gallery")).toBeTruthy();
+    expect(screen.queryByText("Allow camera")).toBeNull(); // asking again would do nothing
+    const open = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined as never);
+    await fireEvent.press(screen.getByText("Open settings"));
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
+  });
+
+  it("asks in words, with a button, while the camera can still be asked for", async () => {
+    camera.permission = { granted: false, canAskAgain: true };
+    installFakeApi({ ...base, "GET /messes/m1/expenses": list([]) } as never);
+    await renderRouter(tree, { initialUrl: "/expenses/scan" });
+    await fireEvent.press(await screen.findByText("Take a photo"));
+    await screen.findByText("Allow camera");
+    expect(screen.queryByText("Open settings")).toBeNull();
   });
 });

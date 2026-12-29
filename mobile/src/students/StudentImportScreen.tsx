@@ -6,6 +6,8 @@ import { STUDENT_IMPORT, STUDENT_IMPORT_FIELDS, type StudentImportConfirmRespons
 import { describeError } from "../lib/errors";
 import { useActiveMess } from "../mess/ActiveMess";
 import { ImageSource, type PickedImage } from "../ocr/ImageSource";
+import { ScanProgress } from "../ocr/ScanProgress";
+import { scanFailure } from "../expenses/view";
 import { Body, Button, Card, Chip, Field, Pill, Sheet, TONE } from "../ui/components";
 import { colors, space } from "../ui/theme";
 import { checkImport, confirmImport, previewImport, toInput } from "./import.api";
@@ -105,21 +107,14 @@ export default function StudentImportScreen() {
     );
   }
 
-  if (preview.isPending) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, backgroundColor: colors.canvas }}>
-        <ActivityIndicator color={colors.brand600} size="large" />
-        <Text style={{ color: colors.charcoal, fontWeight: "600" }}>Reading the page…</Text>
-      </View>
-    );
-  }
+  if (preview.isPending) return <ScanProgress what="page" />;
 
   if (!rows) {
     return (
       <ScrollView {...page}>
         {preview.isError ? (
           <Card title="The page was not read">
-            <Body tone="error">{describeError(preview.error).message}</Body>
+            <Body tone="error">{scanFailure(preview.error)}</Body>
             {photo ? <Button label="Send the same photo again" onPress={() => send(photo)} /> : null}
           </Card>
         ) : null}

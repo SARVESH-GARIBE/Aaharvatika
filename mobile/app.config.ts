@@ -56,6 +56,10 @@ export function buildConfig(env: Env): ExpoConfig {
       icon: "./assets/icon.png",
       adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", backgroundColor: "#FAF4E6" },
       allowBackup: false,
+      // Permissions that Expo or libraries add on their own and this app never needs: the overlay permission is for the
+      // dev menu, and photos come from Android's system photo picker while exported files and the Kitchen QR PDF go to the
+      // app's cache and out through the share sheet, so no storage access is used.
+      blockedPermissions: ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"],
       // Delivery partners share their position while a trip runs. A location foreground service (with its visible
       // notification), started while the app is on screen, is what lets Android keep sending it with the screen off.
       // ACCESS_BACKGROUND_LOCATION is deliberately NOT declared: see docs/ANDROID_PERMISSIONS_AUDIT.md.
@@ -88,7 +92,9 @@ export function buildConfig(env: Env): ExpoConfig {
       // The camera scans students' meal passes, and photographs receipts and register pages. A photo is sent to be read and is never kept on the phone.
       ["expo-camera", { cameraPermission: "Aaharvatika uses the camera to scan students' meal passes and to photograph receipts and student registers.", recordAudioAndroid: false }],
       // Choosing a receipt or register photo from the gallery. Android's own photo picker gives the app only the photo chosen.
-      ["expo-image-picker", { photosPermission: "Aaharvatika reads only the receipt or register photo you choose.", cameraPermission: false, microphonePermission: false }],
+      // The camera permission is NOT switched off here: this plugin would otherwise strip CAMERA from the manifest and
+      // stop expo-camera (receipts, registers, meal passes) from ever being allowed. The microphone is never used.
+      ["expo-image-picker", { photosPermission: "Aaharvatika reads only the receipt or register photo you choose.", cameraPermission: "Aaharvatika uses the camera to scan students' meal passes and to photograph receipts and student registers.", microphonePermission: false }],
       // Sending an exported file (CSV, Excel, PDF) through Android's share sheet.
       "expo-sharing",
       ["expo-splash-screen", { image: "./assets/splash.png", imageWidth: 250, resizeMode: "contain", backgroundColor: "#FAF4E6" }],

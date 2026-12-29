@@ -53,6 +53,8 @@ const NOT_AN_ITEM = /total|\b[csi]?gst\b|gstin|\bvat\b|\btax\b|\bdate\b|\bbill\b
 const ITEM = new RegExp(String.raw`^(.*?[A-Za-z].*?)\s+(?:(\d{1,5}(?:\.\d{1,3})?)\s*(?:kgs?|g|gm|l|ltr|ml|pcs?|nos?|pkt)?\s*[x×@*]?\s+(?:rs\.?|₹|\$)?\s*(${MONEY})\s+)?(?:rs\.?|₹|\$)?\s*(${MONEY})\s*(?:/-)?$`, "i");
 
 const STRONG_TOTAL = /grand\s*total|net\s*(?:payable|amount|amt)|(?:amount|amt)\s*(?:payable|due)|bill\s*(?:amount|amt|total)|total\s*(?:amount|amt|payable|due)|round(?:ed)?\s*(?:off\s*)?total/i;
+/** The last resort for a bill with no "Total" line at all (a gas or service slip): the amount it says was paid. */
+const PAID_TOTAL = /(?:amount|amt)\s*(?:paid|received)|total\s*paid|paid\s*(?:amount|amt)/i;
 const NOT_THE_TOTAL = /sub\s*-?\s*total|total\s*(?:qty|quantity|items?|tax|gst|savings?|saved|discount)|(?:qty|items?)\s*total/i;
 /** A total must be a clean amount: "840 00" (decimal point lost) is unreadable, not ₹0. */
 function totalOf(line: string | undefined): number | null {
@@ -197,10 +199,10 @@ export function parseReceipt(text: string, gapBefore?: readonly boolean[]): Rece
   const repaired = spaced.map((l) => decimalComma(groupedThousands(l)) !== groupedThousands(l));
   const unread = new Set<ReceiptField>();
   const lines = printed.map((l) => l.replace(SIGN_BEFORE, "").replace(SIGN_AFTER, "").trim());
-  // A clearly named total beats a bare "Total"; within each, the last one wins (the bottom line).
+  // A clearly named total beats a bare "Total", which beats "Amount paid"; within each, the last one wins (the bottom line).
   let totalPaise: number | null = null;
   let totalAt = -1;
-  for (const pattern of [STRONG_TOTAL, /\btotal\b/i]) {
+  for (const pattern of [STRONG_TOTAL, /\btotal\b/i, PAID_TOTAL]) {
     const found = lines.flatMap((l, i) => (pattern.test(l) && !NOT_THE_TOTAL.test(l) ? [[i, totalNear(lines, i)] as const] : [])).filter((f): f is readonly [number, number] => f[1] !== null);
     if (found.length) {
       [totalAt, totalPaise] = found.at(-1)!;

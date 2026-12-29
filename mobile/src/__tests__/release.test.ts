@@ -114,18 +114,34 @@ describe("over-the-air updates", () => {
   });
 });
 
-describe("Android permissions", () => {
-  const cfg = buildConfig({});
-  const location = (cfg.plugins ?? []).find((p) => Array.isArray(p) && p[0] === "expo-location") as [string, Record<string, unknown>] | undefined;
+describe("android permissions in the generated configuration", () => {
+  const cfg = buildConfig(good);
+  const plugin = (name: string) => (cfg.plugins ?? []).find((p) => (Array.isArray(p) ? p[0] : p) === name);
+  const options = (name: string) => ((plugin(name) as unknown[] | undefined)?.[1] ?? {}) as Record<string, unknown>;
 
-  it("declares only location (while in use), the location foreground service and notifications", () => {
-    expect([...(cfg.android?.permissions ?? [])].sort()).toEqual(["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_LOCATION", "POST_NOTIFICATIONS"]);
+  it("keeps the camera available: the image picker plugin must not switch CAMERA off", () => {
+    expect(options("expo-image-picker").cameraPermission).not.toBe(false);
+    expect(typeof options("expo-image-picker").cameraPermission).toBe("string");
+    expect(typeof options("expo-camera").cameraPermission).toBe("string");
   });
-  it("does not request background location or the camera, in the permission list or the plugins", () => {
+  it("never asks for the microphone", () => {
+    expect(options("expo-camera").recordAudioAndroid).toBe(false);
+    expect(options("expo-image-picker").microphonePermission).toBe(false);
+  });
+  it("blocks the broad storage permissions that libraries add (the photo picker and the share sheet need none)", () => {
+    expect(cfg.android?.blockedPermissions).toEqual(expect.arrayContaining(["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]));
+    expect(cfg.android?.permissions).not.toEqual(expect.arrayContaining([expect.stringMatching(/EXTERNAL_STORAGE|READ_MEDIA|MANAGE_/)]));
+  });
+  it("declares only what the app uses: location (while in use) and its foreground service for delivery trips, and the trip notice", () => {
+    expect([...(cfg.android?.permissions ?? [])].sort()).toEqual(
+      ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_LOCATION", "POST_NOTIFICATIONS"].sort(),
+    );
+  });
+  it("keeps the app identity", () => expect(cfg.android?.package).toBe("com.aaharvatika.app"));
+  it("does not request background location, and keeps the location foreground service on", () => {
     expect(cfg.android?.permissions).not.toContain("ACCESS_BACKGROUND_LOCATION");
-    expect(cfg.android?.permissions).not.toContain("CAMERA");
-    expect(location?.[1]["isAndroidBackgroundLocationEnabled"]).toBe(false);
-    expect(location?.[1]["isAndroidForegroundServiceEnabled"]).toBe(true);
-    expect(JSON.stringify(cfg.plugins)).not.toContain("expo-camera");
+    expect(options("expo-location")["isAndroidBackgroundLocationEnabled"]).toBe(false);
+    expect(options("expo-location")["isAndroidForegroundServiceEnabled"]).toBe(true);
   });
+  it("blocks the overlay permission as well", () => expect(cfg.android?.blockedPermissions).toContain("android.permission.SYSTEM_ALERT_WINDOW"));
 });
