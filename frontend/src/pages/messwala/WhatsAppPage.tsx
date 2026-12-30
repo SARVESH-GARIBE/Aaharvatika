@@ -72,7 +72,7 @@ function Delivery({ messId, canManage }: { messId: string; canManage: boolean })
             </dl>
           </Section>
           <Section
-            title="Messages"
+            title="Sent messages"
             actions={FILTERS.map((f) => (
               <Button key={f.label} variant={filter === f.value ? "primary" : "secondary"} aria-pressed={filter === f.value} onClick={() => setFilter(f.value)}>
                 {f.label}

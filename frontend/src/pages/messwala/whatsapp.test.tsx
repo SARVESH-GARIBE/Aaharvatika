@@ -135,6 +135,7 @@ describe("the WhatsApp delivery page", () => {
     await waitFor(() => expect(list()).toHaveLength(1));
     expect(api.callsTo("GET", `/messes/${MESS_A}/whatsapp/messages`).at(-1)?.query).toEqual({ status: "problems" });
     // The navigation links here, under People.
-    expect(screen.getByRole("link", { name: "WhatsApp" }).getAttribute("href")).toBe(`/m/${MESS_A}/whatsapp`);
+    // The sidebar entry and the page tab.
+    for (const link of screen.getAllByRole("link", { name: "WhatsApp" })) expect(link.getAttribute("href")).toBe(`/m/${MESS_A}/whatsapp`);
   });
 });

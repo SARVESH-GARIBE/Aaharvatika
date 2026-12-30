@@ -43,7 +43,7 @@ function Inbox({ messId }: { messId: string }) {
   const chats = useWhatsAppChats(messId);
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="People" title="Messages" description={`Sent to your mess's WhatsApp number. Read-only, kept for ${WHATSAPP_CHAT_RETENTION_DAYS} days.`} />
+      <PageHeader eyebrow="People" title="Inbox" description={`Sent to your mess's WhatsApp number. Read-only, kept for ${WHATSAPP_CHAT_RETENTION_DAYS} days.`} />
       {chats.isPending ? (
         <ListSkeleton label="Loading messages…" rows={3} />
       ) : !chats.data ? (

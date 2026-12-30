@@ -38,7 +38,7 @@ export const en = {
   "nav.shortages": "Shortages",
   "nav.delivery": "Delivery",
   "nav.whatsapp": "WhatsApp",
-  "nav.messages": "Messages",
+  "nav.messages": "Inbox",
   "nav.staffAttendance": "Staff & attendance",
   "nav.staff": "Staff",
   "nav.attendance": "Attendance",
