@@ -286,6 +286,12 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       return inTx(async (tx, now) => {
         const isStaff = async () => (await tx.messMember.count({ where: { userId: actor.userId, role: { in: ["KITCHEN_STAFF", "DELIVERY_PARTNER"] }, deactivatedAt: null, mess: { status: { not: "SUSPENDED" } } } })) > 0;
         if ((await loadOwnerAccesses(tx, actor.userId)).length === 0 && !(await isStaff())) throw AppError.forbidden();
+        // The assistant answers from the mess's own WhatsApp Business number, so there is nothing to link a phone to until a
+        // number is connected. (A code made now would only be a code that cannot be used.)
+        const messes = await tx.messMember.findMany({ where: { userId: actor.userId, role: { in: ["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER"] }, deactivatedAt: null, mess: { status: { not: "SUSPENDED" } } }, select: { messId: true } });
+        if (!(await Promise.all(messes.map((m) => resolveDelivery(options.deliveryEnabled, m.messId)))).some(Boolean)) {
+          throw AppError.conflict("WHATSAPP_NOT_CONNECTED", "Connect your WhatsApp Business number first. The assistant replies from that number");
+        }
         const recent = await tx.whatsAppOwnerLinkCode.count({ where: { userId: actor.userId, createdAt: { gt: new Date(now.getTime() - 3_600_000) } } });
         if (recent >= WHATSAPP_OWNER_LINK_CODES_PER_HOUR) throw new AppError(429, "TOO_MANY_REQUESTS", "Too many link codes. Please try again later.");
         await tx.whatsAppOwnerLinkCode.updateMany({ where: { userId: actor.userId, usedAt: null, revokedAt: null }, data: { revokedAt: now } });

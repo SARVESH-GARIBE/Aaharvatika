@@ -72,10 +72,20 @@ describe("the messwala's own WhatsApp assistant card", () => {
     expect(within(card).queryByLabelText("Link message")).toBeNull();
   });
 
-  it("warns when no provider is connected", async () => {
-    page(status({ deliveryEnabled: false }));
+  it("says the assistant is paused when a linked phone has no connected business number", async () => {
+    page(status({ linked: true, phoneMasked: "+91 ••••• ••001", linkedAt: "2026-12-20T05:00:00Z", deliveryEnabled: false }));
     renderApp(`/m/${MESS_A}/whatsapp`);
     const card = await screen.findByRole("region", { name: "Your WhatsApp assistant" });
-    expect(await within(card).findByText(/WhatsApp is not connected yet, so answers cannot be sent/)).toBeTruthy();
+    expect(await within(card).findByText("Your assistant is paused")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Link a different number" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("is locked, with the reason, until the mess's WhatsApp Business number is connected", async () => {
+    const { api } = page(status({ deliveryEnabled: false }));
+    renderApp(`/m/${MESS_A}/whatsapp`);
+    const card = await screen.findByRole("region", { name: "Your WhatsApp assistant" });
+    expect(await within(card).findByText("Connect your WhatsApp Business number first")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Create link code" }).hasAttribute("disabled")).toBe(true);
+    expect(api.callsTo("POST", "/whatsapp/owner-link/code")).toHaveLength(0);
   });
 });

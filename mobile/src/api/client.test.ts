@@ -12,6 +12,12 @@ describe("buildUrl", () => {
 });
 
 describe("api", () => {
+  it("sends a change with nothing to say as JSON, which the server requires", async () => {
+    const { calls } = installFakeApi({ "POST /trips/t1/start": { body: {} } });
+    await api("/trips/t1/start", { method: "POST" });
+    expect(calls[0]!.init.body).toBe("{}");
+    expect((calls[0]!.init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+  });
   it("sends cookies and JSON, returns the body", async () => {
     const { fake } = installFakeApi({ "POST /x": { body: { ok: true } } });
     await expect(api("/x", { method: "POST", body: { a: 1 }, headers: { "Idempotency-Key": "k" } })).resolves.toEqual({ ok: true });

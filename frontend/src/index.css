@@ -261,25 +261,7 @@ select:disabled {
     background: #fff;
     box-shadow: var(--shadow-raised);
     position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-    opacity: 0;
-    translate: 0 -4px;
-    transition:
-      opacity 160ms var(--ease-soft),
-      translate 160ms var(--ease-soft),
-      overlay 160ms allow-discrete,
-      display 160ms allow-discrete;
-  }
-
-  ::picker(select):popover-open {
-    opacity: 1;
-    translate: 0 0;
-  }
-
-  @starting-style {
-    ::picker(select):popover-open {
-      opacity: 0;
-      translate: 0 -4px;
-    }
+    /* No fade-in here: the production build drops "::picker(select):popover-open", which left the menu invisible. */
   }
 
   select option {

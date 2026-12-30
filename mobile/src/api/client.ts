@@ -47,7 +47,9 @@ interface ErrorBody {
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, query, signal, headers } = options;
+  const { method = "GET", query, signal, headers } = options;
+  // The server refuses any change that is not sent as JSON (415), even one with nothing to say ("start this trip").
+  const body = options.body ?? (method === "GET" ? undefined : {});
   let response: Response;
   // Our own controller carries the timeout; the caller's signal (react-query cancelling a request) is forwarded to it.
   const controller = new AbortController();

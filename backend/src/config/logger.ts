@@ -18,6 +18,17 @@ export const SENSITIVE_KEYS = [
   "phone",
   "databaseUrl",
   "upiId",
+  // WhatsApp / Meta: the app secret and verify token, a stored (encrypted) access token and its cipher parts, any API key.
+  "appSecret",
+  "verifyToken",
+  "secret",
+  "apiKey",
+  "tokenCiphertext",
+  "tokenNonce",
+  "tokenTag",
+  // Embedded Signup: the one-time authorization code and the number's two-step verification PIN.
+  "code",
+  "pin",
 ];
 
 /**

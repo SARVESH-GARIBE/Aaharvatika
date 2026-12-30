@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cancelTrip, completeTrip, confirmStop, createTrip, getAddress, getTrip, listDelays, listPartners, listTrips, reopenTrip, setAddress } from "./deliveries.api";
+import { cancelTrip, completeTrip, confirmStop, createTrip, getAddress, getTrip, invitePartner, listDelays, listPartners, listTrips, reopenTrip, setAddress } from "./deliveries.api";
 
 const key = (messId: string) => ["mess", messId, "deliveries"] as const;
 /** An active trip's position moves, so the list and the open trip refresh themselves every 15 seconds. */
@@ -13,6 +13,7 @@ function useChange<V, R = unknown>(messId: string, fn: (v: V) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: key(messId) }) });
 }
+export const useInvitePartner = (messId: string) => useMutation({ mutationFn: (b: Parameters<typeof invitePartner>[1]) => invitePartner(messId, b) });
 export const useConfirmStop = (messId: string, tripId: string) => useChange(messId, (stopId: string) => confirmStop(messId, tripId, stopId));
 export const useCancelTrip = (messId: string, tripId: string) => useChange(messId, () => cancelTrip(messId, tripId));
 export const useCompleteTrip = (messId: string, tripId: string) => useChange(messId, () => completeTrip(messId, tripId));

@@ -8,6 +8,7 @@ const AGENT = `/messes/${MESS_A}/whatsapp-agent`;
 const status = (o: Partial<WhatsAppAgentStatusResponse> = {}): WhatsAppAgentStatusResponse => ({
   enabled: false,
   available: true,
+  connected: true,
   limits: { perSenderPerMinute: 5, perSenderPerDay: 40, perMessPerDay: 300, perMessTokensPerDay: 300_000 },
   today: { messages: 12, tokens: 4_500 },
   ...o,
@@ -36,6 +37,33 @@ describe("the mess's WhatsApp AI switch", () => {
     await user.click(toggle);
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
     expect(api.callsTo("PUT", AGENT).map((x) => x.body)).toEqual([{ enabled: true }]);
+  });
+
+  it("cannot be turned on before the WhatsApp Business number is connected, and says why", async () => {
+    const api = page(status({ connected: false }));
+    const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
+    const c = await card();
+    const toggle = await within(c).findByRole("switch", { name: "AI replies for this mess" });
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+    expect(within(c).getByText(/Connect your WhatsApp Business number above before turning on AI replies/)).toBeTruthy();
+    await user.click(toggle);
+    expect(api.callsTo("PUT", AGENT)).toHaveLength(0);
+  });
+
+  it("can still be turned off after the number goes away", async () => {
+    const api = page(status({ enabled: true, connected: false }));
+    api.on("PUT", AGENT, () => ok(status({ enabled: false, connected: false })));
+    const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
+    const toggle = await within(await card()).findByRole("switch");
+    expect(toggle.hasAttribute("disabled")).toBe(false);
+    await user.click(toggle);
+    await waitFor(() => expect(api.callsTo("PUT", AGENT).map((x) => x.body)).toEqual([{ enabled: false }]));
+  });
+
+  it("shows 'On, but paused' when the number is gone, and the switch can still turn it off", async () => {
+    page(status({ enabled: true, connected: false }));
+    renderApp(`/m/${MESS_A}/whatsapp`);
+    expect(await within(await card()).findByText("On, but paused")).toBeTruthy();
   });
 
   it("says when the server switch is off, and shows a refused change", async () => {

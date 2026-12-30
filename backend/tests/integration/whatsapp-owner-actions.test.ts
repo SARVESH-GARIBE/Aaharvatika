@@ -26,7 +26,7 @@ let t: Date;
 let seq = 0;
 let real = false; // the database refuses future-dated stock, so stock tests use the real clock
 const clock = () => (real ? new Date() : t);
-const owners = () => createOwnerService(prisma, { clock });
+const owners = () => createOwnerService(prisma, { clock, deliveryEnabled: true });
 const ask = (from: string, text: string, id?: string) => owners().handleInbound({ providerMessageId: id ?? `wamid.A-${++seq}`, from, text });
 const sent = () => mock.sent.filter((m) => m.kind === "OWNER_INFO") as Array<{ kind: "OWNER_INFO"; to: string; text: string }>;
 async function say(from: string, text: string) {
@@ -47,7 +47,7 @@ const reportShortage = (items = ["dal"]) => shortages().report(kitchenOf(w.messA
 const statusOf = async (id: string) => (await prisma.mealShortage.findUniqueOrThrow({ where: { id }, select: { status: true } })).status;
 
 beforeEach(async () => {
-  w = await buildWorld(prisma);
+  w = await buildWorld(prisma, { whatsappConnected: true });
   real = false;
   mock = createMockProvider();
   D = day(w.m(0), 10);
@@ -211,7 +211,7 @@ describe("model-assisted messages (Phase 2C)", () => {
   const req = (...requests: unknown[]) => JSON.stringify({ lang: "en", requests });
   const withModel = (reply: string) => {
     const generate = vi.fn(async () => ({ text: reply, inputTokens: 1, outputTokens: 1 }));
-    const svc = createOwnerService(prisma, { clock, intentResolver: createOwnerIntentModel({ model: { generate } }) });
+    const svc = createOwnerService(prisma, { clock, deliveryEnabled: true, intentResolver: createOwnerIntentModel({ model: { generate } }) });
     return { generate, svc };
   };
   const run = async (svc: ReturnType<typeof createOwnerService>, from: string, text: string) => {
@@ -303,7 +303,7 @@ describe("model-assisted messages (Phase 2C)", () => {
   });
 
   it("a failing or nonsense model is simply 'not understood'", async () => {
-    const down = createOwnerService(prisma, { clock, intentResolver: createOwnerIntentModel({ model: { generate: vi.fn().mockRejectedValue(new Error("down")) } }) });
+    const down = createOwnerService(prisma, { clock, deliveryEnabled: true, intentResolver: createOwnerIntentModel({ model: { generate: vi.fn().mockRejectedValue(new Error("down")) } }) });
     expect((await run(down, OWNER, "tell me how things are going today")).outcome).toBe("HELP_QUEUED");
     const junk = withModel("I cannot help with that");
     expect((await run(junk.svc, OWNER, "tell me how things are going today")).outcome).toBe("HELP_QUEUED");

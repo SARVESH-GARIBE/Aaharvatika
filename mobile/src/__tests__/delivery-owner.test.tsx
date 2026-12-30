@@ -1,8 +1,9 @@
 import { fireEvent, waitFor } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { Alert, Share } from "react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
 import { tree } from "../test/tree";
 import { installFakeApi, messwalaMe } from "../test/fake-api";
+import { resolveWebBase } from "../deliveries/invite-link";
 
 beforeAll(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = "http://t.local/api/v1";
@@ -56,9 +57,40 @@ describe("creating a trip", () => {
   });
 });
 
+describe("inviting a delivery partner", () => {
+  it("checks the details, creates the link and shares it", async () => {
+    const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+    const { calls } = installFakeApi({ ...me, "GET /messes/m1/today": todayR, "GET /messes/m1/delivery/trips": { body: { items: [] } }, "POST /messes/m1/staff-invitations": { status: 201, body: { id: "i1", token: "tok123", expiresAt: "" } } });
+    await renderRouter(tree, { initialUrl: "/deliveries" });
+    await fireEvent.press(await screen.findByText("Invite delivery partner"));
+    await fireEvent.press(await screen.findByText("Create invitation"));
+    expect(calls.some((c) => c.key === "POST /messes/m1/staff-invitations")).toBe(false);
+    await fireEvent.changeText(screen.getByLabelText("Name"), "Mohan");
+    await fireEvent.changeText(screen.getByLabelText("WhatsApp number"), "9876543210");
+    await fireEvent.press(screen.getByText("Create invitation"));
+    await fireEvent.press(await screen.findByText("Share link"));
+    expect(sent(calls, "POST /messes/m1/staff-invitations")).toMatchObject({ name: "Mohan", role: "DELIVERY_PARTNER" });
+    expect(share.mock.calls[0]![0]).toMatchObject({ message: expect.stringContaining("http://localhost:5173/join-staff/tok123") });
+    share.mockRestore();
+  });
+  it("builds the link for the hosted website, or the configured one", () => {
+    expect(resolveWebBase(undefined, "https://app.example.com/api/v1")).toBe("https://app.example.com");
+    expect(resolveWebBase("https://web.example.com/", "https://api.example.com/api/v1")).toBe("https://web.example.com");
+  });
+});
+
 describe("running trips", () => {
   const TRIP = "44444444-4444-4444-8444-444444444444";
   const trip = (over: Record<string, unknown> = {}) => ({ id: TRIP, partnerMemberId: "p1", partnerName: "Mohan", mealTypeId: null, serviceDate: "2026-12-25", status: "ACTIVE", startedAt: "", endedAt: null, completionReason: null, lastLocation: null, stops: [], ...over });
+  it("shows every partner who is out on one live map, marking an old position as last seen", async () => {
+    const at = (stale: boolean) => ({ latitude: 18.52, longitude: 73.85, accuracyM: 10, at: "", ageSeconds: stale ? 4000 : 5, stale });
+    const row = (over: Record<string, unknown>) => ({ ...trip(), stops: undefined, stopCount: 0, confirmedCount: 0, ...over });
+    installFakeApi({ ...me, "GET /messes/m1/today": todayR, "GET /messes/m1/delivery/trips": { body: { items: [row({ lastLocation: at(false) }), row({ id: S1, partnerName: "Meena", lastLocation: at(true) }), row({ id: S2, partnerName: "Anil", status: "COMPLETED" })] } } });
+    await renderRouter(tree, { initialUrl: "/deliveries" });
+    await screen.findByLabelText("Mohan, live position");
+    screen.getByLabelText("Meena, last seen position");
+    expect(screen.queryByLabelText(/Anil, /)).toBeNull();
+  });
   it("shows delay reports and ends a running trip only after a confirmation", async () => {
     const spy = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, buttons) => void buttons?.find((b) => b.style === "destructive")?.onPress?.());
     const { calls } = installFakeApi({

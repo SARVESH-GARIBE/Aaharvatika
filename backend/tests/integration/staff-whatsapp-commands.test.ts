@@ -22,12 +22,12 @@ let w: World;
 let mock: MockWhatsAppProvider;
 let seq = 0;
 beforeEach(async () => {
-  w = await buildWorld(prisma);
+  w = await buildWorld(prisma, { whatsappConnected: true });
   mock = createMockProvider();
   await prisma.mess.updateMany({ data: { assistantEnabled: true } });
 }, 60_000);
 
-const owners = createOwnerService(prisma);
+const owners = createOwnerService(prisma, { deliveryEnabled: true });
 const queue = createAgentQueue(prisma, { model: fakeModel(() => call("my_attendance")).model });
 const router = createInboundRouter(owners, createWhatsAppService(prisma, { deliveryEnabled: true }), undefined, queue);
 const say = (from: string, text: string, messId = w.messA) => router.handleInbound({ providerMessageId: `wamid.k.${++seq}`, from, text, messId }) as Promise<{ outcome: string }>;
