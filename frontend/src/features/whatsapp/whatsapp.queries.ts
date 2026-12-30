@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createWhatsAppInvite, getStudentWhatsApp, listWhatsAppMessages, recordWhatsAppOptOut, revokeWhatsAppInvite } from "./whatsapp.api";
+import { createWhatsAppInvite, getStudentWhatsApp, getWhatsAppChat, listWhatsAppChats, listWhatsAppMessages, recordWhatsAppOptOut, revokeWhatsAppInvite } from "./whatsapp.api";
 
 /** Every key starts with the mess id (one mess's data is never served for another). */
 export const whatsappKeys = {
   all: (messId: string) => ["mess", messId, "whatsapp"] as const,
   student: (messId: string, studentId: string) => ["mess", messId, "whatsapp", "student", studentId] as const,
   messages: (messId: string, status: string | undefined) => ["mess", messId, "whatsapp", "messages", status ?? "all"] as const,
+  chats: (messId: string) => ["mess", messId, "whatsapp", "chats"] as const,
+  chat: (messId: string, messageId: string) => ["mess", messId, "whatsapp", "chats", messageId] as const,
 };
 
 /** Delivery states change in the background (the send queue), so these refresh on their own. */
@@ -16,6 +18,15 @@ export const useStudentWhatsApp = (messId: string, studentId: string) =>
 
 export const useWhatsAppMessages = (messId: string, status: string | undefined) =>
   useQuery({ queryKey: whatsappKeys.messages(messId, status), queryFn: ({ signal }) => listWhatsAppMessages(messId, status, signal), refetchInterval: REFRESH_MS });
+
+/** The inbox is watched like a conversation, so it refreshes much faster than delivery states. */
+const INBOX_REFRESH_MS = 5_000;
+
+export const useWhatsAppChats = (messId: string) =>
+  useQuery({ queryKey: whatsappKeys.chats(messId), queryFn: ({ signal }) => listWhatsAppChats(messId, signal), refetchInterval: INBOX_REFRESH_MS });
+
+export const useWhatsAppChat = (messId: string, messageId: string | null) =>
+  useQuery({ queryKey: whatsappKeys.chat(messId, messageId ?? ""), queryFn: ({ signal }) => getWhatsAppChat(messId, messageId!, signal), refetchInterval: INBOX_REFRESH_MS, enabled: messageId !== null });
 
 export function useWhatsAppActions(messId: string, studentId: string) {
   const qc = useQueryClient();

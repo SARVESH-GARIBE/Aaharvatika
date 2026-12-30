@@ -1,10 +1,12 @@
 import { listWhatsAppMessagesQuerySchema, PERMISSIONS, recordWhatsAppOptOutSchema, studentParamsSchema } from "@aaharvatika/shared";
 import { Router, type Request } from "express";
+import { z } from "zod";
 import type { PrismaClient } from "../../config/database.js";
 import { requireAuth } from "../../middleware/authenticate.js";
 import { requireMessAccess } from "../../middleware/require-mess-access.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { authOf, tenantOf, validate } from "../../shared/http/validate.js";
+import type { InboxService } from "./inbox.service.js";
 import type { WhatsAppService } from "./whatsapp.service.js";
 
 function studentIdOf(req: Request): string {
@@ -17,17 +19,19 @@ const actorOf = (req: Request) => ({ userId: authOf(req).userId, ipAddress: req.
 
 /**
  * Mounted at /api/v1/messes. MESSWALA only (students:view / students:manage; kitchen staff hold neither), ACTIVE
- * messes only. No phone number, code hash or pass token is ever returned.
+ * messes only. No code hash or pass token is ever returned, and no phone number except in the inbox.
  *
  * GET  /:messId/students/:studentId/whatsapp                 state, consent history, recent messages  [view]   → 200
  * POST /:messId/students/:studentId/whatsapp/invite          new one-time opt-in code (shown once)    [manage] → 201
  * POST /:messId/students/:studentId/whatsapp/invite/revoke   revoke the live code                     [manage] → 200
  * POST /:messId/students/:studentId/whatsapp/opt-out         { confirm: true } record the student's opt-out [manage] → 200
  * GET  /:messId/whatsapp/messages?status=&limit=             delivery list and 7-day summary          [view]   → 200
+ * GET  /:messId/whatsapp/chats                              inbox: latest message of each person      [view]   → 200
+ * GET  /:messId/whatsapp/chats/:messageId                   that person's conversation                [view]   → 200
  *
- * There is no inbound webhook route yet: it needs the provider's signature verification and Meta credentials.
+ * Incoming messages arrive through webhook.ts.
  */
-export function whatsappRouter(prisma: PrismaClient, service: WhatsAppService): Router {
+export function whatsappRouter(prisma: PrismaClient, service: WhatsAppService, inbox: InboxService): Router {
   const router = Router();
   router.use(requireAuth);
   const view = requireMessAccess(prisma, PERMISSIONS.STUDENTS_VIEW);
@@ -37,7 +41,19 @@ export function whatsappRouter(prisma: PrismaClient, service: WhatsAppService): 
     res.json(await service.messages(tenantOf(req), validate(listWhatsAppMessagesQuerySchema, req.query)));
   });
 
-  router.get("/:messId/students/:studentId/whatsapp", view, async (req, res) => {
+  router.get("/:messId/whatsapp/chats", view, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(await inbox.chats(tenantOf(req)));
+  });
+
+  router.get("/:messId/whatsapp/chats/:messageId", view, async (req, res) => {
+    const id = z.uuid().safeParse(req.params["messageId"]);
+    if (!id.success) throw AppError.notFound("Chat not found");
+    res.set("Cache-Control", "no-store");
+    res.json(await inbox.thread(tenantOf(req), id.data));
+  });
+
+  router.get("/:messId/students/:studentId/whatsapp", view,async (req, res) => {
     res.json(await service.studentStatus(tenantOf(req), studentIdOf(req)));
   });
 

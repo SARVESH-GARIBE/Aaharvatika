@@ -581,7 +581,8 @@ Per meal type of the date (default: the mess's today in its time zone), counting
 
 Messwala only (`students:view` / `students:manage`; kitchen staff have no WhatsApp route), ACTIVE messes only.
 Contracts: `shared/src/contracts/whatsapp/whatsapp.contract.ts`. No response contains a phone number, an opt-in code
-hash, message text or a pass token.
+hash, message text or a pass token. The inbox routes below are the exception: they return phone numbers and what was
+written to the mess (`shared/src/contracts/whatsapp/whatsapp-inbox.contract.ts`).
 
 | Route | Permission | Result |
 |---|---|---|
@@ -590,6 +591,12 @@ hash, message text or a pass token.
 | `POST …/students/:studentId/whatsapp/invite/revoke` | `students:manage` | `{ revoked }` |
 | `POST …/students/:studentId/whatsapp/opt-out` | `students:manage` | body `{ "confirm": true }`; records the student's request; `409 WHATSAPP_ALREADY_OPTED_OUT` |
 | `GET …/whatsapp/messages?status=&limit=` | `students:view` | `{ deliveryEnabled, summary (7 days by status), messages }`; `status` is a message status or `problems` (failed or not sent) |
+| `GET …/whatsapp/chats` | `students:view` | inbox: `{ items }`, the latest message of each person (up to 100), with the student's name when the number is a student's; `Cache-Control: no-store` |
+| `GET …/whatsapp/chats/:messageId` | `students:view` | `{ chat, messages }`: the latest 200 messages of the person who sent `messageId`, oldest first; `404` for another mess's message |
+
+**Inbox.** Every message sent to a mess's connected number is kept in `whatsapp_chat_messages` for 90 days (hourly
+cleanup). The code in a `LINK`, `JOIN`, `VERIFY` or `LOGIN` message is masked before storing, files (photos, voice notes)
+are not kept, and a messwala's own messages to their assistant are left out. Read-only: no replies yet.
 
 **Opt-in (W1).** The messwala creates a one-time code (8 characters, 48 hours, only its hash stored) and hands it to
 the student in person. The student sends `JOIN <code>` from the enrolled number. The membership is confirmed only if

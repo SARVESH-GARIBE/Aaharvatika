@@ -3,6 +3,7 @@ import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createMealsService } from "../../src/modules/meals/meals.service.js";
 import { createWhatsAppDispatcher } from "../../src/modules/whatsapp/dispatcher.js";
+import { createInboxService } from "../../src/modules/whatsapp/inbox.service.js";
 import { createMetaProvider } from "../../src/modules/whatsapp/meta-provider.js";
 import { createMockProvider } from "../../src/modules/whatsapp/provider.js";
 import { createWhatsAppService } from "../../src/modules/whatsapp/whatsapp.service.js";
@@ -132,6 +133,43 @@ describe("the webhook: signed inbound messages", () => {
     for (let i = 0; i < 2; i += 1) expect((await send(payload({ messages: [image] }))).status).toBe(200);
     expect(await prisma.whatsAppInbound.findMany({ select: { command: true, outcome: true } })).toEqual([{ command: "OTHER", outcome: "IGNORED" }]);
     expect(await prisma.whatsAppMessage.count()).toBe(0);
+  });
+});
+
+describe("the inbox", () => {
+  const chats = () => boss().get(`${base()}/whatsapp/chats`);
+  const from = (phone: string, body: string, id: string, name: string) => payload({ contacts: [{ wa_id: digits(phone), profile: { name } }], messages: [message(phone, body, id)] });
+
+  it("lists each person once with their messages, names students, hides codes, and is for the messwala only", async () => {
+    await enroll("Asha", ASHA);
+    const first = from(ASHA, "is lunch ready?", "wamid.C-1", "ash");
+    await send(first);
+    await send(first); // Meta delivers it again
+    await send(from(ASHA, "JOIN ABCD-1234", "wamid.C-2", "ash"));
+    await send(from("+919876500099", "do you have monthly plans", "wamid.C-3", "Kiran"));
+    await send(payload({ messages: [{ id: "wamid.C-4", from: "919876500099", type: "image", image: { id: "media-1", caption: "this one" } }] }));
+
+    const list = await chats();
+    expect(list.status, JSON.stringify(list.body)).toBe(200);
+    expect(list.headers["cache-control"]).toBe("no-store");
+    expect(list.body.items).toMatchObject([
+      { phone: "+919876500099", studentId: null, lastType: "image", lastBody: "this one" },
+      { phone: ASHA, name: "Asha", lastBody: "JOIN ••••" },
+    ]);
+    expect(list.body.items[1].studentId).toEqual(expect.any(String));
+    expect(await prisma.whatsAppChatMessage.count()).toBe(4);
+
+    const thread = await boss().get(`${base()}/whatsapp/chats/${list.body.items[1].id}`);
+    expect(thread.body.messages.map((m: { body: string }) => m.body)).toEqual(["is lunch ready?", "JOIN ••••"]);
+    expect((await as(w.server, w.kitchen).get(`${base()}/whatsapp/chats`)).status).toBe(403);
+    expect((await boss().get(`${base()}/whatsapp/chats/00000000-0000-7000-8000-000000000000`)).status).toBe(404);
+  });
+
+  it("keeps a message for 90 days, then deletes it", async () => {
+    await send(from(RAVI, "old one", "wamid.OLD-1", "Ravi"));
+    const later = (days: number) => createInboxService(prisma, { clock: () => new Date(Date.now() + days * 86_400_000) });
+    expect(await later(89).purgeOld()).toBe(0);
+    expect(await later(91).purgeOld()).toBe(1);
   });
 });
 

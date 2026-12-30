@@ -109,7 +109,10 @@ function groups(role: MessRole, notifications: boolean): Group[] {
     },
     // Planning runs and following them live; the partner's phone app is separate. Not part of the demo (it has no server).
     { label: "nav.delivery", icon: TruckIcon, tabs: [{ path: "delivery", label: "nav.delivery", show: can(role, PERMISSIONS.DELIVERY_MANAGE) && !isDemo() }] },
-    { label: "nav.whatsapp", icon: ChatIcon, more: true, tabs: [{ path: "whatsapp", label: "nav.whatsapp", show: students }] },
+    { label: "nav.whatsapp", icon: ChatIcon, more: true, tabs: [
+      { path: "whatsapp", label: "nav.whatsapp", show: students, end: true },
+      { path: "whatsapp/inbox", label: "nav.messages", show: students },
+    ] },
     {
       label: "nav.staffAttendance",
       icon: UsersIcon,

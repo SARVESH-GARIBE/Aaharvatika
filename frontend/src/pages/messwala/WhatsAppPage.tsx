@@ -21,7 +21,7 @@ const FILTERS = [
   { value: "QUEUED", label: "Waiting" },
 ] as const;
 
-/** Messwala only: WhatsApp delivery across the mess (W2). No phone numbers, no message text, no passes. */
+/** Messwala only: WhatsApp delivery across the mess (W2). No phone numbers, no message text, no passes (see InboxPage for those). */
 export function WhatsAppPage() {
   const { membership } = useMess();
   if (!can(membership.role, PERMISSIONS.STUDENTS_VIEW)) return <Alert tone="info">Your role cannot see WhatsApp delivery.</Alert>;

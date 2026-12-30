@@ -24,6 +24,8 @@ export interface WebhookEvents {
   /** `phoneNumberId` is the business number the message was sent TO: it decides the mess. */
   messages: Array<InboundMessage & { phoneNumberId: string }>;
   statuses: Array<{ providerMessageId: string; status: DeliveryStatus; at: Date; errorCode?: string; phoneNumberId: string }>;
+  /** The same messages as they were written, for the messwala's inbox. */
+  chats: Array<{ providerMessageId: string; from: string; name: string | null; type: string; body: string; phoneNumberId: string }>;
   /** WhatsApp Business accounts that removed our access. */
   removedAccounts: string[];
   /** Meta's review result for a message template of an account (approved, rejected, disabled…). */
@@ -49,7 +51,7 @@ const REMOVAL_EVENTS = new Set(["PARTNER_REMOVED", "ACCOUNT_OFFBOARDED"]);
 
 /** The events of one webhook payload, each tagged with the business number it belongs to. */
 export function parseWebhook(payload: unknown): WebhookEvents {
-  const out: WebhookEvents = { messages: [], statuses: [], removedAccounts: [], templateUpdates: [] };
+  const out: WebhookEvents = { messages: [], statuses: [], chats: [], removedAccounts: [], templateUpdates: [] };
   if (typeof payload !== "object" || payload === null || (payload as { object?: unknown }).object !== "whatsapp_business_account") return out;
   for (const entry of asArray((payload as { entry?: unknown }).entry)) {
     for (const change of asArray(entry["changes"])) {
@@ -82,6 +84,11 @@ export function parseWebhook(payload: unknown): WebhookEvents {
           str(((m["interactive"] as Record<string, unknown> | undefined)?.["button_reply"] as Record<string, unknown> | undefined)?.["title"]) ??
           ""; // images, voice notes…: recorded once and ignored
         out.messages.push({ providerMessageId: id, from, text: text.slice(0, 1000), phoneNumberId });
+        const type = str(m["type"]) ?? "text";
+        const caption = str((m[type] as Record<string, unknown> | undefined)?.["caption"]);
+        const contact = asArray(value["contacts"]).find((c) => str(c["wa_id"]) === from);
+        const name = str((contact?.["profile"] as Record<string, unknown> | undefined)?.["name"]) ?? null;
+        out.chats.push({ providerMessageId: id, from, name, type, body: (text || caption || "").slice(0, 4096), phoneNumberId });
       }
       for (const s of asArray(value["statuses"])) {
         const id = str(s["id"]);
@@ -108,6 +115,8 @@ export interface WebhookOptions {
   /** The connected numbers. A number that is not registered here is not ours: its events change nothing. */
   numbers: { messForNumber(phoneNumberId: string): Promise<string | null>; accessRemoved(wabaId: string): Promise<void>; templateUpdate?(wabaId: string, name: string, event: string, reason?: string): Promise<void> };
   inbound: { handleInbound(m: InboundMessage): Promise<unknown> };
+  /** Where messages are kept for the messwala to read. */
+  inbox?: { record(chat: Omit<WebhookEvents["chats"][number], "phoneNumberId"> & { messId: string }): Promise<void> };
   receipts: {
     recordStatus(input: Omit<WebhookEvents["statuses"][number], "phoneNumberId">): Promise<boolean>;
     knows(providerMessageId: string): Promise<boolean>;
@@ -156,6 +165,11 @@ export function whatsappWebhookRouter(o: WebhookOptions): Router {
       const events = parseWebhook(payload);
       for (const waba of events.removedAccounts) await o.numbers.accessRemoved(waba);
       for (const t of events.templateUpdates) await o.numbers.templateUpdate?.(t.wabaId, t.name, t.event, t.reason);
+      // Kept first, so a failure in the automatic replies cannot lose what was written.
+      for (const { phoneNumberId, from, ...c } of events.chats) {
+        const messId = await o.numbers.messForNumber(phoneNumberId);
+        if (messId) await o.inbox?.record({ ...c, from, messId });
+      }
       for (const { phoneNumberId, ...m } of events.messages) {
         // The tenant comes from OUR registration of the number, never from anything else in the payload.
         const messId = await o.numbers.messForNumber(phoneNumberId);

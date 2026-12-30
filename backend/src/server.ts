@@ -23,6 +23,7 @@ import { readPlatformPaymentConfig } from "./modules/platform-billing/platform-b
 import { createUpiCipher } from "./modules/upi/upi-cipher.js";
 import { createTokenCipher } from "./modules/whatsapp/connection-cipher.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
+import { createInboxService } from "./modules/whatsapp/inbox.service.js";
 import { generateFeeNotifications } from "./modules/fee-reminders/fee-notifications.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { singleSender, type WhatsAppSenders } from "./modules/whatsapp/senders.js";
@@ -193,7 +194,9 @@ const connectionHealth = signupConfig ? createConnectionService(prisma, signupCo
 
 // Hourly housekeeping: expiry alerts for inventory batches, and unsaved receipt photos older than a day.
 const HOUSEKEEPING_MS = 60 * 60_000;
+const inbox = createInboxService(prisma);
 function housekeeping(): void {
+  inbox.purgeOld().catch((err: unknown) => logger.error({ err }, "Inbox cleanup failed"));
   alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
   purgeOldAgentData(prisma).catch((err: unknown) => logger.error({ err }, "Conversation cleanup failed"));

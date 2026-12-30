@@ -25,6 +25,7 @@ const MenuDayPage = lazyPage(() => import("./pages/messwala/MenuDayPage"), "Menu
 const MenuCalendarPage = lazyPage(() => import("./pages/messwala/MenuCalendarPage"), "MenuCalendarPage");
 const ClosuresPage = lazyPage(() => import("./pages/messwala/ClosuresPage"), "ClosuresPage");
 const WhatsAppPage = lazyPage(() => import("./pages/messwala/WhatsAppPage"), "WhatsAppPage");
+const InboxPage = lazyPage(() => import("./pages/messwala/InboxPage"), "InboxPage");
 const MealRequestsPage = lazyPage(() => import("./pages/messwala/MealRequestsPage"), "MealRequestsPage");
 const AnnouncementsPage = lazyPage(() => import("./pages/messwala/AnnouncementsPage"), "AnnouncementsPage");
 const ShortagesPage = lazyPage(() => import("./pages/messwala/ShortagesPage"), "ShortagesPage");
@@ -153,6 +154,7 @@ export function AppRoutes() {
               <Route path="delivery/:tripId" element={<DeliveryTripPage />} />
               <Route path="closures" element={<ClosuresPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
+              <Route path="whatsapp/inbox" element={<InboxPage />} />
               <Route path="menu" element={<PublishedMenuPage />} />
               <Route path="attendance" element={<AttendancePage />} />
               <Route path="inventory" element={<InventoryPage />} />

@@ -34,6 +34,7 @@ export const hi: Record<MessageKey, string> = {
   "nav.shortages": "कमी",
   "nav.delivery": "डिलीवरी",
   "nav.whatsapp": "व्हाट्सऐप",
+  "nav.messages": "संदेश",
   "nav.staffAttendance": "कर्मचारी और हाज़िरी",
   "nav.staff": "कर्मचारी",
   "nav.attendance": "हाज़िरी",

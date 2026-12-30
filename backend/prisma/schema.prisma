@@ -251,6 +251,7 @@ model Mess {
   whatsappOwnerActions        WhatsAppOwnerAction[]
   whatsappConnections         WhatsAppConnection[]
   whatsappInbound             WhatsAppInbound[]
+  whatsappChatMessages        WhatsAppChatMessage[]
   mealShortages               MealShortage[]
   mealCookingStatuses         MealCookingStatus[]
   notifications               Notification[]
@@ -1591,6 +1592,26 @@ model WhatsAppInbound {
 
   @@index([senderHash, receivedAt])
   @@map("whatsapp_inbound")
+}
+
+/// The messwala's inbox: what each person sent to the mess's connected number. Deleted after 90 days; one-time codes
+/// are masked before storing.
+model WhatsAppChatMessage {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  messId            String   @map("mess_id") @db.Uuid
+  providerMessageId String   @unique @map("provider_message_id") @db.VarChar(128)
+  fromPhone         String   @map("from_phone") @db.VarChar(16)
+  /// The name on the sender's WhatsApp profile, when Meta sends it.
+  fromName          String?  @map("from_name") @db.VarChar(128)
+  type              String   @db.VarChar(16)
+  body              String   @db.VarChar(4096)
+  receivedAt        DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Restrict)
+
+  @@index([messId, fromPhone, receivedAt])
+  @@index([receivedAt])
+  @@map("whatsapp_chat_messages")
 }
 
 /// The outbound WhatsApp queue and delivery record (W2). Never holds a pass token or message text: a MEAL_PASS

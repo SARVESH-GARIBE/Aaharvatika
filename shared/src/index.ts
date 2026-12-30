@@ -46,4 +46,5 @@ export * from "./contracts/payments/upi.contract.js";
 export * from "./contracts/demo-import/demo-import.contract.js";
 export * from "./contracts/student-import/student-import.contract.js";
 export * from "./contracts/student-attendance/student-attendance.contract.js";
+export * from "./contracts/whatsapp/whatsapp-inbox.contract.js";
 export * from "./contracts/fee-reminders/fee-reminders.contract.js";
