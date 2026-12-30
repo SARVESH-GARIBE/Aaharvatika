@@ -32,6 +32,11 @@ declare global {
 const SDK_URL = "https://connect.facebook.net/en_US/sdk.js";
 /** How long to wait for the account ids once Meta has returned the code (or the other way round). */
 const SECOND_HALF_MS = 10_000;
+/**
+ * How long one attempt may take in total. Meta's SDK never calls back when its popup is blocked or never opens, and
+ * sends no early message when it does open, so without this the form would wait for ever.
+ */
+export const ATTEMPT_MS = 5 * 60_000;
 
 let loading: Promise<FacebookSdk> | null = null;
 
@@ -77,6 +82,11 @@ interface SignupEvent {
 /** Only one attempt listens at a time: an abandoned one must never pick up the next one's account. */
 let abandon: (() => void) | null = null;
 
+/** Ends the attempt in progress (the messwala gave up waiting); its promise rejects with a SignupError. */
+export function cancelEmbeddedSignup(): void {
+  abandon?.();
+}
+
 /** Call directly from a click, with the SDK already loaded. */
 export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promise<SignupResult> {
   return new Promise((resolve, reject) => {
@@ -86,11 +96,18 @@ export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promi
     const finish = (settle: () => void) => {
       window.removeEventListener("message", onMessage);
       clearTimeout(timer);
+      clearTimeout(overall);
+      if (abandon === cancel) abandon = null;
       settle();
     };
     const fail = (message: string) => finish(() => reject(new SignupError(message)));
+    const cancel = () => fail("The Meta window was closed before you finished.");
     abandon?.();
-    abandon = () => fail("The Meta window was closed before you finished.");
+    abandon = cancel;
+    const overall = setTimeout(
+      () => fail("Meta's window did not open or did not finish. Allow pop-ups for this site (in Brave, turn Shields off for it), then try again."),
+      ATTEMPT_MS,
+    );
     const complete = () => {
       if (code && account) {
         const result = { code, ...account };

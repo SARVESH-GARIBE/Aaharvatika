@@ -142,6 +142,29 @@ describe("connecting the mess's own WhatsApp Business number", () => {
     expect(within(region).getByRole("button", { name: CONNECT }).hasAttribute("disabled")).toBe(false);
   });
 
+  it("when Meta's window never opens, says what to do after a while and lets the messwala stop waiting", async () => {
+    const { api } = page({ signup, connection: null });
+    window.FB = { init: vi.fn(), login: vi.fn() }; // blocked pop-up: the SDK never calls back
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
+      const region = await card();
+      await typeNumber(user, region);
+      await user.click(await within(region).findByRole("button", { name: CONNECT }));
+      expect(await within(region).findByText(/Waiting for you in Meta's window/)).toBeTruthy();
+      expect(within(region).queryByRole("button", { name: "Stop waiting" })).toBeNull();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await within(region).findByText(/Allow pop-ups for this site/)).toBeTruthy();
+      await user.click(within(region).getByRole("button", { name: "Stop waiting" }));
+      expect(await within(region).findByText(/closed before you finished/)).toBeTruthy();
+      expect(within(region).queryByText(/Waiting for you in Meta's window/)).toBeNull();
+      expect(within(region).getByRole("button", { name: CONNECT }).hasAttribute("disabled")).toBe(false);
+      expect(api.callsTo("POST", CONNECTION)).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks for the PIN only when the number already has one", async () => {
     const { api } = page({ signup, connection: null });
     api.on("POST", CONNECTION, () => fail(502, "META_PIN_MISMATCH"));

@@ -12,7 +12,7 @@ import { formatDate } from "../../lib/format";
 import { Section } from "../billing/ui";
 import { useConnectionActions, useWhatsAppConnection } from "./connection.queries";
 import { buildPhone, COUNTRIES } from "./phone";
-import { loadFacebookSdk, runEmbeddedSignup, SignupError, type SignupConfig } from "./embedded-signup";
+import { cancelEmbeddedSignup, loadFacebookSdk, runEmbeddedSignup, SignupError, type SignupConfig } from "./embedded-signup";
 
 /** Messwala only: the mess's own WhatsApp number. One tap opens Meta's window; the server does the rest. */
 export function ConnectionCard({ messId }: { messId: string }) {
@@ -55,6 +55,7 @@ function useMetaSdk(config: SignupConfig | null) {
 }
 
 const wide = "w-full sm:w-auto";
+const SLOW_HINT_MS = 15_000;
 
 /** What went wrong and what the messwala should do, for each reason the server records. */
 const PROBLEM_TEXT: Record<string, string> = {
@@ -84,6 +85,14 @@ function Connection({ messId, data }: { messId: string; data: WhatsAppConnection
   const [askPin, setAskPin] = useState(false);
   if (needsPin && !askPin) setAskPin(true);
   const busy = waiting || actions.connect.isPending;
+  // Meta sends nothing while its window is open, so after a while say what to do if no window appeared.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   // The form is shown for a first connection, a reconnect, and while changing the number.
   const [changing, setChanging] = useState(false);
   const showForm = Boolean(signup) && (!connection || needsReconnect || changing);
@@ -236,6 +245,14 @@ function Connection({ messId, data }: { messId: string; data: WhatsAppConnection
             ) : null}
           </div>
           {waiting ? <p role="status">Waiting for you in Meta's window…</p> : null}
+          {waiting && slow ? (
+            <div className="space-y-2" role="status">
+              <p>No window? Your browser may have blocked it. Allow pop-ups for this site (in Brave, turn Shields off for it), then try again.</p>
+              <Button type="button" className={wide} onClick={cancelEmbeddedSignup}>
+                Stop waiting
+              </Button>
+            </div>
+          ) : null}
           {saving ? <p role="status">Checking your number and saving the connection…</p> : null}
           <p className="text-xs text-slate-600">
             A new window from Meta opens so you can approve this. You need a Facebook / Meta login that Meta accepts for WhatsApp Business: a Facebook Page is
