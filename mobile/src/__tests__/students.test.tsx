@@ -115,3 +115,40 @@ describe("student detail", () => {
     await screen.findByText("Student not found");
   });
 });
+
+describe("meal service (dine-in or tiffin)", () => {
+  it("offers the unclassified students as a filter and sends it to the server", async () => {
+    const { calls } = installFakeApi({
+      ...me,
+      "GET /messes/m1/students": ({ url }) => ({ body: { items: url.includes("serviceMode=unclassified") ? [student({ serviceMode: null })] : [student(), other], total: 2, unclassified: 1, limit: 25, offset: 0 } }),
+    });
+    await renderRouter(tree, { initialUrl: "/students" });
+    await fireEvent.press(await screen.findByLabelText("Show students with no meal service chosen"));
+    await waitFor(() => expect(calls.some((c) => c.url.includes("serviceMode=unclassified"))).toBe(true));
+  });
+
+  it("shows 'not chosen yet' for a legacy student and changes nothing until the messwala chooses", async () => {
+    const { calls } = installFakeApi({ ...me, [`GET /messes/m1/students/${ID}`]: { body: { ...student({ whatsappConfirmed: false, whatsappConfirmedAt: null, serviceMode: null }), history: [] } } });
+    await renderRouter(tree, { initialUrl: `/students/${ID}` });
+    await screen.findByText("Not chosen yet");
+    expect(screen.getByText(/cannot use the Kitchen QR until you choose/)).toBeTruthy();
+    expect(calls.some((c) => c.key.startsWith("PUT"))).toBe(false);
+  });
+
+  it("sets tiffin when the messwala presses it, and a WhatsApp-confirmed student cannot be set to dine-in", async () => {
+    let mode: string | null = null;
+    const { calls } = installFakeApi({
+      ...me,
+      [`GET /messes/m1/students/${ID}`]: () => ({ body: { ...student({ serviceMode: mode }), history: [] } }),
+      [`PUT /messes/m1/students/${ID}/service-mode`]: ({ init }) => ((mode = JSON.parse(String(init.body)).serviceMode), { body: { ...student({ serviceMode: mode }), history: [] } }),
+    });
+    await renderRouter(tree, { initialUrl: `/students/${ID}` });
+    await screen.findByText("Not chosen yet");
+    expect(screen.getByText("Already confirmed on WhatsApp, so this student can only be tiffin.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Set as dine-in"));
+    expect(calls.some((c) => c.key.startsWith("PUT"))).toBe(false);
+    await fireEvent.press(screen.getByText("Set as tiffin"));
+    await screen.findByText("Tiffin (WhatsApp)");
+    expect(JSON.parse(String(calls.find((c) => c.key.startsWith("PUT"))!.init.body))).toEqual({ serviceMode: "TIFFIN" });
+  });
+});

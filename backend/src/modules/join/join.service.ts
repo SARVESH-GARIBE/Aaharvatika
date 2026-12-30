@@ -174,7 +174,7 @@ export function createJoinService(prisma: PrismaClient, students: StudentService
         prisma.joinRequest.findMany({ where: { messId: tenant.messId, status: "VERIFIED" }, orderBy: [{ verifiedAt: "asc" }, { id: "asc" }] }),
         prisma.joinRequest.count({ where: { messId: tenant.messId, status: "PENDING" } }),
       ]);
-      return { items: items.map((r) => ({ id: r.id, name: r.name, phone: r.phone, verifiedAt: r.verifiedAt!.toISOString(), expiresAt: r.expiresAt.toISOString() })), unverified };
+      return { items: items.map((r) => ({ id: r.id, name: r.name, phone: r.phone, verifiedAt: r.verifiedAt!.toISOString(), expiresAt: r.expiresAt.toISOString(), channel: r.channel === "KITCHEN_QR" ? "KITCHEN_QR" as const : "WHATSAPP" as const })), unverified };
     },
 
     /**
@@ -190,9 +190,11 @@ export function createJoinService(prisma: PrismaClient, students: StudentService
           select: { id: true },
         });
       let memberId = (await existing())?.id;
+      let enrolledNow = false;
       if (!memberId) {
         try {
           memberId = (await students.enroll(tenant, { name: request.name, phone: request.phone }, actor)).id;
+          enrolledNow = true;
         } catch (err) {
           memberId = (await existing())?.id;
           if (!memberId) throw err;
@@ -201,6 +203,10 @@ export function createJoinService(prisma: PrismaClient, students: StudentService
 
       const studentId = memberId;
       const t = now();
+      const request2 = await prisma.joinRequest.findUniqueOrThrow({ where: { id: request.id }, select: { channel: true } });
+      const target = await prisma.messMember.findUniqueOrThrow({ where: { id: studentId }, select: { serviceMode: true, whatsappConfirmedAt: true } });
+      // A Kitchen QR registration (or a student already marked dine-in) is never messaged on WhatsApp.
+      const dineIn = request2.channel === "KITCHEN_QR" || target.serviceMode === "DINE_IN";
       return prisma.$transaction(async (tx) => {
         const claimed = await tx.joinRequest.updateMany({
           where: { id: request.id, messId: tenant.messId, status: "VERIFIED" },
@@ -210,7 +216,11 @@ export function createJoinService(prisma: PrismaClient, students: StudentService
         const senderHash = hashSender(request.phone);
         const stopped = await tx.whatsAppInbound.count({ where: { senderHash, messId: tenant.messId, command: "STOP", receivedAt: { gt: request.verifiedAt! } } });
         let welcome: JoinApprovedResponse["welcome"] = "OPTED_OUT";
-        if (stopped === 0) {
+        if (dineIn) {
+          welcome = "NOT_APPLICABLE";
+          // Only a student created by THIS approval is classified; an existing student with no mode is never converted.
+          if (enrolledNow && request2.channel === "KITCHEN_QR" && target.serviceMode === null && target.whatsappConfirmedAt === null) await tx.messMember.update({ where: { id: studentId }, data: { serviceMode: "DINE_IN" } });
+        } else if (stopped === 0) {
           const member = await tx.messMember.findUniqueOrThrow({ where: { id: studentId }, select: { whatsappConfirmedAt: true, whatsappOptedOutAt: true } });
           if (member.whatsappConfirmedAt === null || member.whatsappOptedOutAt !== null) {
             await tx.whatsAppConsent.create({ data: { messId: tenant.messId, memberId: studentId, kind: "OPT_IN", source: "STUDENT_WHATSAPP", joinRequestId: request.id, inboundId: request.inboundId, createdAt: t } });

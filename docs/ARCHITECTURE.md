@@ -442,10 +442,10 @@ requests are not audited.
 | WhatsApp · W1–W2 | Opt-in with an in-person code, opt-out, consent history; pass requests and the send queue (mock/disabled provider; no live Meta provider or webhook yet) | Implemented, awaiting review |
 | Manual meal pass | Messwala shows a pass (QR + print) on the student page; same issuing rules, no WhatsApp needed | Implemented, awaiting review |
 | WhatsApp · W3–W4 | Collection confirmations; kitchen shortage reports, messwala-authorized notices to students who have not collected | Implemented, awaiting review |
-| WhatsApp · Phase 1 | Student questions over WhatsApp: MENU, TIMINGS, DUES, PLAN, HELP in English, romanized Hindi/Marathi and Devanagari, through the existing queue; an `IntentResolver` seam for a language model later | Implemented, awaiting review |
+| WhatsApp · Phase 1 | Student questions over WhatsApp: MENU, TIMINGS, DUES, PLAN, HELP in English, romanized Hindi/Marathi and Devanagari, through the existing queue | Implemented, awaiting review |
 | WhatsApp · Phase 2A | Messwala assistant questions: a dashboard-made one-time code links the messwala's phone (`LINK <code>`); questions (TODAY, ATTENDANCE, REVENUE, DUES, STUDENT, MENU, STOCK, MESS) are answered from the live services with the tenant rebuilt from the user's current MESSWALA memberships on every command and again at send time; own reply queue and tables, students' path untouched | Implemented, awaiting review (migration not applied to any hosted database) |
 | WhatsApp · Phase 2B | Confirmed changes over WhatsApp: SHORTAGES, AUTHORIZE/DISMISS `n`, USED `qty [unit] item`. A request only stores a pending action (`whatsapp_owner_actions`, 4-character code, 10 minutes, one live per link) and asks for `YES <code>`; confirming re-checks the live role, claims the action (at most once) and then runs the same service the dashboard uses, outside the claiming transaction. NO cancels; a newer request supersedes; wrong, stale or foreign codes get the same "nothing waiting" reply | Implemented, awaiting review (migration `20261220090000_whatsapp_owner_actions` not applied to any hosted database) |
-| WhatsApp · Phase 2C (v2: sentences) | With `WHATSAPP_NLU_ENABLED=true` and `GEMINI_API_KEY`, messages the keywords did not understand are read by Gemini as small validated JSON (`intent-model.ts`): topics, day, the language, several requests in one message (at most 3), and for linked messwalas the student named, the shortage meant (number or words) and the ingredient, quantity and unit. Every field is validated and re-checked against the sender's own mess; changes still need `YES <code>` typed by the messwala; JOIN/STOP/LINK/YES/NO are never taken from the model. Only opted-in students and linked messwalas can spend it; only the message text (400 chars) is sent | Implemented, awaiting review |
+| WhatsApp · Phase 2C (v2: sentences) | **Removed.** The Gemini sentence reader (`intent-model.ts`, `WHATSAPP_NLU_ENABLED`, the `IntentResolver` seam) was never wired into the app and has been deleted. Free-form messages are answered only by the optional AI agent (`AI_AGENT_ENABLED`) | Removed |
 | WhatsApp · student topics and languages | Three more student questions (COLLECTED, HOLIDAYS/CLOSURES, WEEK) and replies in English, Hindi or Marathi: the language is detected from the question (`lang.ts`), stored with the queued reply (`info_lang`) and used when the text is built at send time. Dish, meal and plan names are shown as entered. Messwala replies are still English only | Implemented, awaiting review (migration `20261222090000_whatsapp_student_topics` not applied to any hosted database) |
 | WhatsApp · W5 | Live Meta provider, signed webhook, delivery receipts, approved templates | Code present (`meta-provider.ts`, `webhook.ts`) but tested only against a fake connection, never run against Meta; needs credentials, a number and approved templates |
 
@@ -689,3 +689,33 @@ pass fixes tilt and angle, not blur, motion, strong shadow or tiny text. The con
 and the test fixture, not from a set of real bills; tune `receipt-checks.ts` and `receipt-image.ts` against real
 ones. Name plausibility is a backstop (a random string with vowels passes it); the word confidences are the main
 defence. Handwritten bills are mostly refused or left blank by the local reading.
+
+---
+
+## Student access: service modes and channels
+
+_Decided 2026-12-30._
+
+Every student membership has a `service_mode` the **messwala sets explicitly** (`PUT /messes/:id/students/:studentId/service-mode`);
+nothing sets it by default and no existing student is back-filled.
+
+| `service_mode` | Kitchen QR collection | WhatsApp (customization, notifications, tracking) | Student web dashboard |
+|---|---|---|---|
+| `DINE_IN` | **yes** (phone + one-time code, never WhatsApp) | **never** (a CHECK forbids a WhatsApp confirmation; invites are refused) | yes |
+| `TIFFIN` | **no** (403 `QR_NOT_ENABLED`) | yes | via the legacy WhatsApp LOGIN (below) |
+| `null` (students added before this existed) | **no** until classified | unchanged | via the legacy WhatsApp LOGIN |
+
+The Kitchen QR rule is enforced on the server in three places, so a retry, a repeat scan or a concurrent request cannot
+get around it: the sign-in step (`student-access.service`), `dine-in.service` (every attempt of a scan, and before any
+status is shown), and `meals.issuePass` for the `QR_SCAN` channel, decided under the meal lock. Kitchen staff's own
+confirmation (`/kitchen/dine-in/collections`) does not depend on the mode.
+
+A student marked `DINE_IN` must not be confirmed on WhatsApp; classifying a WhatsApp-confirmed student as `DINE_IN` is
+refused (409 `WHATSAPP_CONFIRMED`), and an unconfirmed student's unused WhatsApp invites are revoked when they become `DINE_IN`.
+
+### Temporary compatibility: WhatsApp student LOGIN
+
+The WhatsApp `LOGIN` code (`POST /auth/student/login`, `/student/sign-in`, `student-login/*`, the `LOGIN` intent) is **kept
+only so existing WhatsApp-confirmed students still reach the web dashboard**. It is not expanded, it serves only
+WhatsApp-confirmed students (so never `DINE_IN`), and a session obtained through it **cannot collect through the Kitchen
+QR**, because that needs `service_mode = DINE_IN`. Remove it once those students have another way in.

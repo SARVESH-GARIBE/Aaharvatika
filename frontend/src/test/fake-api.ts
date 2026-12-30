@@ -121,6 +121,7 @@ export const student = (o: Partial<StudentResponse> = {}): StudentResponse => ({
   enrolledAt: "2026-12-01T05:00:00.000Z",
   deactivatedAt: null,
   wrongNumberAt: null,
+  serviceMode: null,
   replacesStudentId: null,
   replacedByStudentId: null,
   ...o,

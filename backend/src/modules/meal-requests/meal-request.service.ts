@@ -74,6 +74,8 @@ const REFUSALS: Record<string, string> = {
   NOT_YOURS_TO_CANCEL: "The mess recorded that for you. Please ask at the mess to change it.",
   ALREADY_CANCELLED: "That has already been cancelled.",
   CYCLE_NOT_OPEN: "That month's bill is already closed.",
+  MEAL_UNCLEAR: "Which meal? Send SKIP LUNCH, or SKIP DINNER TOMORROW (use the meal's name; add TOMORROW for tomorrow).",
+  WISH_MISSING: "What would you like changed? Send for example: CUSTOMIZE LUNCH no onion.",
 };
 export const refusalText = (code: string) => REFUSALS[code] ?? "That could not be done.";
 
@@ -99,6 +101,8 @@ export interface MealState {
   entitled: boolean;
   scheduled: boolean;
 }
+
+type Who = { messId: string; memberId: string; userId: string; messName: string };
 
 export function createMealRequestService(prisma: PrismaClient, options: BillingOptions = {}) {
   const adjustments = createAdjustmentService(prisma, options);
@@ -222,59 +226,87 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
     return `Special request for ${when}: "${clean(p.request!)}".`;
   }
 
+  async function recordRefusal(who: Who, input: Proposal, why: string, now: Date): Promise<string> {
+    const created = await prisma.mealRequest.create({
+      select: { id: true },
+      data: { messId: who.messId, memberId: who.memberId, kind: input.kind, status: "REFUSED", date: toDbDate(input.date), mealTypeId: input.mealTypeId, request: input.request ? clean(input.request).slice(0, 200) : null, summary: refusalText(why).slice(0, 400), result: why, createdAt: now, expiresAt: now },
+    });
+    return created.id;
+  }
+
+  async function attempt(who: Who, input: Proposal): Promise<{ text: string; why: string | null; requestId: string | null; now: Date }> {
+    const { messId, memberId } = who;
+    const alternative = input.kind === "SPECIAL" ? await matchAlternative(prisma, messId, input.mealTypeId, input.request!) : null;
+    const p = alternative ? { ...input, kind: "ALTERNATIVE" as const, request: alternative.name, alternativeId: alternative.id } : { ...input, alternativeId: null };
+    const why = await refusal(prisma, messId, memberId, who.userId, p);
+    if (why) return { text: `${who.messName}: ${refusalText(why)}`, why, requestId: null, now: (await readClock(prisma, "UTC", options)).now };
+
+    const meal = await prisma.mealType.findFirstOrThrow({ where: { messId, id: p.mealTypeId }, select: { name: true } });
+    let item: string | null = null;
+    let price: number | null = null;
+    if (p.kind === "EXTRA_MEAL") {
+      item = (await prisma.billingItem.findFirstOrThrow({ where: { messId, id: p.itemId! }, select: { name: true } })).name;
+      price = (await adjustments.check(tenantOf(messId, memberId), adjustmentInput(memberId, p), { userId: who.userId, ipAddress: undefined })).unitPricePaise;
+    }
+    let adjustmentId: string | null = null;
+    if (isCancel(p.kind)) {
+      const found = (await activeAdjustment(prisma, messId, memberId, who.userId, { kind: p.kind, date: p.date, mealTypeId: p.mealTypeId }))!;
+      adjustmentId = found.id;
+      item = found.itemVersion?.item.name ?? "extra meal";
+      price = found.unitPricePaise === null ? null : Number(found.unitPricePaise);
+    }
+    const summary = describe(p, { meal: meal.name, item, price }).slice(0, 400);
+    const { now } = await readClock(prisma, "UTC", options);
+    const code = newInviteCode().slice(0, 4);
+    const requestId = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`request:${memberId}`}))::text`;
+      await tx.mealRequest.updateMany({ where: { messId, memberId, status: "AWAITING_CONFIRMATION" }, data: { status: "CANCELLED", code: null, result: "SUPERSEDED" } });
+      const created = await tx.mealRequest.create({
+        select: { id: true },
+        data: {
+          messId,
+          memberId,
+          kind: p.kind,
+          status: "AWAITING_CONFIRMATION",
+          date: toDbDate(p.date),
+          mealTypeId: p.mealTypeId,
+          itemId: p.itemId ?? null,
+          alternativeId: p.alternativeId,
+          adjustmentId,
+          request: p.request ? clean(p.request).slice(0, 200) : null,
+          summary,
+          code,
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + MEAL_REQUEST_TTL_MINUTES * 60_000),
+        },
+      });
+      return created.id;
+    });
+    if (p.kind !== "SPECIAL") return { text: prompt(who.messName, summary, code), why: null, requestId, now };
+    const offered = await prisma.mealAlternative.findMany({ where: { messId, mealTypeId: p.mealTypeId, retiredAt: null }, select: { name: true }, orderBy: { name: "asc" } });
+    return { text: prompt(who.messName, summary, code, `${NEEDS_APPROVAL}${offered.length ? ` Pre-approved: ${offered.map((o) => clean(o.name)).join(", ")}.` : ""}`), why: null, requestId, now };
+  }
+
   return {
     mealState,
 
     /** The text to send now: a confirmation request, or why it can't be asked. Replaces any earlier waiting one. */
-    async propose(who: { messId: string; memberId: string; userId: string; messName: string }, input: Proposal): Promise<string> {
-      const { messId, memberId } = who;
-      const alternative = input.kind === "SPECIAL" ? await matchAlternative(prisma, messId, input.mealTypeId, input.request!) : null;
-      const p = alternative ? { ...input, kind: "ALTERNATIVE" as const, request: alternative.name, alternativeId: alternative.id } : { ...input, alternativeId: null };
-      const why = await refusal(prisma, messId, memberId, who.userId, p);
-      if (why) return `${who.messName}: ${refusalText(why)}`;
+    async propose(who: Who, input: Proposal): Promise<string> {
+      return (await attempt(who, input)).text;
+    },
 
-      const meal = await prisma.mealType.findFirstOrThrow({ where: { messId, id: p.mealTypeId }, select: { name: true } });
-      let item: string | null = null;
-      let price: number | null = null;
-      if (p.kind === "EXTRA_MEAL") {
-        item = (await prisma.billingItem.findFirstOrThrow({ where: { messId, id: p.itemId! }, select: { name: true } })).name;
-        price = (await adjustments.check(tenantOf(messId, memberId), adjustmentInput(memberId, p), { userId: who.userId, ipAddress: undefined })).unitPricePaise;
-      }
-      let adjustmentId: string | null = null;
-      if (isCancel(p.kind)) {
-        const found = (await activeAdjustment(prisma, messId, memberId, who.userId, { kind: p.kind, date: p.date, mealTypeId: p.mealTypeId }))!;
-        adjustmentId = found.id;
-        item = found.itemVersion?.item.name ?? "extra meal";
-        price = found.unitPricePaise === null ? null : Number(found.unitPricePaise);
-      }
-      const summary = describe(p, { meal: meal.name, item, price }).slice(0, 400);
-      const { now } = await readClock(prisma, "UTC", options);
-      const code = newInviteCode().slice(0, 4);
-      await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`request:${memberId}`}))::text`;
-        await tx.mealRequest.updateMany({ where: { messId, memberId, status: "AWAITING_CONFIRMATION" }, data: { status: "CANCELLED", code: null, result: "SUPERSEDED" } });
-        await tx.mealRequest.create({
-          data: {
-            messId,
-            memberId,
-            kind: p.kind,
-            status: "AWAITING_CONFIRMATION",
-            date: toDbDate(p.date),
-            mealTypeId: p.mealTypeId,
-            itemId: p.itemId ?? null,
-            alternativeId: p.alternativeId,
-            adjustmentId,
-            request: p.request ? clean(p.request).slice(0, 200) : null,
-            summary,
-            code,
-            createdAt: now,
-            expiresAt: new Date(now.getTime() + MEAL_REQUEST_TTL_MINUTES * 60_000),
-          },
-        });
-      });
-      if (p.kind !== "SPECIAL") return prompt(who.messName, summary, code);
-      const offered = await prisma.mealAlternative.findMany({ where: { messId, mealTypeId: p.mealTypeId, retiredAt: null }, select: { name: true }, orderBy: { name: "asc" } });
-      return prompt(who.messName, summary, code, `${NEEDS_APPROVAL}${offered.length ? ` Pre-approved: ${offered.map((o) => clean(o.name)).join(", ")}.` : ""}`);
+    /**
+     * Like propose, but the outcome is always a request row, so a reply can be queued from it and read when it is sent:
+     * a waiting confirmation, or a REFUSED row carrying the reason code. Used by the keyword commands (SKIP, CUSTOMIZE).
+     */
+    async proposeRecorded(who: Who, input: Proposal): Promise<string> {
+      const r = await attempt(who, input);
+      return r.requestId ?? recordRefusal(who, input, r.why ?? "", r.now);
+    },
+
+    /** A REFUSED request row for something that was never proposed (the meal or the wish was unclear): the reply reads it. */
+    async refuseRecorded(who: Who, input: Proposal, why: string): Promise<string> {
+      return recordRefusal(who, input, why, (await readClock(prisma, "UTC", options)).now);
     },
 
     /** The request this student is waiting to confirm or cancel, taken under a row lock. null: nothing is waiting. */

@@ -43,6 +43,10 @@ import { createJoinService } from "./modules/join/join.service.js";
 import { joinRouter, publicJoinRouter } from "./modules/join/join.routes.js";
 import { kitchenDineInRouter, kitchenQrRouter, publicKitchenQrRouter, studentAccessRouter, studentDineInRouter } from "./modules/dine-in/dine-in.routes.js";
 import { createDineInService } from "./modules/dine-in/dine-in.service.js";
+import { createGoogleAuthService } from "./modules/google-auth/google-auth.service.js";
+import { disabledGoogleVerifier, type GoogleVerifier } from "./modules/google-auth/google-verifier.js";
+import { disabledOtpSender, type OtpSender } from "./modules/otp/otp-sender.js";
+import { createStudentAccessService } from "./modules/student-access/student-access.service.js";
 import { createKitchenQrService } from "./modules/dine-in/kitchen-qr.service.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
 import { ownerLinkRouter } from "./modules/whatsapp/owner.routes.js";
@@ -170,6 +174,12 @@ export interface AppDependencies {
   /** Reads receipt photos (EXPENSE_AI_VISION). */
   receiptVision?: AssistantModel;
   emailSender?: EmailSender;
+  /** Delivers one-time codes to dine-in students. Absent: the disabled sender, which answers 503 (never pretends to send). Never WhatsApp. */
+  otpSender?: OtpSender;
+  /** Verifies Google ID tokens. Absent: Google sign-in is off. Tests inject a fake; the server builds the real one from GOOGLE_OAUTH_CLIENT_IDS. */
+  googleVerifier?: GoogleVerifier;
+  /** Tests only: a fixed clock for meal windows. Refused when NODE_ENV is production. */
+  clock?: () => Date;
   /** The assistant's language model (Gemini). Absent: the assistant reports itself disabled. */
   assistantModel?: AssistantModel;
   /** The WhatsApp AI agents' model. Present only when AI_AGENT_ENABLED=true and a key is set. */
@@ -208,7 +218,8 @@ export function createApp(deps: AppDependencies): Express {
   const publicationService = createPublicationService(prisma);
   const publishedMenuService = createPublishedMenuService(prisma);
   const menuShareService = createMenuShareService(prisma, publishedMenuService);
-  const mealsService = createMealsService(prisma);
+  // `deps.clock` exists only for tests that must fix the time of a meal window; the services refuse it in production.
+  const mealsService = createMealsService(prisma, deps.clock ? { clock: deps.clock } : {});
   const catalogueService = createCatalogueService(prisma);
   const subscriptionService = createSubscriptionService(prisma);
   const ledgerService = createLedgerService(prisma);
@@ -228,7 +239,10 @@ export function createApp(deps: AppDependencies): Express {
   const joinService = createJoinService(prisma, studentService);
   const notificationService = createNotificationService(prisma);
   const kitchenQrService = createKitchenQrService(prisma, () => new Date(), config.appBaseUrl ?? null);
-  const dineInService = createDineInService(prisma, mealsService);
+  const dineInService = createDineInService(prisma, mealsService, deps.clock ? { clock: deps.clock } : {});
+  const googleAuthService = createGoogleAuthService(prisma, { verifier: deps.googleVerifier ?? disabledGoogleVerifier, auth: authService, passwordHashing: config.passwordHashing });
+  const otpSender = deps.otpSender ?? disabledOtpSender;
+  const studentAccessService = createStudentAccessService(prisma, { qr: kitchenQrService, otp: otpSender, auth: authService, students: studentService, dineIn: dineInService, ...(deps.clock ? { clock: deps.clock } : {}) });
   // A model is given only when the server's AI switch is on; without one nothing is ever queued.
   const agentQueue = createAgentQueue(prisma, { model: deps.agentModel ?? null, logger: deps.logger });
   const delivery = createDeliveryService(prisma);
@@ -274,7 +288,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/public/staff-invitations", publicStaffInvitationRouter(staffInvitations));
   // The joining QR: asks to join, grants nothing.
   app.use("/api/v1/public/join", publicJoinRouter(joinService));
-  app.use("/api/v1/public/kitchen-qr", publicKitchenQrRouter(kitchenQrService));
+  app.use("/api/v1/public/kitchen-qr", publicKitchenQrRouter(kitchenQrService, otpSender));
   // A student's delivery tracking link and address link: each a secret, expiring, revocable token, no session.
   app.use("/api/v1/public/delivery", publicDeliveryRouter(deliveryLinks));
 
@@ -293,9 +307,9 @@ export function createApp(deps: AppDependencies): Express {
       ? null
       : createEmailVerificationService(prisma, authService, deps.emailSender ?? null, { passwordHashing: config.passwordHashing });
   const passwordReset = createPasswordResetService(prisma, deps.emailSender ?? null, { appBaseUrl: config.appBaseUrl ?? null, passwordHashing: config.passwordHashing });
-  app.use("/api/v1/student-access", studentAccessRouter(prisma, kitchenQrService, authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
+  app.use("/api/v1/student-access", studentAccessRouter(studentAccessService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
   app.use("/api/v1", studentAuthRouter(prisma, authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
-  app.use("/api/v1/auth", authRouter(authService, { passwordReset, cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
+  app.use("/api/v1/auth", authRouter(authService, { passwordReset, cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null, google: googleAuthService }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
@@ -305,7 +319,7 @@ export function createApp(deps: AppDependencies): Express {
   const manualPassService = createManualPassService(prisma, mealsService);
   app.use("/api/v1/messes", mealsRouter(prisma, mealsService, manualPassService));
   // The signed-in student's own routes (the Android app): the student is the caller's own membership of :messId.
-  app.use("/api/v1/student/messes", studentDineInRouter(prisma, mealsService));
+  app.use("/api/v1/student/messes", studentDineInRouter(prisma, mealsService, dineInService, kitchenQrService));
   app.use("/api/v1/student/messes", studentPortalRouter(prisma, { published: publishedMenuService, subscriptions: subscriptionService, upi: upiService, passes: manualPassService, delivery: deliveryLinks, addresses: delivery }));
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
   if (razorpay) app.use("/api/v1/messes", razorpayMessRouter(prisma, razorpay.service));

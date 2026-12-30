@@ -10,7 +10,7 @@ import { AddressSheet } from "./AddressSheet";
 import { useActiveMess } from "../mess/ActiveMess";
 import { Avatar, Body, Button, Card, ErrorState, Pill } from "../ui/components";
 import { colors } from "../ui/theme";
-import { useStudent, useStudentAccount } from "./students.queries";
+import { useSetServiceMode, useStudent, useStudentAccount } from "./students.queries";
 import { balanceKind, HISTORY_LABEL, METHOD_LABEL, STATUS } from "./view";
 
 function Fact({ label, value }: { label: string; value: string }) {
@@ -45,6 +45,31 @@ export function WhatsAppCard({ student }: { student: StudentDetailResponse }) {
       <Text style={s.muted}>
         {student.whatsappConfirmed && student.whatsappConfirmedAt ? `Confirmed on ${formatDay(student.whatsappConfirmedAt)}.` : "The student has not confirmed this number over WhatsApp yet."}
       </Text>
+    </Card>
+  );
+}
+
+/** How this student eats. The messwala chooses; nothing is picked for a student who has no choice yet. */
+export function ServiceModeCard({ student, messId, canManage }: { student: StudentDetailResponse; messId: string; canManage: boolean }) {
+  const change = useSetServiceMode(messId, student.id);
+  const mode = student.serviceMode;
+  const label = mode === "DINE_IN" ? "Dine-in (Kitchen QR)" : mode === "TIFFIN" ? "Tiffin (WhatsApp)" : "Not chosen yet";
+  return (
+    <Card title="Meal service">
+      <View style={s.pills}>
+        <Pill text={label} tone={mode ? "success" : "neutral"} />
+      </View>
+      <Text style={s.muted}>
+        {mode === "DINE_IN" ? "Eats at the mess and collects with the Kitchen QR. Never contacted on WhatsApp." : mode === "TIFFIN" ? "Gets tiffin and messages on WhatsApp. Cannot use the Kitchen QR." : "This student was added before meal service was chosen. They cannot use the Kitchen QR until you choose."}
+      </Text>
+      {canManage ? (
+        <>
+          {mode !== "DINE_IN" ? <Button label="Set as dine-in" variant="secondary" busy={change.isPending} disabled={student.whatsappConfirmed} onPress={() => change.mutate("DINE_IN")} /> : null}
+          {mode !== "TIFFIN" ? <Button label="Set as tiffin" variant="secondary" busy={change.isPending} onPress={() => change.mutate("TIFFIN")} /> : null}
+          {student.whatsappConfirmed && mode !== "DINE_IN" ? <Text style={s.muted}>Already confirmed on WhatsApp, so this student can only be tiffin.</Text> : null}
+          {change.isError ? <Text style={[s.muted, { color: colors.danger }]}>{describeError(change.error).message}</Text> : null}
+        </>
+      ) : null}
     </Card>
   );
 }
@@ -133,6 +158,7 @@ export default function StudentDetailScreen() {
           </View>
           <MembershipCard student={d} messName={active.messName} />
           <WhatsAppCard student={d} />
+          {d.status === "ACTIVE" ? <ServiceModeCard student={d} messId={active.messId} canManage={canManageStudent} /> : null}
           {showBilling ? (
             account.isPending ? (
               <ActivityIndicator color={colors.brand600} />

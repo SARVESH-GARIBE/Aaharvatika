@@ -114,7 +114,7 @@ describe("questions", () => {
     const out = await ask("Is dinner on?", ["meal_availability", { meal: "Dinner" }]);
     expect(out).toContain("Dinner: CLOSED: Gas supply failed");
     expect(out).not.toMatch(/later|being served/);
-    expect(await ask("skip dinner", ["skip_meal", { meal: "Dinner" }])).toContain("closed for that meal");
+    expect(await ask("please skip my dinner", ["skip_meal", { meal: "Dinner" }])).toContain("closed for that meal");
     expect(await ask("no onion at dinner", ["customize_meal", { meal: "Dinner", request: "no onion" }])).toContain("closed for that meal");
     expect(await prisma.mealRequest.count()).toBe(0);
   });
@@ -161,7 +161,7 @@ describe("skips and extra meals", () => {
   });
 
   it("refuses after the cutoff, and NO cancels", async () => {
-    const asked = await ask("skip lunch", ["skip_meal", { meal: "Lunch" }]);
+    const asked = await ask("please skip my lunch", ["skip_meal", { meal: "Lunch" }]);
     expect(await ask("NO")).toContain("cancelled");
     expect(await yes(asked)).not.toContain("done");
     const late = await ask("skip lunch please", ["skip_meal", { meal: "Lunch" }]);
@@ -194,7 +194,7 @@ describe("cancelling a skip or an extra meal", () => {
   const cancelled = () => prisma.mealAdjustment.count({ where: { cancelledAt: { not: null } } });
 
   it("takes back the student's own skip after YES, once, and only theirs", async () => {
-    await yes(await ask("skip dinner", ["skip_meal", { meal: "Dinner" }]));
+    await yes(await ask("please skip my dinner", ["skip_meal", { meal: "Dinner" }]));
     expect(await ask("cancel my skip", ["cancel_meal_change", { what: "skip", meal: "Dinner" }], PRIYA)).toContain("nothing of that kind");
     const asked = await ask("I will eat dinner after all", ["cancel_meal_change", { what: "skip", meal: "Dinner" }]);
     expect(asked).toContain("CANCEL your skip of Dinner");
@@ -209,7 +209,7 @@ describe("cancelling a skip or an extra meal", () => {
   });
 
   it("is refused after the cutoff, also when asked in time and confirmed late", async () => {
-    await yes(await ask("skip lunch", ["skip_meal", { meal: "Lunch" }]));
+    await yes(await ask("please skip my lunch", ["skip_meal", { meal: "Lunch" }]));
     clock = () => at(D, "09:55");
     const asked = await ask("cancel lunch skip", ["cancel_meal_change", { what: "skip", meal: "Lunch" }]);
     clock = () => at(D, "10:02");
@@ -345,7 +345,7 @@ describe("the kitchen's list of approved changes", () => {
     expect(both.items.map((i) => i.request)).toEqual(["Curd rice", "less oil"]);
     expect(JSON.stringify(both)).not.toMatch(/private remark|\+91|paise/i);
     // A skipped meal drops out of the list.
-    await yes(await ask("skip dinner", ["skip_meal", { meal: "Dinner" }]));
+    await yes(await ask("please skip my dinner", ["skip_meal", { meal: "Dinner" }]));
     expect((await kitchen()).items.map((i) => i.request)).toEqual(["Curd rice"]);
     expect((await as(w.server, w.kitchen).get("/api/v1/kitchen/meal-requests")).status).toBe(200);
     expect((await as(w.server, w.boss).get("/api/v1/kitchen/meal-requests")).status).toBeGreaterThanOrEqual(403);
@@ -374,7 +374,7 @@ describe("announcements, two messes and access", () => {
     expect(a).toContain("Annapurna Mess");
     expect(b).toContain("Bhojan Mess");
     expect(b).not.toContain("Dal");
-    const asked = await ask("skip dinner", ["skip_meal", { meal: "Dinner" }]);
+    const asked = await ask("please skip my dinner", ["skip_meal", { meal: "Dinner" }]);
     expect(await ask(`YES ${codeIn(asked)}`, undefined, RAVI, w.messB)).not.toContain("done");
     expect(await prisma.mealAdjustment.count()).toBe(0);
     const gate = createToolGate(prisma, createReadTools(prisma, { clock }));
@@ -399,7 +399,7 @@ describe("announcements, two messes and access", () => {
 
   it("STOP deletes memory and withdraws what was waiting; removal ends access", async () => {
     await yes(await ask("no onion", ["customize_meal", { meal: "Lunch", request: "no onion" }]));
-    const asked = await ask("skip dinner", ["skip_meal", { meal: "Dinner" }]);
+    const asked = await ask("please skip my dinner", ["skip_meal", { meal: "Dinner" }]);
     expect(await prisma.conversationTurn.count()).toBe(2);
     await ask("STOP");
     expect(await prisma.conversationTurn.count()).toBe(0);
@@ -420,7 +420,7 @@ describe("announcements, two messes and access", () => {
 
 describe("AI off, repeats and limits", () => {
   it("keywords and YES still work with AI off", async () => {
-    const asked = await ask("skip dinner", ["skip_meal", { meal: "Dinner" }]);
+    const asked = await ask("please skip my dinner", ["skip_meal", { meal: "Dinner" }]);
     const off = app({ ai: false });
     await off.say(RAVI, "MENU");
     expect(await off.flush()).toContain("Dal, Rice");
@@ -430,7 +430,7 @@ describe("AI off, repeats and limits", () => {
   });
 
   it("a repeated webhook does nothing twice, and a job lost by a worker is recovered", async () => {
-    const asked = await ask("skip dinner", ["skip_meal", { meal: "Dinner" }]);
+    const asked = await ask("please skip my dinner", ["skip_meal", { meal: "Dinner" }]);
     const a = app();
     await a.say(RAVI, `YES ${codeIn(asked)}`, w.messA, "wamid.same");
     expect((await a.say(RAVI, `YES ${codeIn(asked)}`, w.messA, "wamid.same")).outcome).toBe("DUPLICATE");

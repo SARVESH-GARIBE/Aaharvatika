@@ -1,3 +1,4 @@
+import { createGoogleVerifier } from "./modules/google-auth/google-verifier.js";
 import type { Server } from "node:http";
 import { createApp } from "./app.js";
 import { createAgentQueue, purgeOldAgentData } from "./modules/agents/agent-queue.js";
@@ -17,6 +18,7 @@ import { createPgNotificationHub } from "./modules/notifications/hub.js";
 import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
 import { alertExpiringBatches } from "./modules/inventory/expiry.js";
 import { purgeOldJoinRequests } from "./modules/join/join.service.js";
+import { purgeExpiredSignInCodes } from "./modules/student-login/purge.js";
 import { createRazorpayClient } from "./modules/razorpay/razorpay.client.js";
 import { razorpayConfigForServer } from "./modules/razorpay/razorpay.config.js";
 import { readPlatformPaymentConfig } from "./modules/platform-billing/platform-billing.config.js";
@@ -64,6 +66,7 @@ const checkDatabase = createDatabaseHealthCheck(prisma, logger, { timeoutMs: PRO
 const notificationHub = createPgNotificationHub(env.DATABASE_URL, logger);
 const upiCipher = env.UPI_ENCRYPTION_KEYS ? createUpiCipher(env.UPI_ENCRYPTION_KEYS) : null;
 if (!upiCipher) logger.warn("UPI_ENCRYPTION_KEYS is not set: messwalas cannot save a UPI ID");
+if (env.OTP_PROVIDER === "disabled") logger.warn("No one-time-code provider is configured (OTP_PROVIDER=disabled): students cannot sign in through the Kitchen QR until one is approved and set up (docs/OTP_PROVIDER.md)");
 const razorpayConfig = razorpayConfigForServer(env);
 const platformPayments = readPlatformPaymentConfig(env);
 if (platformPayments.status === "invalid") logger.warn({ problems: platformPayments.problems }, "AaharVatika invoice payments are off: the configuration is incomplete");
@@ -80,6 +83,7 @@ const signupConfig: ConnectionConfig | null =
           ...(env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED ? { COLLECTION_CONFIRMED: env.WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED } : {}),
           ...(env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE ? { SHORTAGE_NOTICE: env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE } : {}),
           ...(env.WHATSAPP_TEMPLATE_ANNOUNCEMENT ? { ANNOUNCEMENT: env.WHATSAPP_TEMPLATE_ANNOUNCEMENT } : {}),
+          ...(env.WHATSAPP_TEMPLATE_DELIVERY_UPDATE ? { DELIVERY_UPDATE: env.WHATSAPP_TEMPLATE_DELIVERY_UPDATE } : {}),
           ...(env.WHATSAPP_TEMPLATE_FEE_REMINDER ? { FEE_REMINDER: env.WHATSAPP_TEMPLATE_FEE_REMINDER } : {}),
         },
       }
@@ -96,6 +100,7 @@ const agentModel = env.AI_AGENT_ENABLED === "true" && env.GEMINI_API_KEY ? creat
 
 const app = createApp({
   ...(agentModel ? { agentModel } : {}),
+  googleVerifier: createGoogleVerifier((env.GOOGLE_OAUTH_CLIENT_IDS ?? "").split(",")),
   logger,
   prisma,
   checkDatabase,
@@ -198,6 +203,7 @@ function housekeeping(): void {
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
   purgeOldAgentData(prisma).catch((err: unknown) => logger.error({ err }, "Conversation cleanup failed"));
   purgeOldJoinRequests(prisma).catch((err: unknown) => logger.error({ err }, "Join request cleanup failed"));
+  purgeExpiredSignInCodes(prisma).catch((err: unknown) => logger.error({ err }, "Sign-in code cleanup failed"));
   generateFeeNotifications(prisma).catch((err: unknown) => logger.error({ err }, "Fee notification check failed"));
   connectionHealth?.sweep().then((r) => {
     if (r.checked + r.warned + r.expired > 0) logger.info({ whatsappHealth: r }, "WhatsApp connection health pass");
@@ -217,7 +223,7 @@ function createSenders(): WhatsAppSenders {
   return createConnectionService(prisma, signupConfig).senders();
 }
 const whatsappSenders = createSenders();
-const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma));
+const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma), env.APP_BASE_URL ? { appBaseUrl: env.APP_BASE_URL } : {});
 const ownerDispatcher = createOwnerDispatcher(prisma, whatsappSenders);
 // The AI agents' queue, on a short interval so a reply does not keep someone waiting. It runs with the AI switched off
 // too, to cancel anything queued before.

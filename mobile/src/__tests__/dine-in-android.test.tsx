@@ -41,6 +41,20 @@ describe("Messwala Kitchen QR on Android", () => {
     await waitFor(() => expect(calls.some((c) => c.key === "POST /messes/m1/kitchen-qr")).toBe(true));
   });
 
+  it("lets the messwala choose whether new students join straight from the QR (off by default)", async () => {
+    let auto = false;
+    const { calls } = installFakeApi({
+      "GET /auth/me": { body: messwalaMe },
+      "GET /messes/m1/kitchen-qr": () => ({ body: { qr: { ...qr, autoApprove: auto } } }),
+      "PUT /messes/m1/kitchen-qr/settings": ({ init }) => ((auto = JSON.parse(String(init.body)).autoApprove), { body: { qr: { ...qr, autoApprove: auto } } }),
+    });
+    await renderRouter(tree, { initialUrl: "/kitchen-qr" });
+    await screen.findByText("New students ask to join and you approve them under Students.");
+    await fireEvent.press(screen.getByText("Let new students join from the QR"));
+    await screen.findByText("New students who prove their number are enrolled and served at once.");
+    expect(JSON.parse(String(calls.find((c) => c.key === "PUT /messes/m1/kitchen-qr/settings")!.init.body))).toEqual({ autoApprove: true });
+  });
+
   it("has Kitchen QR and Notifications in the Messwala menu list, and shows notifications", async () => {
     installFakeApi({ "GET /auth/me": { body: messwalaMe }, "GET /messes/m1/notifications": list([note("n1", "Menu published", null)]), "POST /messes/m1/notifications/read": { body: { unread: 0 } } });
     await renderRouter(tree, { initialUrl: "/notifications" });

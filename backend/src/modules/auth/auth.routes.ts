@@ -1,4 +1,6 @@
 import type { AuthConfigResponse } from "@aaharvatika/shared";
+import { googleLinkSchema, googleLoginSchema } from "@aaharvatika/shared";
+import type { GoogleAuthService } from "../google-auth/google-auth.service.js";
 import { forgotPasswordRequestSchema, resetPasswordRequestSchema, updateLanguageSchema, changePasswordSchema, updateProfileSchema, loginRequestSchema, registerRequestSchema, resendCodeRequestSchema, verifyEmailRequestSchema } from "@aaharvatika/shared";
 import { AppError } from "../../shared/errors/app-error.js";
 import { Router, type Response } from "express";
@@ -20,6 +22,8 @@ export interface AuthRouterOptions {
   passwordReset: PasswordResetService;
   /** The public demo password, or null when the demo account is off. */
   demoPassword?: string | null;
+  /** "Continue with Google" for messwalas. Absent: the routes answer 503 and /google/config says disabled. */
+  google?: GoogleAuthService;
 }
 
 /**
@@ -94,6 +98,25 @@ export function authRouter(authService: AuthService, options: AuthRouterOptions)
     const { userId, session } = await authService.login(input, previousToken, req.ip);
     setSessionCookie(res, session);
     res.status(200).json(await authService.currentUser(userId));
+  });
+
+  router.get("/google/config", (_req, res) => {
+    res.json({ enabled: options.google?.enabled === true });
+  });
+
+  router.post("/google", limits.perIp, async (req, res) => {
+    if (!options.google?.enabled) throw new AppError(503, "GOOGLE_NOT_CONFIGURED", "Google sign-in is not available on this server");
+    const { idToken } = validate(googleLoginSchema, req.body);
+    const { userId, session } = await options.google.login(idToken, readCookie(req.headers.cookie, cookieName), req.ip);
+    setSessionCookie(res, session);
+    res.status(200).json(await authService.currentUser(userId));
+  });
+
+  router.post("/google/link", requireAuth, limits.perIp, limits.failedPasswordChanges, async (req, res) => {
+    if (!options.google?.enabled) throw new AppError(503, "GOOGLE_NOT_CONFIGURED", "Google sign-in is not available on this server");
+    const { idToken, password } = validate(googleLinkSchema, req.body);
+    const { email } = await options.google.link(authOf(req).userId, idToken, password, req.ip);
+    res.status(200).json({ linked: true, email });
   });
 
   router.post("/logout", async (req, res) => {

@@ -133,6 +133,7 @@ export function buildDemo() {
       enrolledAt,
       deactivatedAt: inactive ? at(addDays(today, -20), "11:00") : null,
       wrongNumberAt: null,
+      serviceMode: null,
       replacesStudentId: null,
       replacedByStudentId: null,
       planIndex: i % 3 === 2 ? 1 : 0,

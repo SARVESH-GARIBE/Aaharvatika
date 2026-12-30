@@ -7,58 +7,115 @@ const TOKEN = "AbCdEfGhIjKlMnOpQrStUv";
 const MESS = "0190aaaa-0000-7000-8000-00000000000a";
 const RAVI = { memberships: [{ membershipId: "m1", messId: MESS, messName: "Annapurna Mess", displayName: "Ravi K" }] };
 
+const SIGNED_IN = { status: "SIGNED_IN", ...RAVI, messId: MESS, scan: { outcome: "COLLECTED", meal: { mealTypeId: "l", mealName: "Lunch", collectedAt: "2027-01-05T07:15:00Z", startsAt: null, endsAt: null } } };
+
 describe("the kitchen QR page a student opens", () => {
-  function world(verify: Parameters<ReturnType<typeof mockApi>["on"]>[2] = () => ok({ ...RAVI, messId: MESS })) {
+  type Reply = ReturnType<typeof ok>;
+  function world(verify: (call: { body?: unknown }) => Reply | Promise<Reply> = () => ok(SIGNED_IN), info: object = { messName: "Annapurna Mess", otpAvailable: true }) {
     let session = false;
     const api = mockApi();
     api.on("GET", "/student/me", () => (session ? ok(RAVI) : fail(401, "UNAUTHENTICATED")));
-    api.on("GET", `/public/kitchen-qr/${TOKEN}`, () => ok({ messName: "Annapurna Mess", whatsappNumber: "919000000000", whatsappUrl: "https://wa.me/919000000000?text=LOGIN" }));
+    api.on("GET", `/public/kitchen-qr/${TOKEN}`, () => ok(info));
+    api.on("POST", "/student-access/request-code", () => ok({ sent: true, resendAfterSeconds: 60 }));
     api.on("POST", "/student-access/verify", async (call) => {
-      const reply = typeof verify === "function" ? await verify(call) : verify;
-      if ((reply.status ?? 200) < 300) session = true;
+      const reply = await verify(call);
+      if ((reply.status ?? 200) < 300 && (reply.body as { status?: string } | undefined)?.status === "SIGNED_IN") session = true;
       return reply;
     });
-    return api;
-  }
-  const type = async (user: ReturnType<typeof renderApp>["user"], phone: string, code: string) => {
-    await user.type(screen.getByLabelText("Registered mobile number"), phone);
-    await user.type(screen.getByLabelText("6-digit code"), code);
-  };
-
-  it("names the mess, explains the LOGIN steps, links to the mess's WhatsApp and asks for no password", async () => {
-    world();
-    renderApp(`/k/${TOKEN}`);
-    expect(await screen.findByRole("heading", { name: "Annapurna Mess" })).toBeTruthy();
-    expect(within(screen.getByRole("list", { name: "How to sign in" })).getAllByRole("listitem")).toHaveLength(3);
-    expect((screen.getByRole("link", { name: /Open WhatsApp/ }) as HTMLAnchorElement).href).toBe("https://wa.me/919000000000?text=LOGIN");
-    expect(screen.queryByLabelText(/password/i)).toBeNull();
-  });
-
-  it("sends the QR token, the number and the code, then opens the dashboard for that mess", async () => {
-    const api = world();
     api.on("GET", `/student/messes/${MESS}/dine-in/today`, () => ok({ date: "2027-01-05", timeZone: "Asia/Kolkata", studentName: "Ravi K", messName: "Annapurna Mess", meals: [] }));
     api.on("GET", new RegExp(`/student/messes/${MESS}/dine-in/history`), () => ok({ month: "2027-01", collections: [] }));
     api.on("GET", `/student/messes/${MESS}/attendance`, () => ok({ month: "2027-01", daysInMonth: 31, businessDate: "2027-01-05", days: "-".repeat(31), present: 0, absent: 0, leave: 0, months: [] }));
-    const { user } = renderApp(`/k/${TOKEN}`);
-    await screen.findByRole("heading", { name: "Annapurna Mess" });
-    await type(user, "98765 43210", "123456");
-    await user.click(screen.getByRole("button", { name: "Show my meals" }));
-    await waitFor(() => expect(currentUrl()).toContain("/student"));
-    const [call] = api.callsTo("POST", "/student-access/verify");
-    expect(call?.body).toEqual({ token: TOKEN, phone: "+919876543210", code: "123456", remember: true });
+    return api;
+  }
+  type User = ReturnType<typeof renderApp>["user"];
+  const sendCode = async (user: User, phone = "98765 43210") => {
+    await user.type(await screen.findByLabelText("Mobile number"), phone);
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+    await screen.findByLabelText("6-digit code");
+  };
+
+  it("names the mess and asks only for a number: no WhatsApp step, no password", async () => {
+    world();
+    renderApp(`/k/${TOKEN}`);
+    expect(await screen.findByRole("heading", { name: "Annapurna Mess" })).toBeTruthy();
+    expect(screen.queryByText(/whatsapp|LOGIN/i)).toBeNull();
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /whatsapp/i })).toBeNull();
   });
 
-  it("checks the fields before sending, and shows the server's refusal without saying which part was wrong", async () => {
+  it("sends the number, then the code, and the scan outcome is shown on the dashboard it opens", async () => {
+    const api = world();
+    const { user } = renderApp(`/k/${TOKEN}`);
+    await sendCode(user);
+    expect(api.callsTo("POST", "/student-access/request-code")[0]?.body).toEqual({ token: TOKEN, phone: "+919876543210" });
+    await user.type(screen.getByLabelText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Collect my meal" }));
+    await waitFor(() => expect(currentUrl()).toContain("/student"));
+    expect(api.callsTo("POST", "/student-access/verify")[0]?.body).toEqual({ token: TOKEN, phone: "+919876543210", code: "123456", remember: true });
+    expect(await screen.findByText("Lunch collected")).toBeTruthy();
+    // The page never marks anything collected itself: there is no such button, and no collection call besides the scan.
+    expect(screen.queryByRole("button", { name: /mark|collected/i })).toBeNull();
+  });
+
+  it("checks the number before asking for a code, and keeps a refused code from saying which part was wrong", async () => {
     const api = world(() => fail(401, "INVALID_CODE"));
     const { user } = renderApp(`/k/${TOKEN}`);
     await screen.findByRole("heading", { name: "Annapurna Mess" });
-    await user.click(screen.getByRole("button", { name: "Show my meals" }));
-    expect(screen.getByText("Enter your registered mobile number, e.g. 98765 43210.")).toBeTruthy();
-    expect(api.callsTo("POST", "/student-access/verify")).toHaveLength(0);
-    await type(user, "9876543210", "123456");
-    await user.click(screen.getByRole("button", { name: "Show my meals" }));
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+    expect(screen.getByText("Enter your mobile number, e.g. 98765 43210.")).toBeTruthy();
+    expect(api.callsTo("POST", "/student-access/request-code")).toHaveLength(0);
+    await sendCode(user, "9876543210");
+    await user.type(screen.getByLabelText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Collect my meal" }));
     expect(await screen.findByText(/server says INVALID_CODE|not right|expired/i)).toBeTruthy();
     expect((screen.getByLabelText("6-digit code") as HTMLInputElement).value).toBe("");
+  });
+
+  it("asks a new number for a name once, then waits for the mess's approval", async () => {
+    const api = world(() => ok({ status: "REGISTRATION_REQUIRED", registrationToken: "r".repeat(43) }));
+    api.on("POST", "/student-access/register", () => ok({ status: "PENDING_APPROVAL", messName: "Annapurna Mess" }));
+    const { user } = renderApp(`/k/${TOKEN}`);
+    await sendCode(user);
+    await user.type(screen.getByLabelText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Collect my meal" }));
+    await user.type(await screen.findByLabelText("Your name"), "Neha Joshi");
+    await user.click(screen.getByRole("button", { name: "Register" }));
+    expect(await screen.findByText("Request sent")).toBeTruthy();
+    expect(api.callsTo("POST", "/student-access/register")[0]?.body).toEqual({ token: TOKEN, phone: "+919876543210", registrationToken: "r".repeat(43), name: "Neha Joshi", remember: true });
+    expect(currentUrl()).not.toContain("/student");
+  });
+
+  it("opens the dashboard straight away after registration when the mess lets the QR enroll students", async () => {
+    const api = world(() => ok({ status: "REGISTRATION_REQUIRED", registrationToken: "r".repeat(43) }));
+    api.on("POST", "/student-access/register", () => ok(SIGNED_IN));
+    const { user } = renderApp(`/k/${TOKEN}`);
+    await sendCode(user);
+    await user.type(screen.getByLabelText("6-digit code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Collect my meal" }));
+    await user.type(await screen.findByLabelText("Your name"), "Neha Joshi");
+    await user.click(screen.getByRole("button", { name: "Register" }));
+    await waitFor(() => expect(currentUrl()).toContain("/student"));
+  });
+
+  it("explains that codes are not available when the mess has no provider, and shows no form", async () => {
+    world(undefined, { messName: "Annapurna Mess", otpAvailable: false });
+    renderApp(`/k/${TOKEN}`);
+    expect(await screen.findByText("Sign-in codes are not available yet")).toBeTruthy();
+    expect(screen.queryByLabelText("Mobile number")).toBeNull();
+  });
+
+  it("scans for a student who is already signed in on this phone, and shows what the server decided", async () => {
+    const api = mockApi();
+    api.on("GET", "/student/me", () => ok(RAVI));
+    api.on("GET", `/public/kitchen-qr/${TOKEN}`, () => ok({ messName: "Annapurna Mess", otpAvailable: true }));
+    api.on("POST", `/student/messes/${MESS}/dine-in/scan`, () => ok({ outcome: "ALREADY_COLLECTED", meal: { mealTypeId: "l", mealName: "Lunch", collectedAt: "2027-01-05T07:15:00Z", startsAt: null, endsAt: null } }));
+    api.on("GET", `/student/messes/${MESS}/dine-in/today`, () => ok({ date: "2027-01-05", timeZone: "Asia/Kolkata", studentName: "Ravi K", messName: "Annapurna Mess", meals: [] }));
+    api.on("GET", new RegExp(`/student/messes/${MESS}/dine-in/history`), () => ok({ month: "2027-01", collections: [] }));
+    api.on("GET", `/student/messes/${MESS}/attendance`, () => ok({ month: "2027-01", daysInMonth: 31, businessDate: "2027-01-05", days: "-".repeat(31), present: 0, absent: 0, leave: 0, months: [] }));
+    renderApp(`/k/${TOKEN}`);
+    expect(await screen.findByText("Lunch already collected")).toBeTruthy();
+    expect(api.callsTo("POST", `/student/messes/${MESS}/dine-in/scan`)).toHaveLength(1);
+    expect(api.callsTo("POST", "/student-access/request-code")).toHaveLength(0);
   });
 
   it("says a revoked or unknown QR is not valid, and offers no sign-in form", async () => {
@@ -67,7 +124,7 @@ describe("the kitchen QR page a student opens", () => {
     api.on("GET", `/public/kitchen-qr/${TOKEN}`, () => fail(404, "NOT_FOUND"));
     renderApp(`/k/${TOKEN}`);
     expect(await screen.findByText("This QR code is not valid")).toBeTruthy();
-    expect(screen.queryByLabelText("6-digit code")).toBeNull();
+    expect(screen.queryByLabelText("Mobile number")).toBeNull();
   });
 });
 

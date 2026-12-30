@@ -20,6 +20,7 @@ import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "
  *   SHORTAGE_NOTICE:      {{1}} mess name · {{2}} meal · {{3}} date · {{4}} what ran short
  *   ANNOUNCEMENT:         {{1}} mess name · {{2}} the messwala's message
  *   FEE_REMINDER:         {{1}} student name · {{2}} month and year · {{3}} the sentence with the amounts
+ *   DELIVERY_UPDATE:      {{1}} mess name · {{2}} stage ("on the way" or "delivered") · {{3}} the student's dashboard link, or a short pointer when there is none
  */
 
 export interface MetaProviderConfig {
@@ -28,7 +29,7 @@ export interface MetaProviderConfig {
   /** Graph API version, e.g. "v23.0". */
   apiVersion: string;
   templateLanguage: string;
-  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "ANNOUNCEMENT" | "FEE_REMINDER", string>>;
+  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "ANNOUNCEMENT" | "FEE_REMINDER" | "DELIVERY_UPDATE", string>>;
   timeoutMs?: number;
   /** Injected in tests; the global fetch otherwise. */
   fetch?: typeof fetch;
@@ -56,6 +57,10 @@ export const TEMPLATE_DEFINITIONS = {
     example: ["Annapurna Mess", "Lunch", "Sat, 19 Dec", "Dal"],
   },
   ANNOUNCEMENT: { text: "Notice from {{1}}: {{2}} Please contact the mess if you have any questions.", example: ["Annapurna Mess", "Lunch, Sat, 19 Dec: dal has run out, rajma is being served instead."] },
+  DELIVERY_UPDATE: {
+    text: "Update from {{1}}: your tiffin is {{2}}. {{3}}",
+    example: ["Annapurna Mess", "on the way", "See details: https://app.example.com/s"],
+  },
   FEE_REMINDER: {
     text: "Hello {{1}}, this is a friendly reminder that your mess fee for {{2}} is still pending. {{3}} Please clear your pending balance. Thank you!",
     example: ["Rahul Sharma", "December 2026", "Your total fee is ₹2,500, and the outstanding amount is ₹2,500."],
@@ -64,6 +69,7 @@ export const TEMPLATE_DEFINITIONS = {
 
 const day = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 const time = (at: Date, timeZone: string) => at.toLocaleTimeString("en-IN", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const stageText = (stage: "ON_THE_WAY" | "DELIVERED") => (stage === "DELIVERED" ? "delivered" : "on the way");
 const shortOf = (items: string[]) => (items.length ? items.join(", ") : "some dishes");
 
 /** The text of a session (non-template) message. Exported for tests. */
@@ -84,6 +90,8 @@ export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>):
     case "STUDENT_INFO":
     case "OWNER_INFO":
       return m.text;
+    case "DELIVERY_UPDATE":
+      return `${m.messName}: your tiffin is ${stageText(m.stage)}. ${m.link ? `See details: ${m.link}` : "Open AaharVatika for details."}`;
     case "FEE_REMINDER":
       return `Hello ${safeName(m.studentName)}, this is a friendly reminder that your mess fee for ${monthLabel(m.month)} is still pending. ${m.sentence} Please clear your pending balance. Thank you!`;
     case "PASS_UNAVAILABLE":
@@ -166,7 +174,7 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
     name: "meta",
     enabled: true,
     needsOpenWindow(m) {
-      if (m.kind === "COLLECTION_CONFIRMED" || m.kind === "SHORTAGE_NOTICE" || m.kind === "ANNOUNCEMENT") return !config.templates[m.kind];
+      if (m.kind === "COLLECTION_CONFIRMED" || m.kind === "SHORTAGE_NOTICE" || m.kind === "ANNOUNCEMENT" || m.kind === "DELIVERY_UPDATE") return !config.templates[m.kind];
       return true;
     },
     async send(m) {
@@ -192,6 +200,9 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
       }
       if (m.kind === "ANNOUNCEMENT" && config.templates.ANNOUNCEMENT) {
         return message(m.to, template(config.templates.ANNOUNCEMENT, [m.messName, m.text]));
+      }
+      if (m.kind === "DELIVERY_UPDATE" && config.templates.DELIVERY_UPDATE) {
+        return message(m.to, template(config.templates.DELIVERY_UPDATE, [m.messName, stageText(m.stage), m.link ?? "Open AaharVatika for details."]));
       }
       if (m.kind === "FEE_REMINDER" && config.templates.FEE_REMINDER) {
         return message(m.to, template(config.templates.FEE_REMINDER, [safeName(m.studentName), monthLabel(m.month), m.sentence]));

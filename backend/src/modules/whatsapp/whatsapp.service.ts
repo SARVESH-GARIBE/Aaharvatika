@@ -28,18 +28,14 @@ import {
   formatInviteCode,
   hashInviteCode,
   hashSender,
-  keywordOnlyResolver,
   newInviteCode,
   normalizeInviteCode,
   normalizeSender,
   parseCommand,
-  normalizeResolved,
-  resolvedCommand,
   WHATSAPP_HELP_FALLBACK_INTERVAL_MS,
   WHATSAPP_INFO_REPLIES_PER_HOUR,
   WHATSAPP_JOIN_FAILURES_PER_HOUR,
   type InfoCommand,
-  type IntentResolver,
 } from "./domain.js";
 
 /**
@@ -65,6 +61,8 @@ import {
 type Tx = Prisma.TransactionClient;
 const LOCK_TIMEOUT_MS = 3_000;
 import { detectLang, type Lang } from "./lang.js";
+import { pickNamedMeal, readDay } from "./request-commands.js";
+import { readMessToday } from "../billing/billing-tx.js";
 
 const TX_TIMEOUT_MS = 15_000;
 
@@ -75,11 +73,6 @@ export const resolveDelivery = async (flag: DeliveryFlag | undefined, messId: st
 export interface WhatsAppServiceOptions extends MenuTxOptions {
   /** Whether this mess's messages can be sent now (shown to the messwala). */
   deliveryEnabled?: DeliveryFlag;
-  /**
-   * Asked only when the keywords found nothing (see IntentResolver in domain.ts). Default: none (keywords only).
-   * Called OUTSIDE the database transaction; a failure counts as "not understood".
-   */
-  intentResolver?: IntentResolver;
 }
 
 /** A message from the provider adapter, AFTER its signature has been verified. */
@@ -92,6 +85,9 @@ export interface InboundMessage {
   messId?: string;
 }
 
+/** A redelivery sooner than this is probably the first attempt still running; later, it is a retry. */
+const RETRY_AFTER_MS = 20_000;
+
 export type InboundOutcome =
   | "DUPLICATE"
   | "INVALID_SENDER"
@@ -103,6 +99,7 @@ export type InboundOutcome =
   | "OPTED_OUT"
   | "NOTHING_TO_STOP"
   | "REQUEST_ANSWERED"
+  | "REQUEST_QUEUED"
   | "PASS_RETIRED"
   | "PASS_NOT_ALLOWED"
   | "INFO_QUEUED"
@@ -112,6 +109,7 @@ export type InboundOutcome =
 
 const NOT_FOUND = () => AppError.notFound("Student not found");
 const INACTIVE = () => AppError.conflict("STUDENT_INACTIVE", "This student is deactivated or has a wrong number: WhatsApp cannot be set up");
+const DINE_IN_NO_WHATSAPP = () => AppError.conflict("DINE_IN_NO_WHATSAPP", "This is a dine-in student. They use the Kitchen QR, not WhatsApp");
 const ALREADY_CONFIRMED = () => AppError.conflict("WHATSAPP_ALREADY_CONFIRMED", "This student has already opted in to WhatsApp");
 const ALREADY_OPTED_OUT = () => AppError.conflict("WHATSAPP_ALREADY_OPTED_OUT", "This student has already opted out of WhatsApp");
 const BUSY = () => AppError.conflict("WHATSAPP_BUSY", "Another change to this student is in progress. Try again");
@@ -201,7 +199,6 @@ const inMess = (scope: string | undefined) => (scope ? { messId: scope } : {});
 
 export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppServiceOptions = {}) {
   assertClockSeamAllowed(options);
-  const resolver = options.intentResolver ?? keywordOnlyResolver;
   const requests = createMealRequestService(prisma, options);
 
   /** One transaction with a lock timeout and the database clock (or the test seam) read once. */
@@ -280,6 +277,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
         await assertActorMayManage(tx, tenant.messId, actor);
         const m = await studentOrThrow(tx, tenant.messId, memberId, true);
         if (!isMealEligible(m)) throw INACTIVE();
+        // A dine-in student collects through the Kitchen QR and is never messaged on WhatsApp: no invite is made at all.
+        if ((await tx.messMember.findUnique({ where: { id: memberId }, select: { serviceMode: true } }))?.serviceMode === "DINE_IN") throw DINE_IN_NO_WHATSAPP();
         if (canReceiveWhatsApp(m)) throw ALREADY_CONFIRMED();
         const replaced = await revokeLiveInvites(tx, tenant.messId, memberId, now);
         const code = newInviteCode();
@@ -371,35 +370,12 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
       const senderHash = hashSender(phone);
       // The mess whose number received the message. Everything below is limited to it. (Undefined only for direct calls.)
       const scope = msg.messId;
-      let parsed = parseCommand(msg.text);
-      let lang: Lang = detectLang(msg.text);
-      let more: InfoCommand[] = [];
-      // Not understood by the keywords: a language model may read the sentence (see intent-model.ts). Only an opted-in
-      // student of this number's mess may spend it, so strangers cannot; the replies are still built from live data.
-      if (parsed.command === "OTHER" && msg.text.trim().length > 0 && resolver !== keywordOnlyResolver && (await mayUseResolver(phone, scope))) {
-        try {
-          const resolved = normalizeResolved(await resolver.resolve(msg.text, senderHash));
-          const allowed = resolved.commands.map(resolvedCommand).filter((c) => c.command !== "OTHER");
-          const first = allowed[0];
-          if (first?.command === "PASS") parsed = first;
-          else {
-            // Questions only, each once, at most three; HELP only when it is the whole answer.
-            // YES and NO are never taken from a model (a change needs the typed code), nor is LOGIN (it issues a code).
-            const infos = allowed.filter((c): c is InfoCommand => c.command !== "PASS" && c.command !== "JOIN" && c.command !== "STOP" && c.command !== "YES" && c.command !== "NO" && c.command !== "LOGIN");
-            const distinct = infos.filter((c, i) => infos.findIndex((x) => JSON.stringify(x) === JSON.stringify(c)) === i);
-            const list = distinct.length > 1 ? distinct.filter((c) => c.command !== "HELP") : distinct;
-            if (list[0]) {
-              parsed = list[0];
-              more = list.slice(1, 3);
-              if (resolved.lang) lang = resolved.lang;
-            }
-          }
-        } catch {
-          // A resolver (a language model) must never make a message fail: it was simply not understood.
-        }
-      }
-
+      const parsed = parseCommand(msg.text);
+      const lang: Lang = detectLang(msg.text);
       let confirmed: string | null = null;
+      type Retry = { inboundId: string; ask: { messId: string; memberId: string; userId: string; command: "SKIP" | "CUSTOMIZE"; args: string } };
+      const retry: { value?: Retry } = {};
+      let asked: { messId: string; memberId: string; userId: string; command: "SKIP" | "CUSTOMIZE"; args: string } | null = null;
       const result = await inTx(null, async (tx, now) => {
         const user = await tx.user.findUnique({ where: { phone }, select: { id: true, status: true } });
         const userId = user?.status === "ACTIVE" ? user.id : null;
@@ -411,7 +387,20 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           ON CONFLICT (provider_message_id) DO NOTHING
           RETURNING id::text`;
         const inboundId = inserted[0]?.id;
-        if (!inboundId) return { outcome: "DUPLICATE" as const, inboundId: null };
+        if (!inboundId) {
+          // A redelivery of a SKIP / CUSTOMIZE whose request was never made (the first attempt failed after its row
+          // committed) finishes the job, so the student does not have to send it again. It makes nothing twice: the
+          // reply has a fixed key per message, and a request already answered is left alone.
+          if (parsed.command === "SKIP" || parsed.command === "CUSTOMIZE") {
+            const prior = await tx.whatsAppInbound.findUnique({ where: { providerMessageId: msg.providerMessageId }, select: { id: true, senderHash: true, command: true, outcome: true, receivedAt: true } });
+            const settled = prior ? await tx.whatsAppMessage.count({ where: { dedupeKey: `request:${prior.id}` } }) : 1;
+            if (prior && settled === 0 && prior.senderHash === senderHash && prior.command === parsed.command && prior.outcome === "REQUEST_QUEUED" && now.getTime() - prior.receivedAt.getTime() > RETRY_AFTER_MS) {
+              const [m] = userId ? await answerableMemberships(tx, userId, scope) : [];
+              if (userId && m) retry.value = { inboundId: prior.id, ask: { messId: m.messId, memberId: m.id, userId, command: parsed.command, args: parsed.args } };
+            }
+          }
+          return { outcome: "DUPLICATE" as const, inboundId: null };
+        }
 
         let outcome: InboundOutcome;
         if (parsed.command === "OTHER") outcome = msg.text.trim().length === 0 ? "IGNORED" : await helpFallback(tx, now, inboundId, userId, senderHash, lang, scope);
@@ -422,12 +411,25 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           const answered = await answerRequest(tx, now, inboundId, userId, senderHash, { yes: parsed.command === "YES", code: parsed.command === "YES" ? parsed.code : null }, lang, scope);
           outcome = answered.outcome;
           confirmed = answered.execute;
-        } else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, lang, scope, more);
+        } else if (parsed.command === "SKIP" || parsed.command === "CUSTOMIZE") {
+          // Only a student who is opted in on THIS number's mess (so never a dine-in student) and not flooding.
+          const [m] = userId ? await answerableMemberships(tx, userId, scope) : [];
+          if (!userId || !m) outcome = "INFO_NOT_ALLOWED";
+          else if (await infoRateLimited(tx, now, senderHash, scope)) outcome = "INFO_RATE_LIMITED";
+          else {
+            outcome = "REQUEST_QUEUED";
+            asked = { messId: m.messId, memberId: m.id, userId, command: parsed.command, args: parsed.args };
+          }
+        } else outcome = await requestInfo(tx, now, inboundId, userId, senderHash, parsed, lang, scope);
         await tx.whatsAppInbound.update({ where: { id: inboundId }, data: { outcome } });
         return { outcome, inboundId };
       });
       // The change runs after the claim is committed: it takes the meal and account locks in its own transaction.
       if (confirmed) await requests.execute(confirmed);
+      // SKIP / CUSTOMIZE: the request is made by the meal-request service once the inbound row has committed (it takes its
+      // own locks), and the reply is queued from the request's own state. A crash in between loses the command, never doubles it.
+      if (asked && result.inboundId) await makeRequest(asked, result.inboundId);
+      else if (retry.value) await makeRequest(retry.value.ask, retry.value.inboundId);
       return result;
     },
   };
@@ -453,6 +455,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     // Identity match: the code was made for THIS number's membership. Anything else is the same "no match".
     if (!m || !inv || !owner || owner.userId !== userId || inv.used_at || inv.revoked_at || inv.expires_at.getTime() <= now.getTime()) return "JOIN_NO_MATCH";
     if (!isMealEligible(m) || owner.mess.status === "SUSPENDED") return "JOIN_NO_MATCH";
+    // Dine-in students (registered through the Kitchen QR) are never opted in to WhatsApp.
+    if ((await tx.messMember.findUnique({ where: { id: found.memberId }, select: { serviceMode: true } }))?.serviceMode === "DINE_IN") return "JOIN_NO_MATCH";
 
     await tx.whatsAppInvite.update({ where: { id: found.id }, data: { usedAt: now } });
     const already = canReceiveWhatsApp(m);
@@ -512,6 +516,30 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     return stopped > 0 ? "OPTED_OUT" : "NOTHING_TO_STOP";
   }
 
+  /** Turns SKIP / CUSTOMIZE into a request through the meal-request service, and queues the reply from that request. */
+  async function makeRequest(a: { messId: string; memberId: string; userId: string; command: "SKIP" | "CUSTOMIZE"; args: string }, inboundId: string): Promise<void> {
+    const [mess, meals] = await Promise.all([
+      prisma.mess.findUniqueOrThrow({ where: { id: a.messId }, select: { name: true } }),
+      prisma.mealType.findMany({ where: { messId: a.messId, archivedAt: null }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true } }),
+    ]);
+    if (meals.length === 0) return;
+    const [{ now }, { businessDate }] = await Promise.all([readClock(prisma, "UTC", options), readMessToday(prisma, a.messId, options)]);
+    const { day, rest } = readDay(a.args);
+    const date = day === "tomorrow" ? addDays(businessDate, 1) : businessDate;
+    const who = { messId: a.messId, memberId: a.memberId, userId: a.userId, messName: mess.name };
+    // A meal is never guessed, except when the mess has only one.
+    const target = pickNamedMeal(rest, meals) ?? (meals.length === 1 ? { meal: meals[0]!, left: rest } : null);
+    let requestId: string;
+    if (!target) requestId = await requests.refuseRecorded(who, { kind: a.command === "SKIP" ? "SKIP" : "SPECIAL", date, mealTypeId: meals[0]!.id }, "MEAL_UNCLEAR");
+    else if (a.command === "SKIP") requestId = await requests.proposeRecorded(who, { kind: "SKIP", date, mealTypeId: target.meal.id });
+    else if (target.left.trim().length < 2) requestId = await requests.refuseRecorded(who, { kind: "SPECIAL", date, mealTypeId: target.meal.id }, "WISH_MISSING");
+    else requestId = await requests.proposeRecorded(who, { kind: "SPECIAL", date, mealTypeId: target.meal.id, request: target.left.trim().slice(0, 200) });
+    await prisma.whatsAppMessage.createMany({
+      data: [{ messId: a.messId, memberId: a.memberId, kind: "REQUEST_DECISION", mealRequestId: requestId, inboundId, dedupeKey: `request:${inboundId}`, nextAttemptAt: now, createdAt: now }],
+      skipDuplicates: true,
+    });
+  }
+
   /** The sender's memberships that may be answered: opted in, meal-eligible, in an ACTIVE mess. */
   /**
    * YES <code> / NO from a student, for the one request they were asked about on this mess's number. With nothing
@@ -540,15 +568,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   /** A flood guard per sender (hash): answers queued in the last hour. */
   async function infoRateLimited(tx: Tx, now: Date, senderHash: string, scope?: string): Promise<boolean> {
     const since = new Date(now.getTime() - 3_600_000);
-    const answered = await tx.whatsAppInbound.count({ where: { senderHash, ...inMess(scope), outcome: { in: ["INFO_QUEUED", "HELP_FALLBACK", "REQUEST_ANSWERED"] }, receivedAt: { gt: since } } });
+    const answered = await tx.whatsAppInbound.count({ where: { senderHash, ...inMess(scope), outcome: { in: ["INFO_QUEUED", "HELP_FALLBACK", "REQUEST_ANSWERED", "REQUEST_QUEUED"] }, receivedAt: { gt: since } } });
     return answered >= WHATSAPP_INFO_REPLIES_PER_HOUR;
-  }
-
-  /** Whether this sender may spend the language model: an active user with a membership that can receive WhatsApp. */
-  async function mayUseResolver(phone: string, scope?: string): Promise<boolean> {
-    const user = await prisma.user.findUnique({ where: { phone }, select: { id: true, status: true } });
-    if (!user || user.status !== "ACTIVE") return false;
-    return (await prisma.messMember.count({ where: { ...inMess(scope), userId: user.id, ...whatsAppEligibleWhere, mess: { status: { not: "SUSPENDED" } } } })) > 0;
   }
 
   /** One STUDENT_INFO reply for a membership; the answer itself is built when it is sent. */
@@ -574,12 +595,12 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
   }
 
   /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP and LOGIN: one in total, they are not mess specific). A long payment history is several. */
-  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, lang: Lang, scope?: string, more: readonly InfoCommand[] = []): Promise<InboundOutcome> {
+  async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, lang: Lang, scope?: string): Promise<InboundOutcome> {
     if (!userId) return "INFO_NOT_ALLOWED";
     const memberships = await answerableMemberships(tx, userId, scope);
     if (memberships.length === 0) return "INFO_NOT_ALLOWED";
     if (await infoRateLimited(tx, now, senderHash, scope)) return "INFO_RATE_LIMITED";
-    for (const [slot, c] of [cmd, ...more].entries()) {
+    for (const [slot, c] of [cmd].entries()) {
       for (const m of c.command === "HELP" || c.command === "LOGIN" ? memberships.slice(0, 1) : memberships) {
         let date: string | null = null;
         if (c.command === "MENU" || c.command === "TIMINGS") {

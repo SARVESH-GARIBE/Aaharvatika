@@ -6,6 +6,8 @@ import { createSubscriptionService } from "../billing/subscription.service.js";
 import { createClosureLookup } from "../closures/closure-lookup.js";
 import { getPublishedMenus, singleDay } from "../menus/published-menu.service.js";
 import { toDbDate } from "../menus/menu-read.js";
+import { readClock } from "../menus/menu-tx.js";
+import { dashboardLinkUrl, issueDashboardLink } from "../student-login/dashboard-link.js";
 import { issueStudentLoginCode, loginCodeText } from "../student-login/student-login-code.js";
 import { addDays } from "../menus/domain/calendar.js";
 import { closuresText, collectedText, duesText, helpText, menuText, paymentsText, planText, timingsText, weekText, type ClosureFact, type PlanFact } from "./info-text.js";
@@ -37,7 +39,7 @@ export interface InfoRequest {
   lang?: Lang;
 }
 
-export function createStudentInfoReader(prisma: PrismaClient, options: BillingOptions = {}) {
+export function createStudentInfoReader(prisma: PrismaClient, options: BillingOptions = {}, extras: { appBaseUrl?: string } = {}) {
   const closures = createClosureLookup(prisma);
   const ledger = createLedgerService(prisma, options);
   const subscriptions = createSubscriptionService(prisma, options);
@@ -68,7 +70,10 @@ export function createStudentInfoReader(prisma: PrismaClient, options: BillingOp
           // The code is made now and exists in plain text only in this reply; a retry makes a fresh one.
           const member = await prisma.messMember.findFirst({ where: { messId: r.messId, id: r.memberId }, select: { userId: true } });
           if (!member) throw new Error("Membership not found");
-          return loginCodeText(r.messName, await issueStudentLoginCode(prisma, member.userId));
+          const codeText = loginCodeText(r.messName, await issueStudentLoginCode(prisma, member.userId));
+          // Where the app address is known, the same reply carries a personal dashboard link (a tiffin student's).
+          const token = extras.appBaseUrl ? await issueDashboardLink(prisma, r.messId, r.memberId, (await readClock(prisma, "UTC", options)).now) : null;
+          return token && extras.appBaseUrl ? `${codeText}\n\nOr open your dashboard directly (works once, for 24 hours; do not forward it): ${dashboardLinkUrl(extras.appBaseUrl, token)}` : codeText;
         }
         case "COLLECTED": {
           // The student's own collections today (voided ones do not count), against today's published meals.

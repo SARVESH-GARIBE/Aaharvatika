@@ -67,7 +67,7 @@ function QrSection({ messId, messName }: { messId: string; messName: string }) {
   return (
     <Section title="Dining counter QR code">
       <p className="mb-3 text-sm text-slate-600">
-        Print it and put it where students eat. Scanning it opens a page for <strong>{messName}</strong> where a student signs in with their phone number.
+        Print it and put it where students eat. Scanning it opens a page for <strong>{messName}</strong> where a student enters their phone number, gets a one-time code by SMS, and their meal is recorded as collected. The kitchen can still record a meal by hand.
       </p>
       {!url ? (
         <>
@@ -87,6 +87,21 @@ function QrSection({ messId, messName }: { messId: string; messName: string }) {
           </Button>
         </QrDisplay>
       )}
+      {url && qr.data?.qr ? (
+        <label className="mt-4 flex items-start gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-[#C74732]"
+            checked={qr.data.qr.autoApprove}
+            disabled={actions.settings.isPending}
+            onChange={(e) => actions.settings.mutate({ autoApprove: e.target.checked })}
+          />
+          <span>
+            <strong>Let new students join straight from the QR.</strong> Off (recommended): a new student asks to join and you approve them under Students, so a printed QR cannot hand out meals to strangers. On: anyone who proves their number is enrolled and served at once.
+          </span>
+        </label>
+      ) : null}
+      {actions.settings.error ? <Alert tone="error" className="mt-3">{describeError(actions.settings.error).message}</Alert> : null}
       {actions.share.error ? <Alert tone="error" className="mt-3">{describeError(actions.share.error).message}</Alert> : null}
       {dialog === "regenerate" ? (
         <ConfirmDialog

@@ -57,6 +57,9 @@ export type InboundCommand =
   /** The answer to a request the student was asked to confirm. */
   | { command: "YES"; code: string | null }
   | { command: "NO" }
+  /** SKIP / CUSTOMIZE with whatever followed the word (read by request-commands.ts). */
+  | { command: "SKIP"; args: string }
+  | { command: "CUSTOMIZE"; args: string }
   | InfoCommand
   | { command: "OTHER" };
 
@@ -73,38 +76,13 @@ export function parseCommand(text: string): InboundCommand {
   if (join?.[1]) return { command: "JOIN", code: join[1] };
   if (/^(?:STOP|UNSUBSCRIBE|रोको|थांबा|बंद करो|band karo)$/iu.test(t)) return { command: "STOP" };
   if (/^(?:PASS|QR|MEAL PASS|पास|मील पास|क्यूआर)$/iu.test(t)) return { command: "PASS" };
+  const request = /^(SKIP|CUSTOMI[SZ]E)(?:\s+(.*))?$/iu.exec(t);
+  if (request) return { command: /^SKIP/i.test(request[1] ?? "") ? "SKIP" : "CUSTOMIZE", args: (request[2] ?? "").slice(0, 300) } as InboundCommand;
   const yes = /^YES(?:\s+([A-Z0-9]{4}))?[.!]?$/i.exec(t);
   if (yes) return { command: "YES", code: yes[1]?.toUpperCase() ?? null };
   if (/^NO[.!]?$/i.test(t)) return { command: "NO" };
   return parseInfoIntent(t) ?? { command: "OTHER" };
 }
-
-/**
- * Turns a message into a command. The default is the keyword parser above. This is the seam for a language model
- * (Gemini, a later phase): it is asked only when the keywords found nothing (OTHER), it may only return a question
- * or PASS, and JOIN / STOP are never taken from it (the service refuses them), so a model can neither opt a person
- * in or out nor spend an opt-in code. It must never touch the database.
- */
-/** What a resolver may return: one command, several (a message that asks several things), or those with the language of the message. */
-export interface ResolvedIntent {
-  commands: readonly InboundCommand[];
-  lang?: Lang;
-}
-export interface IntentResolver {
-  /** `senderKey` is a hash of the sender (for cost limits); never a phone number. */
-  resolve(text: string, senderKey?: string): Promise<InboundCommand | readonly InboundCommand[] | ResolvedIntent>;
-}
-
-export function normalizeResolved(r: InboundCommand | readonly InboundCommand[] | ResolvedIntent): ResolvedIntent {
-  if (Array.isArray(r)) return { commands: r as readonly InboundCommand[] };
-  return "commands" in r ? r : { commands: [r as InboundCommand] };
-}
-
-/** What may come from a resolver beyond the keywords. */
-export const resolvedCommand = (c: InboundCommand): InboundCommand => (c.command === "JOIN" || c.command === "STOP" || c.command === "YES" || c.command === "NO" ? { command: "OTHER" } : c);
-
-/** The default: no model, so "not understood" stays OTHER. */
-export const keywordOnlyResolver: IntentResolver = { resolve: () => Promise.resolve({ command: "OTHER" }) };
 
 /** Delay before retry n (1-based): 30 s, 1, 2, 4 … minutes, at most 10 minutes (passes are time-sensitive). */
 export function retryDelayMs(attempt: number): number {

@@ -144,7 +144,7 @@ export function parseOwnerCommand(text: string): OwnerCommand {
 }
 
 /** JOIN, STOP and PASS in every form a student may send them, decided by the students' own parser so none can drift. */
-export const isStudentOnlyCommand = (text: string): boolean => ["JOIN", "STOP", "PASS"].includes(parseCommand(text).command);
+export const isStudentOnlyCommand = (text: string): boolean => ["JOIN", "STOP", "PASS", "SKIP", "CUSTOMIZE"].includes(parseCommand(text).command);
 
 /** What kitchen staff can ask by keyword. Marking attendance is only ever a keyword, never a model's choice. */
 export type StaffCommand = "S_PRESENT" | "S_CHECKOUT" | "S_ATTEND" | "S_HELP" | "S_LOW" | "S_FOOD" | "S_REPORTS" | "S_OTHER";

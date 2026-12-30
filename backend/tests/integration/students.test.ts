@@ -416,7 +416,7 @@ describe("listing, search and filters", () => {
     expect(names(await list(boss)).sort()).toContain("Chitra Iyer");
     for (const s of (await list(boss, "?status=all")).items) {
       expect(Object.keys(s).sort()).toEqual(
-        ["deactivatedAt", "enrolledAt", "id", "name", "phone", "replacedByStudentId", "replacesStudentId", "status", "whatsappConfirmed", "whatsappConfirmedAt", "wrongNumberAt"],
+        ["deactivatedAt", "enrolledAt", "id", "name", "phone", "replacedByStudentId", "replacesStudentId", "serviceMode", "status", "whatsappConfirmed", "whatsappConfirmedAt", "wrongNumberAt"],
       );
     }
   });

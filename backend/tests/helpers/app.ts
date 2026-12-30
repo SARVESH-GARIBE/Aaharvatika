@@ -1,3 +1,5 @@
+import type { OtpSender } from "../../src/modules/otp/otp-sender.js";
+import type { GoogleVerifier } from "../../src/modules/google-auth/google-verifier.js";
 import type { RazorpayClient } from "../../src/modules/razorpay/razorpay.client.js";
 import type { UpiCipher } from "../../src/modules/upi/upi-cipher.js";
 import type { OcrEngine } from "../../src/modules/expenses/receipt-ocr.js";
@@ -45,6 +47,9 @@ export interface TestAppOptions {
   assistantModel?: AssistantModel;
   agentModel?: ToolModel;
   emailSender?: EmailSender;
+  otpSender?: OtpSender;
+  googleVerifier?: GoogleVerifier;
+  clock?: () => Date;
   ocr?: OcrEngine;
   receiptVision?: import("../../src/modules/assistant/gemini.client.js").AssistantModel;
   upiCipher?: UpiCipher;
@@ -65,6 +70,9 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     ...(options.assistantModel ? { assistantModel: options.assistantModel } : {}),
     ...(options.agentModel ? { agentModel: options.agentModel } : {}),
     ...(options.emailSender ? { emailSender: options.emailSender } : {}),
+    ...(options.otpSender ? { otpSender: options.otpSender } : {}),
+    ...(options.googleVerifier ? { googleVerifier: options.googleVerifier } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
     ...(options.ocr ? { ocr: options.ocr } : {}),
     ...(options.receiptVision ? { receiptVision: options.receiptVision } : {}),
     ...(options.upiCipher ? { upiCipher: options.upiCipher } : {}),

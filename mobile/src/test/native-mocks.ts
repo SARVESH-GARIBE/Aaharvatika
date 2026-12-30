@@ -119,3 +119,15 @@ class FakeFile {
   }
 }
 export const fileSystem = { File: FakeFile, Paths: { cache: { uri: "file:///cache" } } };
+
+/** expo-auth-session's Google provider: a request that is ready, a response the test sets, and a prompt it can watch. */
+type GoogleResponse = null | { type: string; params?: { id_token?: string } };
+export const googleAuth: {
+  response: GoogleResponse;
+  promptAsync: jest.Mock;
+  useIdTokenAuthRequest: jest.Mock;
+} = {
+  response: null,
+  promptAsync: jest.fn(async () => undefined),
+  useIdTokenAuthRequest: jest.fn(() => [{}, googleAuth.response, googleAuth.promptAsync]),
+};

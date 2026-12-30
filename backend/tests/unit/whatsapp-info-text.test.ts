@@ -1,5 +1,6 @@
 import type { PublishedMenuView } from "@aaharvatika/shared";
 import { describe, expect, it } from "vitest";
+import { parseCommand } from "../../src/modules/whatsapp/domain.js";
 import { duesText, helpText, menuText, planText, rupees, timingsText } from "../../src/modules/whatsapp/info-text.js";
 
 const LUNCH = "11111111-1111-4111-8111-111111111111";
@@ -112,5 +113,17 @@ describe("helpText", () => {
     for (const word of ["MENU", "TIMINGS", "DUES", "PLAN", "STOP", "Annapurna Mess"]) expect(text).toContain(word);
     // Meal passes are retired: the help no longer offers one.
     expect(text).not.toMatch(/\bPASS\b/);
+  });
+
+  it("teaches SKIP and CUSTOMIZE with one example each, in every language, and the examples really are commands", () => {
+    for (const lang of ["en", "hi", "mr"] as const) {
+      const text = helpText("Annapurna Mess", lang);
+      expect(text, lang).toContain("SKIP LUNCH");
+      expect(text, lang).toContain("CUSTOMIZE LUNCH no onion");
+      expect(text, lang).toContain("STOP");
+    }
+    expect(parseCommand("SKIP LUNCH")).toMatchObject({ command: "SKIP", args: "LUNCH" });
+    expect(parseCommand("SKIP DINNER TOMORROW")).toMatchObject({ command: "SKIP" });
+    expect(parseCommand("CUSTOMIZE LUNCH no onion")).toMatchObject({ command: "CUSTOMIZE", args: "LUNCH no onion" });
   });
 });

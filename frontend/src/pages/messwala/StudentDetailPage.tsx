@@ -10,6 +10,7 @@ import { can } from "../../features/auth/permissions";
 import { EnrollStudentDialog } from "../../features/students/EnrollStudentDialog";
 import { isDemo } from "../../features/demo/demo-mode";
 import { StudentDeliveryAddress } from "../../features/delivery/StudentDeliveryAddress";
+import { ServiceModePanel } from "../../features/students/ServiceModePanel";
 import { WhatsAppPanel } from "../../features/whatsapp/WhatsAppPanel";
 import { HistoryTimeline } from "../../features/students/HistoryTimeline";
 import { StudentStatusBadge, WhatsAppBadge } from "../../features/students/StatusBadge";
@@ -144,6 +145,10 @@ export function StudentDetailPage() {
       ) : null}
 
       {canManage && s.status === "ACTIVE" && !isDemo() ? <StudentDeliveryAddress messId={messId} studentId={s.id} studentName={s.name} phone={s.phone} /> : null}
+
+      {s.status === "ACTIVE" ? (
+        <ServiceModePanel mode={s.serviceMode} whatsappConfirmed={s.whatsappConfirmed} canManage={canManage && !isDemo()} pending={actions.setServiceMode.isPending} error={actions.setServiceMode.error} onChoose={(mode) => actions.setServiceMode.mutate({ id: s.id, mode })} />
+      ) : null}
 
       <WhatsAppPanel messId={messId} studentId={s.id} studentName={s.name} canManage={canManage && s.status !== "WRONG_NUMBER"} />
 

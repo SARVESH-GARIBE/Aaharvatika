@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keywordOnlyResolver, parseCommand, resolvedCommand } from "../../src/modules/whatsapp/domain.js";
+import { parseCommand } from "../../src/modules/whatsapp/domain.js";
 import { parseInfoIntent } from "../../src/modules/whatsapp/intents.js";
 
 /** Phase 1 student questions: English, romanized Hindi/Marathi and Devanagari, whole short messages only. */
@@ -134,19 +134,6 @@ describe("JOIN, STOP and PASS are unchanged and always win", () => {
     for (const text of ["menu", "dues", "help", "plan", "timings", "mera balance", "मेनू"]) {
       expect(["JOIN", "STOP", "PASS"]).not.toContain(parseCommand(text).command);
     }
-  });
-});
-
-describe("the intent resolver seam", () => {
-  it("the default resolver understands nothing, so behaviour stays keyword only", async () => {
-    await expect(keywordOnlyResolver.resolve("anything at all")).resolves.toEqual({ command: "OTHER" });
-  });
-
-  it("a resolver may return a question or PASS, but never JOIN or STOP", () => {
-    expect(resolvedCommand({ command: "MENU", day: "TOMORROW" })).toEqual({ command: "MENU", day: "TOMORROW" });
-    expect(resolvedCommand({ command: "PASS" })).toEqual({ command: "PASS" });
-    expect(resolvedCommand({ command: "JOIN", code: "ABCDEFGH" })).toEqual({ command: "OTHER" });
-    expect(resolvedCommand({ command: "STOP" })).toEqual({ command: "OTHER" });
   });
 });
 

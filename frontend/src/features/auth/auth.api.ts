@@ -1,4 +1,4 @@
-import type { ForgotPasswordRequest, PasswordResetAvailabilityResponse, PasswordResetRequestedResponse, ResetPasswordRequest, AuthConfigResponse, ChangePasswordRequest, DemoAccountResponse, ProfileResponse, UpdateProfileRequest, CurrentUserResponse, LoginRequest, RegisterRequest, RegistrationStartedResponse, ResendCodeRequest, VerifyEmailRequest } from "@aaharvatika/shared";
+import type { GoogleConfigResponse, GoogleLinkRequest, GoogleLinkResponse, GoogleLoginRequest, ForgotPasswordRequest, PasswordResetAvailabilityResponse, PasswordResetRequestedResponse, ResetPasswordRequest, AuthConfigResponse, ChangePasswordRequest, DemoAccountResponse, ProfileResponse, UpdateProfileRequest, CurrentUserResponse, LoginRequest, RegisterRequest, RegistrationStartedResponse, ResendCodeRequest, VerifyEmailRequest } from "@aaharvatika/shared";
 import { api, ApiError } from "../../lib/api-client";
 
 /** The signed-in user, or null if there is no valid session (that is not an error here). */
@@ -30,3 +30,7 @@ export const changePassword = (body: ChangePasswordRequest) => api<void>("/auth/
 export const getResetAvailability = () => api<PasswordResetAvailabilityResponse>("/auth/password/reset-availability");
 export const requestPasswordReset = (body: ForgotPasswordRequest) => api<PasswordResetRequestedResponse>("/auth/password/forgot", { method: "POST", body });
 export const resetPassword = (body: ResetPasswordRequest) => api<void>("/auth/password/reset", { method: "POST", body });
+
+export const getGoogleConfig = () => api<GoogleConfigResponse>("/auth/google/config");
+export const googleLogin = (body: GoogleLoginRequest) => api<CurrentUserResponse>("/auth/google", { method: "POST", body });
+export const linkGoogle = (body: GoogleLinkRequest) => api<GoogleLinkResponse>("/auth/google/link", { method: "POST", body });

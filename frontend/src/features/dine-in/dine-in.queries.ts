@@ -1,4 +1,4 @@
-import type { KitchenConfirm, StudentAccessVerify } from "@aaharvatika/shared";
+import type { KitchenConfirm, KitchenQrSettings, StudentAccessRegister, StudentAccessRegisterResponse, StudentAccessRequest, StudentAccessVerify, StudentAccessVerifyResponse } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../lib/api-client";
 import { mealKeys } from "../meals/meals.queries";
@@ -15,6 +15,7 @@ export function useKitchenQrActions(messId: string) {
   return {
     regenerate: useMutation({ mutationFn: () => dineIn.regenerateKitchenQr(messId), onSuccess }),
     share: useMutation({ mutationFn: () => dineIn.shareKitchenQr(messId) }),
+    settings: useMutation({ mutationFn: (body: KitchenQrSettings) => dineIn.setKitchenQrSettings(messId, body), onSuccess }),
     revoke: useMutation({ mutationFn: () => dineIn.revokeKitchenQr(messId), onSuccess }),
   };
 }
@@ -29,15 +30,29 @@ export const usePublicKitchenQr = (token: string) =>
     retry: (count, error) => count < 2 && !(error instanceof ApiError && error.status === 404),
   });
 
-/** Signing in starts from an empty cache. The code lives only in the form while it is submitted. */
+/** Asking for the one-time code. The code itself never reaches the page: it goes to the student's phone. */
+export const useRequestStudentCode = () => useMutation({ mutationFn: (body: StudentAccessRequest) => dineIn.requestStudentCode(body) });
+
+/** A session starts from an empty cache. Only a signed-in answer sets one; the others open nothing. */
+function startSession(client: ReturnType<typeof useQueryClient>, answer: StudentAccessVerifyResponse | StudentAccessRegisterResponse) {
+  if (answer.status !== "SIGNED_IN") return;
+  client.clear();
+  client.setQueryData(STUDENT_ME_KEY, { memberships: answer.memberships });
+}
 export function useVerifyStudentAccess() {
   const client = useQueryClient();
+  return useMutation({ mutationFn: (body: StudentAccessVerify) => dineIn.verifyStudentAccess(body), onSuccess: (answer) => startSession(client, answer) });
+}
+export function useRegisterStudentAccess() {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (body: StudentAccessRegister) => dineIn.registerStudentAccess(body), onSuccess: (answer) => startSession(client, answer) });
+}
+/** Scanning again while already signed in on this phone. */
+export function useScanKitchenQr() {
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: StudentAccessVerify) => dineIn.verifyStudentAccess(body),
-    onSuccess: (session) => {
-      client.clear();
-      client.setQueryData(STUDENT_ME_KEY, { memberships: session.memberships });
-    },
+    mutationFn: (v: { messId: string; token: string }) => dineIn.scanKitchenQr(v.messId, v.token),
+    onSuccess: (_o, v) => void client.invalidateQueries({ queryKey: ["student", v.messId] }),
   });
 }
 

@@ -12,6 +12,7 @@
 export * from "./permissions.js";
 export * from "./contracts/auth/auth.contract.js";
 export * from "./contracts/auth/student-auth.contract.js";
+export * from "./contracts/auth/google-auth.contract.js";
 export * from "./contracts/mess/mess.contract.js";
 export * from "./contracts/student/student.contract.js";
 export * from "./contracts/staff-invitation/staff-invitation.contract.js";

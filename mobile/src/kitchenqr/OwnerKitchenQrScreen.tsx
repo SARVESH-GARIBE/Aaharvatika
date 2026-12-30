@@ -7,12 +7,12 @@ import { useActiveMess } from "../mess/ActiveMess";
 import { Body, Button, Card, EmptyState, ErrorState, MessChips, Sheet } from "../ui/components";
 import { colors, space } from "../ui/theme";
 import { printPoster, sharePosterPdf } from "./kitchenqr";
-import { getOwnerQr, makeOwnerQr, revokeOwnerQr, shareOwnerQr } from "./owner.api";
+import { getOwnerQr, makeOwnerQr, revokeOwnerQr, setOwnerQrSettings, shareOwnerQr } from "./owner.api";
 
 type Ask = null | "replace" | "revoke";
 
 /**
- * The mess's one permanent Kitchen QR. Students scan it to see their own meals; it names the mess only. Making a new one
+ * The mess's one permanent Kitchen QR. Scanning it takes the meal: a student enters their number, gets a one-time code by SMS, and the meal is recorded. It names the mess only. Making a new one
  * stops the old one working, and revoking turns it off, so both ask first. Sending tells the assigned kitchen staff.
  */
 export default function OwnerKitchenQrScreen() {
@@ -24,11 +24,12 @@ export default function OwnerKitchenQrScreen() {
   const make = useMutation({ mutationFn: () => makeOwnerQr(active.messId), onSuccess: done });
   const revoke = useMutation({ mutationFn: () => revokeOwnerQr(active.messId), onSuccess: done });
   const share = useMutation({ mutationFn: () => shareOwnerQr(active.messId) });
+  const settings = useMutation({ mutationFn: (autoApprove: boolean) => setOwnerQrSettings(active.messId, { autoApprove }), onSuccess: done });
   const [ask, setAsk] = useState<Ask>(null);
   const [note, setNote] = useState<string | null>(null);
   const qr = q.data?.qr ?? null;
   const rows = qr?.matrix?.rows ?? null;
-  const err = make.error ?? revoke.error ?? share.error;
+  const err = make.error ?? revoke.error ?? share.error ?? settings.error;
   const run = async (fn: () => Promise<unknown>) => {
     setNote(null);
     try {
@@ -62,6 +63,8 @@ export default function OwnerKitchenQrScreen() {
           {rows ? <Button label="Save or share as PDF" variant="secondary" onPress={() => void run(() => sharePosterPdf(active.messName, rows))} /> : null}
           <Button label="Send to kitchen staff" onPress={() => share.mutate()} busy={share.isPending} />
           {share.data ? <Body>{share.data.recipients === 0 ? "No kitchen staff are assigned to this mess yet." : `Sent to ${share.data.recipients} kitchen staff.`}</Body> : null}
+          <Body>{qr.autoApprove ? "New students who prove their number are enrolled and served at once." : "New students ask to join and you approve them under Students."}</Body>
+          <Button label={qr.autoApprove ? "Ask me to approve new students" : "Let new students join from the QR"} variant="secondary" onPress={() => settings.mutate(!qr.autoApprove)} busy={settings.isPending} />
           <Button label="Make a new QR" variant="secondary" onPress={() => setAsk("replace")} />
           <Button label="Turn the QR off" variant="secondary" onPress={() => setAsk("revoke")} />
         </Card>

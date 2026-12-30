@@ -46,6 +46,7 @@ const WELCOME: Record<JoinApprovedResponse["welcome"], string> = {
   QUEUED: "The welcome message is on its way.",
   TEMPLATE_REQUIRED: "No welcome message was sent: they last wrote more than 24 hours ago, and WhatsApp only allows an approved template after that. Ask them to send HELP to your number.",
   OPTED_OUT: "No welcome message was sent: they replied STOP.",
+  NOT_APPLICABLE: "They registered through the Kitchen QR and eat at the mess, so no WhatsApp message is sent.",
 };
 
 function Requests({ messId }: { messId: string }) {

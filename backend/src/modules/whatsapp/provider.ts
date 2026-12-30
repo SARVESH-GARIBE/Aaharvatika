@@ -34,6 +34,7 @@ export type OutboundMessage =
   /** A reply to the student's own question (MENU, TIMINGS, DUES, PLAN, HELP): the text is built at send time. */
   | { kind: "STUDENT_INFO"; to: string; messName: string; text: string }
   /** A messwala-confirmed fee reminder. `sentence` carries the amounts, built from the live ledger at send time. */
+  | { kind: "DELIVERY_UPDATE"; to: string; messName: string; stage: "ON_THE_WAY" | "DELIVERED"; link: string | null }
   | { kind: "FEE_REMINDER"; to: string; messName: string; studentName: string; month: string; sentence: string }
   /** A reply to a linked messwala's own question (Phase 2A): the text is built at send time and is never stored. */
   | { kind: "OWNER_INFO"; to: string; text: string };

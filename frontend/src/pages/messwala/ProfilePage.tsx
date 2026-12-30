@@ -10,6 +10,8 @@ import { PasswordInput } from "../../components/ui/PasswordInput";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { cardClass, fieldErrorClass, hintClass, inputClass, labelClass, linkClass } from "../../components/ui/styles";
 import { useToast } from "../../components/ui/Toast";
+import { useGoogleEnabled, useLinkGoogle } from "../../features/auth/auth.hooks";
+import { GoogleButton } from "../../features/auth/GoogleButton";
 import { changePassword, getProfile, updateProfile } from "../../features/auth/auth.api";
 import { useMe } from "../../features/auth/auth.hooks";
 import { useDemoImportStatus } from "../../features/demo-import/demo-import.api";
@@ -112,6 +114,7 @@ export function ProfilePage() {
 
       <Section title={t("profile.security")} icon={ShieldIcon} description={t("profile.securityDesc")}>
         <PasswordForm disabled={demo} />
+        {demo ? null : <LinkGoogle />}
       </Section>
 
       <Section title={t("profile.notifPrefs")} icon={BellIcon} description={t("profile.notifPrefsDesc")}>
@@ -289,6 +292,29 @@ function PasswordForm({ disabled }: { disabled: boolean }) {
         {t("profile.changePassword")}
       </Button>
     </form>
+  );
+}
+
+/** Links a Google account to this account. Needs the password again, so a stolen session cannot attach someone else's Google. */
+function LinkGoogle() {
+  const on = useGoogleEnabled().data === true;
+  const link = useLinkGoogle();
+  const [password, setPassword] = useState("");
+  const [needPassword, setNeedPassword] = useState(false);
+  if (!on) return null;
+  return (
+    <div className="mt-6 max-w-sm space-y-3 border-t border-slate-200 pt-4">
+      <h3 className="text-sm font-semibold">Sign in with Google</h3>
+      <p className="text-sm text-slate-600">Link your Google account to sign in with one tap. You will be asked for your password to confirm it is you.</p>
+      <div>
+        <label htmlFor="google-link-password" className={labelClass}>Your password</label>
+        <PasswordInput id="google-link-password" autoComplete="current-password" value={password} onChange={(e) => (link.reset(), setNeedPassword(false), setPassword(e.target.value))} />
+        {needPassword ? <p className={fieldErrorClass}>Enter your password first.</p> : null}
+      </div>
+      <GoogleButton text="signin_with" onCredential={(idToken) => (password ? link.mutate({ idToken, password }, { onSuccess: () => setPassword("") }) : setNeedPassword(true))} />
+      {link.isError ? <Alert tone="error">{describeError(link.error).message}</Alert> : null}
+      {link.isSuccess ? <p className="text-sm font-medium text-success-900">Google linked{link.data.email ? `: ${link.data.email}` : ""}.</p> : null}
+    </div>
   );
 }
 

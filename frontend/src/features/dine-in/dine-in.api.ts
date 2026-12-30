@@ -9,8 +9,14 @@ import type {
   KitchenStudentSearchResponse,
   OwnStudentAttendanceResponse,
   PublicKitchenQrResponse,
+  KitchenQrSettings,
+  ScanOutcome,
+  StudentAccessRegister,
+  StudentAccessRegisterResponse,
+  StudentAccessRequest,
+  StudentAccessRequestResponse,
   StudentAccessVerify,
-  StudentSessionResponse,
+  StudentAccessVerifyResponse,
 } from "@aaharvatika/shared";
 import { api } from "../../lib/api-client";
 
@@ -22,13 +28,18 @@ export const getKitchenQr = (messId: string, signal?: AbortSignal) => api<Kitche
 export const regenerateKitchenQr = (messId: string) => api<KitchenQrView>(qrBase(messId), { method: "POST", body: {} });
 export const shareKitchenQr = (messId: string) => api<KitchenQrShareResponse>(`${qrBase(messId)}/share`, { method: "POST", body: {} });
 export const getKitchenQrForKitchen = (signal?: AbortSignal) => api<KitchenQrKitchenView>("/kitchen/kitchen-qr", signal ? { signal } : {});
+export const setKitchenQrSettings = (messId: string, body: KitchenQrSettings) => api<KitchenQrView>(`${qrBase(messId)}/settings`, { method: "PUT", body });
 export const revokeKitchenQr = (messId: string) => api<KitchenQrView>(qrBase(messId), { method: "DELETE" });
 /** The address the QR holds: this site's own origin, so it works on any deployment. The token names the mess only. */
 export const kitchenQrUrl = (token: string) => `${window.location.origin}/k/${token}`;
 
 // Public: what a scanned QR opens.
 export const getPublicKitchenQr = (token: string, signal?: AbortSignal) => api<PublicKitchenQrResponse>(`/public/kitchen-qr/${encodeURIComponent(token)}`, signal ? { signal } : {});
-export const verifyStudentAccess = (body: StudentAccessVerify) => api<StudentSessionResponse & { messId: string }>("/student-access/verify", { method: "POST", body });
+export const requestStudentCode = (body: StudentAccessRequest) => api<StudentAccessRequestResponse>("/student-access/request-code", { method: "POST", body });
+export const verifyStudentAccess = (body: StudentAccessVerify) => api<StudentAccessVerifyResponse>("/student-access/verify", { method: "POST", body });
+export const registerStudentAccess = (body: StudentAccessRegister) => api<StudentAccessRegisterResponse>("/student-access/register", { method: "POST", body });
+/** A signed-in student scanning the kitchen QR again. The server decides what the scan did. */
+export const scanKitchenQr = (messId: string, token: string) => api<ScanOutcome>(`${own(messId)}/scan`, { method: "POST", body: { token } });
 
 // The signed-in student's own dashboard.
 export const getDineInToday = (messId: string, signal?: AbortSignal) => api<DineInTodayResponse>(`${own(messId)}/today`, signal ? { signal } : {});

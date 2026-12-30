@@ -7,7 +7,8 @@ import { ArrowRightIcon, LockIcon, MailIcon } from "../components/ui/icons";
 import { PasswordInput } from "../components/ui/PasswordInput";
 import { buttonClass, inputClass, labelClass, linkClass } from "../components/ui/styles";
 import { AUTH_BUTTON, AuthHeading, AuthShell, WithIcon } from "../features/auth/AuthShell";
-import { useLogin, useMe } from "../features/auth/auth.hooks";
+import { useGoogleEnabled, useGoogleLogin, useLogin, useMe } from "../features/auth/auth.hooks";
+import { GoogleButton } from "../features/auth/GoogleButton";
 import { describeError } from "../lib/errors";
 
 /** Only same-site paths are accepted as a place to return to (never "//host" or a full URL). */
@@ -27,6 +28,8 @@ function destinationFor(path: string, memberships: MembershipSummary[]): string 
 export function LoginPage() {
   const me = useMe();
   const login = useLogin();
+  const googleOn = useGoogleEnabled().data === true;
+  const googleLogin = useGoogleLogin();
   const navigate = useNavigate();
   const location = useLocation();
   const returnTo = safeReturnPath((location.state as { from?: unknown } | null)?.from);
@@ -48,7 +51,7 @@ export function LoginPage() {
     login.mutate(parsed.data, { onSuccess: (signedIn) => void navigate(destinationFor(returnTo, signedIn.memberships), { replace: true }) });
   }
 
-  const failure = login.isError ? describeError(login.error) : null;
+  const failure = login.isError ? describeError(login.error) : googleLogin.isError ? describeError(googleLogin.error) : null;
 
   return (
     <AuthShell onSubmit={submit}>
@@ -86,6 +89,9 @@ export function LoginPage() {
         Sign In
         <ArrowRightIcon />
       </Button>
+      {googleOn ? (
+        <GoogleButton onCredential={(idToken) => googleLogin.mutate({ idToken }, { onSuccess: (signedIn) => void navigate(destinationFor(returnTo, signedIn.memberships), { replace: true }) })} />
+      ) : null}
       <div className="flex items-center gap-3 text-sm text-stone-600" aria-hidden="true">
         <span className="h-px flex-1 bg-[#e7ddd0]" />
         or

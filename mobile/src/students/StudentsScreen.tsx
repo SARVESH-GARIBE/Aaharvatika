@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
+import { PERMISSIONS } from "@aaharvatika/shared";
+import { can } from "../auth/gate";
 import type { StudentResponse } from "@aaharvatika/shared";
 import { describeError } from "../lib/errors";
 import { formatPhone } from "../lib/format";
@@ -36,8 +38,10 @@ export default function StudentsScreen() {
   const [text, setText] = useState("");
   const [status, setStatus] = useState<StatusFilter>("active");
   const [exporting, setExporting] = useState(false);
+  const [unclassified, setUnclassified] = useState(false);
+  const canManage = can(active.role, PERMISSIONS.STUDENTS_MANAGE);
   const q = useDebounced(text.trim());
-  const list = useStudentList(active.messId, q, status);
+  const list = useStudentList(active.messId, q, status, unclassified);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const total = list.data?.pages[0]?.total ?? 0;
   // keepPreviousData shows the previous filter's list while a new one loads. If that request FAILS those rows must not
@@ -59,9 +63,20 @@ export default function StudentsScreen() {
       <SearchField label="Search students" placeholder="Search by name or phone" value={text} onChangeText={setText} clearButtonMode="while-editing" />
       <View style={s.chips}>
         {FILTERS.map((f) => (
-          <Chip key={f.value} label={f.label} on={status === f.value} accessibilityLabel={`Show ${f.label}`} onPress={() => setStatus(f.value)} />
+          <Chip key={f.value} label={f.label} on={status === f.value && !unclassified} accessibilityLabel={`Show ${f.label}`} onPress={() => (setUnclassified(false), setStatus(f.value))} />
         ))}
       </View>
+      {canManage && (list.data?.pages[0]?.unclassified ?? 0) > 0 ? (
+        <Chip
+          label={`Meal service not chosen yet (${list.data?.pages[0]?.unclassified})`}
+          on={unclassified}
+          accessibilityLabel="Show students with no meal service chosen"
+          onPress={() => {
+            setStatus("active");
+            setUnclassified((v) => !v);
+          }}
+        />
+      ) : null}
       {stale ? <StaleBanner onRetry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())} busy={list.isFetching} /> : null}
       {list.data && !failedFresh ? <Text style={s.muted}>{total === 1 ? "1 student" : `${total} students`}</Text> : null}
     </View>

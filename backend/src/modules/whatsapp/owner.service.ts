@@ -28,7 +28,6 @@ import { createShortageService } from "../shortages/shortage.service.js";
 import { actionParam, loadOwnerAccesses, WHATSAPP_OWNER_ACTION_TTL_MINUTES, loadStaffAccess, loadPartnerAccess, OWNER_ACTION_PERMISSION, OWNER_TOPIC_PERMISSION, reportedShortages, type OwnerAccess, type OwnerActionKind, type OwnerDataTopic } from "./owner-info.js";
 import { isStudentOnlyCommand, parseOwnerCommand, parsePartnerCommand, parseReportBody, parseStaffCommand, type OwnerCommand, type PartnerCommand, type StaffCommand } from "./owner-intents.js";
 import { createDeliveryService } from "../delivery/delivery.service.js";
-import type { OwnerIntentResolver } from "./intent-model.js";
 import { resolveDelivery, type DeliveryFlag, type InboundMessage } from "./whatsapp.service.js";
 
 /**
@@ -131,7 +130,7 @@ async function scopedAccesses(db: Parameters<typeof loadOwnerAccesses>[0], userI
   return scope ? all.filter((a) => a.messId === scope) : all;
 }
 
-export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions & { deliveryEnabled?: DeliveryFlag; intentResolver?: OwnerIntentResolver } = {}) {
+export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions & { deliveryEnabled?: DeliveryFlag} = {}) {
   assertClockSeamAllowed(options);
   const shortages = createShortageService(prisma, options);
   const inventory = createInventoryService(prisma, options);
@@ -325,28 +324,8 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
       const phone = normalizeSender(msg.from);
       if (!phone || msg.providerMessageId.length === 0 || msg.providerMessageId.length > 128) return null;
       if (isStudentOnlyCommand(msg.text)) return null;
-      let cmd = parseOwnerCommand(msg.text);
-      let more: OwnerCommand[] = [];
+      const cmd = parseOwnerCommand(msg.text);
       const senderHash = hashSender(phone);
-      // Not understood by the keywords: a language model may pick a READ-ONLY question for a linked messwala (never a
-      // stranger, so strangers cannot spend it). Called outside the transaction; a failure means "not understood".
-      if (cmd.command === "O_OTHER" && options.intentResolver && msg.text.trim().length > 0) {
-        try {
-          if (await prisma.whatsAppOwnerLink.findFirst({ where: { phone, revokedAt: null, user: { status: "ACTIVE", memberships: { some: { role: "MESSWALA", deactivatedAt: null } } } }, select: { id: true } })) {
-            const resolved = await options.intentResolver.resolve(msg.text, senderHash);
-            const list = (Array.isArray(resolved) ? resolved : [resolved]) as OwnerCommand[];
-            // Only questions and requests: never LINK, UNLINK, MESS, YES or NO, whatever the model said.
-            const allowed = list.filter((c) => c.command !== "LINK" && c.command !== "UNLINK" && c.command !== "O_MESS" && c.command !== "O_YES" && c.command !== "O_NO");
-            if (allowed[0]) {
-              cmd = allowed[0];
-              more = allowed.slice(1, 3);
-            }
-          }
-        } catch {
-          /* not understood */
-        }
-      }
-
       let exec: PendingExec | null = null;
       let filing: PendingReport | null = null;
       let drive: PendingDrive | null = null;
@@ -398,11 +377,6 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
           outcome = "IGNORED";
         } else {
           const r = await answer(tx, now, inboundId, live, cmd, msg.messId);
-          for (const [i, extra] of more.entries()) {
-            if (r.outcome === "RATE_LIMITED") break;
-            if (extra.command === "LINK" || extra.command === "UNLINK") continue;
-            await answer(tx, now, inboundId, live, extra, msg.messId, i + 1);
-          }
           outcome = r.outcome;
           exec = r.exec;
         }

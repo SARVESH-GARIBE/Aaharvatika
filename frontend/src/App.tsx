@@ -90,6 +90,7 @@ const loadMealAdjustmentsPage = () => import("./pages/messwala/billing/Operation
 const MealAdjustmentsPage = lazyPage(loadMealAdjustmentsPage, "MealAdjustmentsPage");
 const SubscriptionsPage = lazyPage(loadMealAdjustmentsPage, "SubscriptionsPage");
 
+const StudentLinkPage = lazyPage(() => import("./pages/student/StudentLinkPage"), "StudentLinkPage");
 const StudentSignInPage = lazyPage(() => import("./pages/student/StudentSignInPage"), "StudentSignInPage");
 const StudentHomePage = lazyPage(() => import("./pages/student/StudentHomePage"), "StudentHomePage");
 const DemoEntryPage = lazyPage(() => import("./pages/demo/DemoEntryPage"), "DemoEntryPage");
@@ -113,6 +114,7 @@ export function AppRoutes() {
         <Route path="/demo/student" element={<DemoStudentPage />} />
         {/* Students: sign in with a one-time code from their own mess on WhatsApp. A student session opens no staff screen. */}
         <Route path="/student/sign-in" element={<StudentSignInPage />} />
+        <Route path="/s" element={<StudentLinkPage />} />
         <Route path="/student" element={<StudentHomePage />} />
         <Route path="/student/*" element={<Navigate to="/student" replace />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}

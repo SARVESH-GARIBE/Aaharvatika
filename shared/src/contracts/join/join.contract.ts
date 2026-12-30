@@ -46,6 +46,8 @@ export interface JoinRequestItem {
   phone: string;
   verifiedAt: string;
   expiresAt: string;
+  /** How the number was proven: the WhatsApp VERIFY message, or a one-time code from a Kitchen QR scan (dine-in). */
+  channel: "WHATSAPP" | "KITCHEN_QR";
 }
 
 export interface JoinRequestListResponse {
@@ -59,7 +61,7 @@ export interface JoinApprovedResponse {
   studentId: string;
   /**
    * QUEUED: the welcome message will be sent. TEMPLATE_REQUIRED: the student's last message is over 24 hours old and
-   * WhatsApp allows only an approved template, which is not set up. OPTED_OUT: they sent STOP after verifying.
+   * WhatsApp allows only an approved template, which is not set up. OPTED_OUT: they sent STOP after verifying. NOT_APPLICABLE: a Kitchen QR (dine-in) student, who is never messaged on WhatsApp.
    */
-  welcome: "QUEUED" | "TEMPLATE_REQUIRED" | "OPTED_OUT";
+  welcome: "QUEUED" | "TEMPLATE_REQUIRED" | "OPTED_OUT" | "NOT_APPLICABLE";
 }

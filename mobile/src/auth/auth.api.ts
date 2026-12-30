@@ -1,4 +1,4 @@
-import type { CurrentUserResponse, LoginRequest } from "@aaharvatika/shared";
+import type { CurrentUserResponse, GoogleConfigResponse, GoogleLoginRequest, LoginRequest } from "@aaharvatika/shared";
 import { api, ApiError } from "../api/client";
 
 /** The signed-in user, or null when there is no valid session (not an error). */
@@ -28,3 +28,15 @@ export async function login(body: LoginRequest): Promise<CurrentUserResponse> {
   }
 }
 export const logout = () => api<void>("/auth/logout", { method: "POST", body: {} });
+
+export const getGoogleConfig = () => api<GoogleConfigResponse>("/auth/google/config");
+/** Same check as the password sign-in: ask who this phone is afterwards, so a cookie that was not kept is reported as such. */
+export async function googleLogin(body: GoogleLoginRequest): Promise<CurrentUserResponse> {
+  await api<CurrentUserResponse>("/auth/google", { method: "POST", body });
+  try {
+    return await api<CurrentUserResponse>("/auth/me");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new ApiError(401, "SESSION_NOT_KEPT", "Signed in, but this phone did not keep the session", undefined, error.requestId);
+    throw error;
+  }
+}

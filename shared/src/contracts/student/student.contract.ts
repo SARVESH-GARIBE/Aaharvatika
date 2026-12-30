@@ -67,6 +67,8 @@ export const listStudentsQuerySchema = z.object({
    * matches nobody).
    */
   subscription: z.enum(["none"]).optional(),
+  /** unclassified = no service mode chosen yet (the messwala has not decided dine-in or tiffin for them). */
+  serviceMode: z.enum(["unclassified", "dine_in", "tiffin"]).optional(),
   sort: z.enum(["name", "enrolled"]).default("name"),
   order: z.enum(["asc", "desc"]).default("asc"),
   limit: z.coerce.number().int().min(1).max(100).default(25),
@@ -75,6 +77,12 @@ export const listStudentsQuerySchema = z.object({
 export type ListStudentsQuery = z.infer<typeof listStudentsQuerySchema>;
 
 export type StudentStatus = "ACTIVE" | "INACTIVE" | "WRONG_NUMBER";
+
+export const STUDENT_SERVICE_MODES = ["DINE_IN", "TIFFIN"] as const;
+export type StudentServiceMode = (typeof STUDENT_SERVICE_MODES)[number];
+/** The messwala chooses; nothing is ever defaulted or back-filled. */
+export const setServiceModeRequestSchema = z.object({ serviceMode: z.enum(STUDENT_SERVICE_MODES) });
+export type SetServiceModeRequest = z.infer<typeof setServiceModeRequestSchema>;
 
 export interface StudentResponse {
   /** The student's membership id in THIS mess. The global user id is never exposed. */
@@ -90,6 +98,12 @@ export interface StudentResponse {
   enrolledAt: string;
   deactivatedAt: string | null;
   wrongNumberAt: string | null;
+  /**
+   * How this student is served. DINE_IN eats at the mess and may collect through the Kitchen QR (never WhatsApp).
+   * TIFFIN is delivered and uses WhatsApp (never the Kitchen QR). null = not classified yet: students added before
+   * this existed. They keep working as before, but cannot collect through the Kitchen QR until the messwala chooses.
+   */
+  serviceMode: StudentServiceMode | null;
   /** The wrong-number record this student replaced, if any. */
   replacesStudentId: string | null;
   /** The student who replaced this wrong-number record, if any. */
@@ -162,6 +176,8 @@ export interface StudentListResponse {
   total: number;
   limit: number;
   offset: number;
+  /** Active students with no service mode chosen yet, whatever the filters (the number to show as a prompt). */
+  unclassified?: number;
   /** With subscription=none: the mess's date the coverage was checked on. */
   subscriptionDate?: string;
 }

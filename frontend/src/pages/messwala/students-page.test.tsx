@@ -372,3 +372,25 @@ describe("student list: search, filters and sorting", () => {
     expect(await screen.findByText("Inactive One")).toBeTruthy();
   });
 });
+
+describe("student list: students with no meal service chosen", () => {
+  it("shows how many are waiting and a way to see just them, and asks the server only for them", async () => {
+    const api = setup([student()], { unclassified: 3 });
+    const { user } = renderApp(PATH);
+    expect(await screen.findByText("3 students have no meal service chosen yet")).toBeTruthy();
+    expect(screen.getByText(/Nothing is chosen for them/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Show them" }));
+    await waitFor(() => expect(lastQuery(api)?.["serviceMode"]).toBe("unclassified"));
+    expect(currentUrl()).toContain("serviceMode=unclassified");
+    expect(await screen.findByRole("button", { name: "Show everyone" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Show everyone" }));
+    await waitFor(() => expect(lastQuery(api)?.["serviceMode"]).toBeUndefined());
+  });
+
+  it("says nothing when everyone has been classified", async () => {
+    setup([student()], { unclassified: 0 });
+    renderApp(PATH);
+    await screen.findByText("1 student");
+    expect(screen.queryByText(/no meal service chosen yet/)).toBeNull();
+  });
+});

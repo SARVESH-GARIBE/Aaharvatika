@@ -678,8 +678,7 @@ With one mess no choice is needed; with several, a data question asks the messwa
 at send time from the same services the dashboard uses, through their own queue (`whatsapp_owner_messages`: the same
 claim, retry, backoff and receipt rules as the students' queue). Only the topic is stored, never the answer; a student
 search text is cleared as soon as the reply is finished. At most 60 replies per linked number per hour (`RATE_LIMITED`).
-No phone number, code, message text or answer is logged. Not connected: a language model (Phase 2C; `intent-model.ts` exists but is not wired into the app, so only keyword commands work); the
-`IntentResolver` seam is the place for it. Going live also needs the Meta credentials and number (see Phase 1 notes).
+No phone number, code, message text or answer is logged. Free-form sentences are handled only by the optional AI agents (the unwired Phase 2C sentence reader and its `IntentResolver` seam were removed). Going live also needs the Meta credentials and number (see Phase 1 notes).
 
 `GET …/whatsapp/messages` lists these as kind `STUDENT_INFO` (no text). Database: kind `STUDENT_INFO` and the column
 `whatsapp_messages.info_topic` (CHECK: only for that kind, one of the five topics, MENU/TIMINGS carry a date);

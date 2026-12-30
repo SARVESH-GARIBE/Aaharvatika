@@ -17,6 +17,7 @@ import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "
 import { hasOpenWindow, NEEDS_TEMPLATE } from "./session-window.js";
 import { isLang } from "./lang.js";
 import { asSenders, type WhatsAppSenders } from "./senders.js";
+import { dashboardLinkUrl, issueDashboardLink } from "../student-login/dashboard-link.js";
 import { createStudentInfoReader, isInfoTopic } from "./student-info.js";
 
 /**
@@ -46,7 +47,7 @@ interface ClaimedRow {
   id: string;
   mess_id: string;
   member_id: string;
-  kind: "OPT_IN_CONFIRMED" | "MEAL_PASS" | "PASS_UNAVAILABLE" | "COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "STUDENT_INFO" | "ANNOUNCEMENT" | "REQUEST_DECISION" | "FEE_REMINDER";
+  kind: "OPT_IN_CONFIRMED" | "MEAL_PASS" | "PASS_UNAVAILABLE" | "COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "STUDENT_INFO" | "ANNOUNCEMENT" | "REQUEST_DECISION" | "FEE_REMINDER" | "DELIVERY_UPDATE";
   date: Date | null;
   meal_type_id: string | null;
   detail: string | null;
@@ -72,13 +73,13 @@ export interface DispatchResult {
 
 export type DeliveryStatus = "DELIVERED" | "READ" | "FAILED";
 
-export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppProvider | WhatsAppSenders, meals: MealsService, options: MenuTxOptions = {}) {
+export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppProvider | WhatsAppSenders, meals: MealsService, options: MenuTxOptions & { appBaseUrl?: string } = {}) {
   assertClockSeamAllowed(options);
   const senders = asSenders(sender);
   const nowOf = async () => (await readClock(prisma, "UTC", options)).now;
   const closures = createClosureLookup(prisma);
   const requests = createMealRequestService(prisma, options);
-  const info = createStudentInfoReader(prisma, options);
+  const info = createStudentInfoReader(prisma, options, options.appBaseUrl ? { appBaseUrl: options.appBaseUrl } : {});
 
   /** Why a shortage notice must no longer go out, or null: closed, menu withdrawn, or collection over. */
   async function shortageStale(messId: string, date: string, mealTypeId: string, now: Date): Promise<string | null> {
@@ -208,6 +209,16 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
       }
       const who = await prisma.messMember.findFirst({ where: { messId: row.mess_id, id: row.member_id }, select: { displayName: true } });
       message = { kind: "FEE_REMINDER", to, messName: member.mess.name, studentName: who?.displayName ?? "", month, sentence: feeSentence(fee.charged > 0n ? Number(fee.charged) : null, Number(fee.balance)) };
+    } else if (row.kind === "DELIVERY_UPDATE") {
+      const stage = row.detail === "DELIVERED" ? "DELIVERED" : row.detail === "ON_THE_WAY" ? "ON_THE_WAY" : null;
+      if (!stage) {
+        await finish(row.id, { status: "CANCELLED", cancelledAt: now, detail: "BAD_STAGE" });
+        result.cancelled += 1;
+        return;
+      }
+      // The student's personal dashboard link is made now, for this send only (a retry makes a fresh one and ends the old).
+      const token = options.appBaseUrl ? await issueDashboardLink(prisma, row.mess_id, row.member_id, now) : null;
+      message = { kind: "DELIVERY_UPDATE", to, messName: member.mess.name, stage, link: token && options.appBaseUrl ? dashboardLinkUrl(options.appBaseUrl, token) : null };
     } else if (row.kind === "PASS_UNAVAILABLE") {
       message = { kind: "PASS_UNAVAILABLE", to, messName: member.mess.name, reason: row.detail ?? "UNAVAILABLE" };
     } else {
@@ -223,7 +234,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
     }
 
     // Business-initiated messages: without a template they need the student's open window.
-    const initiated = row.kind === "REQUEST_DECISION" || message.kind === "COLLECTION_CONFIRMED" || message.kind === "SHORTAGE_NOTICE" || message.kind === "ANNOUNCEMENT";
+    const initiated = row.kind === "REQUEST_DECISION" || message.kind === "COLLECTION_CONFIRMED" || message.kind === "SHORTAGE_NOTICE" || message.kind === "ANNOUNCEMENT" || message.kind === "DELIVERY_UPDATE";
     if (initiated && provider.needsOpenWindow?.(message) && !(await hasOpenWindow(prisma, row.mess_id, to, await nowOf()))) {
       await finish(row.id, { status: "TEMPLATE_REQUIRED", lastError: "TEMPLATE_REQUIRED" });
       result.templateRequired += 1;

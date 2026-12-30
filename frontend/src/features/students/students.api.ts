@@ -1,4 +1,4 @@
-import type { EnrollStudentRequest, StudentDetailResponse, StudentListResponse } from "@aaharvatika/shared";
+import type { EnrollStudentRequest, StudentDetailResponse, StudentListResponse, StudentServiceMode } from "@aaharvatika/shared";
 import { api } from "../../lib/api-client";
 
 /** What the list endpoint takes. The mess is in the URL path, never in this object. */
@@ -7,6 +7,7 @@ export interface ListQuery {
   status: "active" | "inactive" | "wrong_number" | "all";
   whatsapp?: "confirmed" | "unconfirmed";
   subscription?: "none";
+  serviceMode?: "unclassified" | "dine_in" | "tiffin";
   sort: "name" | "enrolled";
   order: "asc" | "desc";
   limit: number;
@@ -31,3 +32,5 @@ const action = (messId: string, studentId: string, name: "deactivate" | "reactiv
 export const deactivateStudent = (messId: string, studentId: string) => action(messId, studentId, "deactivate");
 export const reactivateStudent = (messId: string, studentId: string) => action(messId, studentId, "reactivate");
 export const markWrongNumber = (messId: string, studentId: string) => action(messId, studentId, "wrong-number");
+export const setStudentServiceMode = (messId: string, studentId: string, serviceMode: StudentServiceMode) =>
+  api<StudentDetailResponse>(`${base(messId)}/${encodeURIComponent(studentId)}/service-mode`, { method: "PUT", body: { serviceMode } });

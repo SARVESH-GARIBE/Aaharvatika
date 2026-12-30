@@ -33,6 +33,17 @@ const envSchema = z.object({
    * messages in memory and never claims delivery; refused in production. A live Meta provider does not exist yet.
    */
   WHATSAPP_PROVIDER: z.enum(["disabled", "mock", "meta"]).default("disabled"),
+  /**
+   * How dine-in students receive their Kitchen QR sign-in code. Only "disabled" exists: no SMS or verification service
+   * has been chosen or approved, and the code is never sent over WhatsApp. See docs/OTP_PROVIDER.md.
+   */
+  OTP_PROVIDER: z.enum(["disabled"]).default("disabled"),
+  /**
+   * Google sign-in for messwalas: the OAuth client ids (web, and the Android app's web client) whose ID tokens are
+   * accepted, comma separated. Unset = "Continue with Google" is off. Never put a client SECRET here: ID-token
+   * sign-in does not use one. See docs/GOOGLE_OAUTH_SETUP.md.
+   */
+  GOOGLE_OAUTH_CLIENT_IDS: z.string().max(1000).optional(),
   /** W5 (Meta WhatsApp Cloud API). All four are required when WHATSAPP_PROVIDER=meta; never logged. */
   /** Password of the public read-only demo account (shown on the demo page). Unset = demo sign-in off. */
   DEMO_ACCOUNT_PASSWORD: z.string().min(10).max(128).optional(),
@@ -76,6 +87,7 @@ const envSchema = z.object({
   WHATSAPP_TEMPLATE_SHORTAGE_NOTICE: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   WHATSAPP_TEMPLATE_ANNOUNCEMENT: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   /** The approved template for fee reminders (parameters: see meta-provider.ts). Without it reminders reach only students who wrote in the last 24 hours. */
+  WHATSAPP_TEMPLATE_DELIVERY_UPDATE: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   WHATSAPP_TEMPLATE_FEE_REMINDER: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   /**
    * Verification emails for sign-up. "disabled" (default): sign-up answers 503 until configured. "console":

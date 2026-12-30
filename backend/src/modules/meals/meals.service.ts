@@ -224,7 +224,7 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
       memberId: string;
       date: string;
       mealTypeId: string;
-      channel: "WHATSAPP" | "DEV" | "MESSWALA" | "KITCHEN";
+      channel: "WHATSAPP" | "DEV" | "MESSWALA" | "KITCHEN" | "QR_SCAN";
       /** The messwala who issued it (MESSWALA channel), for the audit. */
       actorUserId?: string;
       /**
@@ -240,9 +240,12 @@ export function createMealsService(prisma: PrismaClient, options: MealsServiceOp
           if (clock.status === "SUSPENDED") throw new PassRefusedError("MESS_NOT_ACTIVE");
           const member = await tx.messMember.findFirst({
             where: { messId: input.messId, id: input.memberId },
-            select: { role: true, deactivatedAt: true, wrongNumberAt: true, whatsappConfirmedAt: true, whatsappOptedOutAt: true },
+            select: { role: true, deactivatedAt: true, wrongNumberAt: true, whatsappConfirmedAt: true, whatsappOptedOutAt: true, serviceMode: true },
           });
           if (!member || !isMealEligible(member)) throw new PassRefusedError("NOT_ELIGIBLE");
+          // A Kitchen QR scan collects only for a student the messwala marked DINE_IN, decided here under the meal lock so
+          // no retry or concurrent scan can pass a student whose mode is TIFFIN or still unset.
+          if (input.channel === "QR_SCAN" && member.serviceMode !== "DINE_IN") throw new PassRefusedError("NOT_ELIGIBLE");
           // A pass sent over WhatsApp needs the student's WhatsApp consent; the meal itself never does.
           if (input.channel === "WHATSAPP" && !canReceiveWhatsApp(member)) throw new PassRefusedError("NO_WHATSAPP_CONSENT");
           // Under the meal lock, so it is decided together with everything else about this meal. Never reads dues.

@@ -234,6 +234,16 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
       });
     },
 
+    /** For sign-in methods that prove identity elsewhere (Google): a fresh session; the caller records its own audit. */
+    issueSessionFor(db: Prisma.TransactionClient | PrismaClient, userId: string): Promise<IssuedSession> {
+      return issueSession(db, userId);
+    },
+
+    /** Retires the session the browser arrived with (session-fixation defence). No-op for an unknown token. */
+    async revokeSessionToken(token: string | undefined): Promise<void> {
+      await revokeToken(prisma, token);
+    },
+
     async logout(token: string | undefined, ipAddress: string | undefined): Promise<void> {
       await prisma.$transaction(async (tx) => {
         const revoked = await revokeToken(tx, token);

@@ -128,7 +128,7 @@ export interface ManualPassMealOption {
   startsAt: string;
   endsAt: string;
   /** A pass that still works (not used, not replaced, not expired): issuing again must replace it explicitly. */
-  livePass: { issuedAt: string; channel: "WHATSAPP" | "DEV" | "MESSWALA" | "KITCHEN" } | null;
+  livePass: { issuedAt: string; channel: "WHATSAPP" | "DEV" | "MESSWALA" | "KITCHEN" | "QR_SCAN" } | null;
   collected: boolean;
 }
 

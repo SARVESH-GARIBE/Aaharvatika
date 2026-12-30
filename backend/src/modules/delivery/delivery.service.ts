@@ -14,6 +14,7 @@ import {
   type UploadLocationsRequest,
   type UploadLocationsResponse,
 } from "@aaharvatika/shared";
+import { queueDeliveryUpdates } from "./delivery-notices.js";
 import type { PrismaClient } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
@@ -323,6 +324,7 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
             data: { status: "ACTIVE", startedAt: at, timeoutAt: new Date(at.getTime() + DELIVERY.tripTimeoutHours * HOUR) },
           });
           if (r.count === 0) throw STATE("Only a planned trip can be started");
+          await queueDeliveryUpdates(tx, tenant.messId, await tx.deliveryStop.findMany({ where: { tripId, messId: tenant.messId, status: "ASSIGNED" }, select: { id: true, memberId: true } }), "ON_THE_WAY", at);
           await recordAudit(tx, { action: "delivery_trip.started", actorUserId: actor.userId, messId: tenant.messId, targetType: "delivery_trip", targetId: tripId, ipAddress: actor.ipAddress });
         });
       } catch (e) {
@@ -382,6 +384,8 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
           if (!s) throw NOT_FOUND("Stop");
           throw STATE("This stop is already delivered or cancelled");
         }
+        const stop = await tx.deliveryStop.findFirstOrThrow({ where: { id: stopId, messId: tenant.messId }, select: { id: true, memberId: true } });
+        await queueDeliveryUpdates(tx, tenant.messId, [stop], "DELIVERED", at);
         await recordAudit(tx, { action: "delivery_stop.delivered", actorUserId: actor.userId, messId: tenant.messId, targetType: "delivery_stop", targetId: stopId, ipAddress: actor.ipAddress });
       });
       return partnerView(await loadOwnTrip(tenant, tripId));

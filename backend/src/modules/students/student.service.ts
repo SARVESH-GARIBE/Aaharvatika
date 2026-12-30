@@ -9,7 +9,9 @@ import {
   type StudentHistoryAction,
   type StudentListResponse,
   type StudentResponse,
+  type StudentServiceMode,
 } from "@aaharvatika/shared";
+import { revokeDashboardLinks } from "../student-login/dashboard-link.js";
 import { recordAudit } from "../audit/audit.service.js";
 import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
@@ -26,6 +28,7 @@ const studentSelect = {
   deactivatedAt: true,
   wrongNumberAt: true,
   whatsappConfirmedAt: true,
+  serviceMode: true,
   replacesMemberId: true,
   replacedBy: { select: { id: true } },
   user: { select: { phone: true } },
@@ -44,6 +47,7 @@ function toStudent(row: StudentRow): StudentResponse {
     enrolledAt: row.createdAt.toISOString(),
     deactivatedAt: row.deactivatedAt?.toISOString() ?? null,
     wrongNumberAt: row.wrongNumberAt?.toISOString() ?? null,
+    serviceMode: row.serviceMode === "DINE_IN" || row.serviceMode === "TIFFIN" ? row.serviceMode : null,
     replacesStudentId: row.replacesMemberId,
     replacedByStudentId: row.replacedBy?.id ?? null,
   };
@@ -113,6 +117,8 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
           ? { whatsappConfirmedAt: null }
           : {};
 
+    const mode: Prisma.MessMemberWhereInput = query.serviceMode === "unclassified" ? { serviceMode: null } : query.serviceMode === "dine_in" ? { serviceMode: "DINE_IN" } : query.serviceMode === "tiffin" ? { serviceMode: "TIFFIN" } : {};
+
     const search: Prisma.MessMemberWhereInput[] = [];
     if (query.q) {
       search.push({ displayName: { contains: escapeLike(query.q), mode: "insensitive" } });
@@ -125,6 +131,7 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
       role: "STUDENT",
       ...status,
       ...whatsapp,
+      ...mode,
       ...(search.length > 0 ? { OR: search } : {}),
       // AND-ed, so it narrows the other filters rather than replacing them (its own OR stays nested).
       ...(subscriptionDate !== null ? { AND: [withoutSubscriptionWhere(subscriptionDate)] } : {}),
@@ -137,7 +144,7 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
       const subscriptionDate = query.subscription === "none" ? (await readMessToday(prisma, tenant.messId, options)).businessDate : null;
       const where = whereFor(tenant, query, subscriptionDate);
       const direction = query.order;
-      const [rows, total] = await Promise.all([
+      const [rows, total, unclassified] = await Promise.all([
         prisma.messMember.findMany({
           where,
           orderBy: [query.sort === "name" ? { displayName: direction } : { createdAt: direction }, { id: "asc" }],
@@ -146,8 +153,9 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
           select: studentSelect,
         }),
         prisma.messMember.count({ where }),
+        prisma.messMember.count({ where: { messId: tenant.messId, role: "STUDENT", deactivatedAt: null, serviceMode: null } }),
       ]);
-      return { items: rows.map(toStudent), total, limit: query.limit, offset: query.offset, ...(subscriptionDate !== null ? { subscriptionDate } : {}) };
+      return { items: rows.map(toStudent), total, unclassified, limit: query.limit, offset: query.offset, ...(subscriptionDate !== null ? { subscriptionDate } : {}) };
     },
 
     async get(tenant: TenantContext, studentId: string): Promise<StudentDetailResponse> {
@@ -212,6 +220,38 @@ export function createStudentService(prisma: PrismaClient, messService: MessServ
     },
 
     /** Corrects the name this mess uses for the student (audited, with the old and new name). */
+    /**
+     * The messwala's explicit choice of how this student is served. Never defaulted or back-filled by the system.
+     * DINE_IN is refused for a student already confirmed on WhatsApp (a dine-in student is never messaged there), and
+     * clears any unused WhatsApp invite so none is left that cannot work. Same answer for a student of another mess.
+     */
+    async setServiceMode(tenant: TenantContext, studentId: string, mode: StudentServiceMode, actor: Actor): Promise<StudentDetailResponse> {
+      await requireStudentId(tenant, studentId);
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM mess_members WHERE mess_id = ${tenant.messId}::uuid AND id = ${studentId}::uuid FOR UPDATE`;
+        const m = await tx.messMember.findFirst({ where: { id: studentId, messId: tenant.messId, role: "STUDENT" }, select: { serviceMode: true, whatsappConfirmedAt: true } });
+        if (!m) throw AppError.notFound("Student not found");
+        if (m.serviceMode === mode) return;
+        if (mode === "DINE_IN" && m.whatsappConfirmedAt !== null) {
+          throw AppError.conflict("WHATSAPP_CONFIRMED", "This student is already confirmed on WhatsApp, so they are a tiffin student. A dine-in student never uses WhatsApp.");
+        }
+        await tx.messMember.update({ where: { id: studentId }, data: { serviceMode: mode } });
+        if (mode === "DINE_IN") await tx.whatsAppInvite.updateMany({ where: { messId: tenant.messId, memberId: studentId, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+        await recordAudit(tx, { action: "member.service_mode_changed", actorUserId: actor.userId, messId: tenant.messId, targetType: "member", targetId: studentId, metadata: { from: m.serviceMode, to: mode }, ipAddress: actor.ipAddress });
+      });
+      return service.get(tenant, studentId);
+    },
+
+    /** Ends every unused personal dashboard link this student holds (a link sent to the wrong chat, or a lost phone). */
+    async revokeDashboardLinks(tenant: TenantContext, studentId: string, actor: Actor): Promise<{ revoked: number }> {
+      await requireStudentId(tenant, studentId);
+      return prisma.$transaction(async (tx) => {
+        const revoked = await revokeDashboardLinks(tx, tenant.messId, studentId);
+        await recordAudit(tx, { action: "member.dashboard_link_revoked", actorUserId: actor.userId, messId: tenant.messId, targetType: "member", targetId: studentId, metadata: { revoked }, ipAddress: actor.ipAddress });
+        return { revoked };
+      });
+    },
+
     async rename(tenant: TenantContext, studentId: string, name: string, actor: Actor): Promise<StudentDetailResponse> {
       await requireStudentId(tenant, studentId);
       await messService.renameStudent(tenant, studentId, name, actor);

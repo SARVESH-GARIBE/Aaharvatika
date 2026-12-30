@@ -51,8 +51,7 @@ then sends it from their phone to the mess's connected number. The code is scope
 
 Natural-language questions use the AI agents only when `AI_AGENT_ENABLED=true` **and** the mess has the assistant switched
 on. With the flag off, or on any model failure, the fixed keywords above still work. The agents act through the same
-role-checked services; they cannot widen a user's access. (The older sentence resolvers in `intent-model.ts` are not wired
-in and are not used.)
+role-checked services; they cannot widen a user's access. (The older, never-wired sentence resolver was removed.)
 
 ## 4. Connection health and alerts
 

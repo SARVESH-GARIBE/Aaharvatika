@@ -1,7 +1,8 @@
+import type { StudentServiceMode } from "@aaharvatika/shared";
 import type { EnrollStudentRequest, StudentDetailResponse } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toApiQuery, type ListState } from "./list-state";
-import { deactivateStudent, enrollStudent, getStudent, listStudents, markWrongNumber, reactivateStudent, type ListQuery } from "./students.api";
+import { deactivateStudent, enrollStudent, getStudent, listStudents, markWrongNumber, reactivateStudent, setStudentServiceMode, type ListQuery } from "./students.api";
 
 /**
  * Every key starts with the mess id, so one mess's students can never be served for another,
@@ -65,5 +66,6 @@ export function useStudentActions(messId: string) {
     deactivate: useMutation({ mutationFn: (id: string) => deactivateStudent(messId, id), onSuccess: done }),
     reactivate: useMutation({ mutationFn: (id: string) => reactivateStudent(messId, id), onSuccess: done }),
     markWrongNumber: useMutation({ mutationFn: (id: string) => markWrongNumber(messId, id), onSuccess: done }),
+    setServiceMode: useMutation({ mutationFn: (v: { id: string; mode: StudentServiceMode }) => setStudentServiceMode(messId, v.id, v.mode), onSuccess: done }),
   };
 }

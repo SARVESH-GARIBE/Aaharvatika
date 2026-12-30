@@ -10,7 +10,7 @@ describe("list state in the address bar", () => {
   });
 
   it("round-trips every field", () => {
-    const state: ListState = { q: "ravi 98", status: "wrong_number", whatsapp: "unconfirmed", subscription: "none", sort: "enrolled", order: "desc", page: 3 };
+    const state: ListState = { q: "ravi 98", status: "wrong_number", whatsapp: "unconfirmed", subscription: "none", serviceMode: "unclassified", sort: "enrolled", order: "desc", page: 3 };
     expect(parseListState(toSearchParams(state))).toEqual(state);
   });
 

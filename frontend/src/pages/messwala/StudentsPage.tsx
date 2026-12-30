@@ -96,6 +96,16 @@ export function StudentsPage() {
       ) : (
         <>
           <QuickFilters messId={messId} state={state} onChange={change} />
+          {canManage && data?.unclassified ? (
+            <Alert tone="info" title={`${data.unclassified} ${data.unclassified === 1 ? "student has" : "students have"} no meal service chosen yet`}>
+              Choose dine-in (Kitchen QR) or tiffin (WhatsApp) on each student's page. Nothing is chosen for them.{" "}
+              {state.serviceMode === "unclassified" ? (
+                <button type="button" className="font-medium underline underline-offset-2" onClick={() => change({ serviceMode: null })}>Show everyone</button>
+              ) : (
+                <button type="button" className="font-medium underline underline-offset-2" onClick={() => change({ status: "active", serviceMode: "unclassified" })}>Show them</button>
+              )}
+            </Alert>
+          ) : null}
           <StudentFilters state={state} onChange={change} trailing={<LayoutSwitch layout={layout} onChange={changeLayout} />} />
           <p className="-mt-2 min-h-5 text-sm text-[#5b524a]">
             {data ? `${data.total} ${data.total === 1 ? "student" : "students"}${hasActiveFilters(state) ? " match" : ""}` : ""}
@@ -245,7 +255,7 @@ function QuickFilters({ messId, state, onChange }: { messId: string; state: List
           messId={messId}
           tile={tile}
           picked={tile.picked(state)}
-          onPick={() => onChange({ status: tile.filter.status, whatsapp: tile.filter.whatsapp ?? null, subscription: tile.filter.subscription ?? null })}
+          onPick={() => onChange({ status: tile.filter.status, whatsapp: tile.filter.whatsapp ?? null, subscription: tile.filter.subscription ?? null, serviceMode: null })}
         />
       ))}
     </div>

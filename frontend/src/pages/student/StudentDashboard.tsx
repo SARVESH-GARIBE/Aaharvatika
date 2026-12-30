@@ -1,9 +1,11 @@
-import type { DineInMeal } from "@aaharvatika/shared";
+import type { DineInMeal, ScanOutcome } from "@aaharvatika/shared";
+import { useLocation } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { ListSkeleton } from "../../components/ui/Skeleton";
 import { useDineInHistory, useDineInToday, useOwnAttendance } from "../../features/dine-in/dine-in.queries";
+import { ScanResult } from "../../features/dine-in/ScanResult";
 import { clockTime, MEAL_STATUS } from "../../features/dine-in/meal-status";
 import { formatMenuDate } from "../../features/menu-days/day-state";
 import { describeError } from "../../lib/errors";
@@ -11,8 +13,11 @@ import { describeError } from "../../lib/errors";
 /** The student's own day: today's three meals, what they collected this month and their attendance. */
 export function StudentDashboard({ messId, name, messName }: { messId: string; name: string; messName: string }) {
   const today = useDineInToday(messId);
+  // Set only by the Kitchen QR page right after a scan; the server's answer, shown once.
+  const scan = (useLocation().state as { scan?: ScanOutcome } | null)?.scan;
   return (
     <div className="space-y-5">
+      {scan ? <ScanResult scan={scan} /> : null}
       <section aria-label="Today" className="rounded-2xl border border-[#efe6da] bg-white p-5 shadow-card">
         <p className="text-sm text-stone-600">Namaste{name ? `, ${name}` : ""}!</p>
         <h1 className="mt-1 text-xl font-semibold">Welcome to {messName}</h1>

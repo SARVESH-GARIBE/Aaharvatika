@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { LoginRequest } from "@aaharvatika/shared";
-import { fetchMe, login, logout } from "./auth.api";
+import type { GoogleLoginRequest, LoginRequest } from "@aaharvatika/shared";
+import { fetchMe, getGoogleConfig, googleLogin, login, logout } from "./auth.api";
 
 export const ME_KEY = ["auth", "me"] as const;
 
@@ -30,3 +30,15 @@ export function useLogout() {
     },
   });
 }
+
+export function useGoogleLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: GoogleLoginRequest) => googleLogin(body),
+    onSuccess: (me) => {
+      dropCachedData(qc);
+      qc.setQueryData(ME_KEY, me);
+    },
+  });
+}
+export const useGoogleServerEnabled = (enabled: boolean) => useQuery({ queryKey: ["auth", "google-config"], queryFn: getGoogleConfig, enabled, retry: false, staleTime: 5 * 60_000, select: (c) => c.enabled });

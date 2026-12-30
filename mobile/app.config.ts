@@ -83,6 +83,7 @@ export function buildConfig(env: Env): ExpoConfig {
     },
     plugins: [
       "expo-status-bar",
+      "expo-web-browser",
       "expo-router",
       [
         "expo-location",

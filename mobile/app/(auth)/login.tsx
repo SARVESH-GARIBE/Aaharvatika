@@ -3,6 +3,8 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 import { loginRequestSchema } from "@aaharvatika/shared";
 import { describeError } from "../../src/lib/errors";
 import { useLogin } from "../../src/auth/auth.hooks";
+import { GoogleSignIn } from "../../src/auth/GoogleSignIn";
+import { googleConfigured } from "../../src/auth/google-config";
 import { Body, BrandMark, Button, Card, Field, Illustration } from "../../src/ui/components";
 import { colors, space } from "../../src/ui/theme";
 
@@ -38,6 +40,7 @@ export default function LoginScreen() {
           {serverProblem ? <Body tone="error">{serverProblem.message}</Body> : null}
           {serverProblem?.requestId ? <Text style={s.ref}>Reference: {serverProblem.requestId}</Text> : null}
           <Button label="Sign in" onPress={submit} busy={login.isPending} />
+          {googleConfigured() ? <GoogleSignIn /> : null}
         </Card>
         <Body>Students: open your mess's Kitchen QR with your phone camera. There is no student app.</Body>
       </ScrollView>

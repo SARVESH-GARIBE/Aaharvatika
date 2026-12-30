@@ -1,5 +1,5 @@
 import type { StudentResponse } from "@aaharvatika/shared";
-import { enrollStudentRequestSchema, importStudentsRequestSchema, listStudentsQuerySchema, PERMISSIONS, renameStudentRequestSchema, studentParamsSchema } from "@aaharvatika/shared";
+import { enrollStudentRequestSchema, importStudentsRequestSchema, listStudentsQuerySchema, PERMISSIONS, renameStudentRequestSchema, setServiceModeRequestSchema, studentParamsSchema } from "@aaharvatika/shared";
 import { Router, type Request } from "express";
 import type { PrismaClient } from "../../config/database.js";
 import { requireAuth } from "../../middleware/authenticate.js";
@@ -90,6 +90,17 @@ export function studentRouter(prisma: PrismaClient, studentService: StudentServi
 
   router.get("/:messId/students/:studentId", view, async (req, res) => {
     res.json(await studentService.get(tenantOf(req), studentIdOf(req)));
+  });
+
+  // The messwala's explicit choice: DINE_IN (Kitchen QR) or TIFFIN (WhatsApp). Nothing sets it for them.
+  router.put("/:messId/students/:studentId/service-mode", manage, async (req, res) => {
+    const { serviceMode } = validate(setServiceModeRequestSchema, req.body);
+    res.json(await studentService.setServiceMode(tenantOf(req), studentIdOf(req), serviceMode, actorOf(req)));
+  });
+
+  // Ends the student's unused personal dashboard links (they get a new one by texting LOGIN).
+  router.post("/:messId/students/:studentId/dashboard-link/revoke", manage, async (req, res) => {
+    res.json(await studentService.revokeDashboardLinks(tenantOf(req), studentIdOf(req), actorOf(req)));
   });
 
   router.post("/:messId/students/:studentId/deactivate", manage, async (req, res) => {

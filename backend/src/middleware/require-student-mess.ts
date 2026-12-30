@@ -20,7 +20,7 @@ export function requireStudentMess(prisma: PrismaClient): RequestHandler {
     const parsed = z.uuid().safeParse(req.params["messId"]);
     if (!parsed.success) throw AppError.notFound("Mess not found");
     const row = await prisma.messMember.findFirst({
-      where: { userId: req.auth.userId, messId: parsed.data, role: "STUDENT", deactivatedAt: null, wrongNumberAt: null, whatsappConfirmedAt: { not: null } },
+      where: { userId: req.auth.userId, messId: parsed.data, role: "STUDENT", deactivatedAt: null, wrongNumberAt: null, OR: [{ whatsappConfirmedAt: { not: null } }, { serviceMode: "DINE_IN" }] },
       select: { id: true, messId: true, mess: { select: { status: true } } },
     });
     if (!row) throw AppError.notFound("Mess not found");

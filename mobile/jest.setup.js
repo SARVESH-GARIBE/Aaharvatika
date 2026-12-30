@@ -30,3 +30,7 @@ jest.mock("expo-image-picker", () => require("./src/test/native-mocks").imagePic
 jest.mock("expo-image-manipulator", () => require("./src/test/native-mocks").fakeManipulator);
 jest.mock("expo-sharing", () => require("./src/test/native-mocks").sharing);
 jest.mock("expo-file-system", () => require("./src/test/native-mocks").fileSystem);
+
+// Google sign-in: the request hook and the browser hand-off. Tests drive the response themselves.
+jest.mock("expo-web-browser", () => ({ maybeCompleteAuthSession: jest.fn() }));
+jest.mock("expo-auth-session/providers/google", () => require("./src/test/native-mocks").googleAuth);

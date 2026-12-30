@@ -47,7 +47,9 @@ model User {
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   sessions                 Session[]
+  identities               UserIdentity[]
   studentLoginCodes        StudentLoginCode[]
+  studentDashboardLinks    StudentDashboardLink[]
   passwordResetTokens      PasswordResetToken[]
   memberships              MessMember[]
   joinDecisions            JoinRequest[]
@@ -159,6 +161,28 @@ model StudentLoginCode {
   @@map("student_login_codes")
 }
 
+/// A personal link to the student dashboard, sent on the mess's own WhatsApp number. The token is 256 random bits shown
+/// once in the message; only its SHA-256 is kept. One link belongs to ONE membership of ONE mess, works once, and
+/// expires. See docs/STUDENT_DASHBOARD_LINK.md.
+model StudentDashboardLink {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  messId    String    @map("mess_id") @db.Uuid
+  memberId  String    @map("member_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess   Mess       @relation(fields: [messId], references: [id], onDelete: Cascade)
+  member MessMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([memberId, createdAt])
+  @@map("student_dashboard_links")
+}
+
 // ───────────────────────────── Tenancy ─────────────────────────────
 
 enum MessStatus {
@@ -209,6 +233,7 @@ model Mess {
   auditLogs         AuditLog[]
   joinRequests      JoinRequest[]
   kitchenQrs        MessKitchenQr[]
+  studentAccessOtps StudentAccessOtp[]
   agentJobs         AgentJob[]
   conversationTurns ConversationTurn[]
   staffInvitations  StaffInvitation[]
@@ -249,6 +274,7 @@ model Mess {
   mealClosures                MealClosure[]
   weeklyOffs                  WeeklyOff[]
   whatsappInvites             WhatsAppInvite[]
+  studentDashboardLinks       StudentDashboardLink[]
   whatsappConsents            WhatsAppConsent[]
   whatsappMessages            WhatsAppMessage[]
   whatsappOwnerMessages       WhatsAppOwnerMessage[]
@@ -311,6 +337,9 @@ model MessMember {
   /// The wrong-number membership (same mess) that this one replaces. Set only at creation.
   /// A link for the record: nothing is moved or merged.
   replacesMemberId    String?   @unique @map("replaces_member_id") @db.Uuid
+  /// STUDENT only: how this student eats. DINE_IN = registered through the Kitchen QR: never contacted on WhatsApp
+  /// and never given a WhatsApp sign-in code. TIFFIN / null = unchanged behaviour (WhatsApp is their channel).
+  serviceMode         String?   @map("service_mode") @db.VarChar(10)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -330,6 +359,7 @@ model MessMember {
   billingOutbox     BillingOutbox[]
   billingStatements BillingStatement[]
   whatsappInvites   WhatsAppInvite[]
+  dashboardLinks    StudentDashboardLink[]
   joinRequests      JoinRequest[]
   staffInvitation   StaffInvitation?
   deliveryAddress   StudentDeliveryAddress?
@@ -666,6 +696,9 @@ enum MealPassChannel {
   DEV
   /// Shown on screen (and printable) by a messwala: the fallback for students without WhatsApp.
   MESSWALA
+  /// The student scanned the shared Kitchen QR while signed in (phone + non-WhatsApp OTP). The pass is issued and
+  /// collected in one step on the server; the student never holds a pass.
+  QR_SCAN
   /// Confirmed by kitchen staff from the student's dine-in dashboard: no student-held QR or pass.
   KITCHEN
 
@@ -1493,6 +1526,8 @@ enum WhatsAppMessageKind {
   REQUEST_DECISION
   /// A messwala-confirmed reminder of a pending fee balance. Text built from the live ledger at send time; `date` = the fee month (the 1st).
   FEE_REMINDER
+  /// A tiffin delivery stage ("on the way", "delivered") for one student; the stage is in `detail`, the stop in the dedupe key.
+  DELIVERY_UPDATE
 
   @@map("whatsapp_message_kind")
 }
@@ -2462,6 +2497,9 @@ model JoinRequest {
   decidedAt     DateTime?         @map("decided_at") @db.Timestamptz(3)
   decidedBy     String?           @map("decided_by") @db.Uuid
   memberId      String?           @map("member_id") @db.Uuid
+  /// How the number was proven: WHATSAPP (the VERIFY message) or KITCHEN_QR (a one-time code sent by SMS or similar,
+  /// never WhatsApp). A KITCHEN_QR approval creates a DINE_IN student with no WhatsApp opt-in.
+  channel       String            @default("WHATSAPP") @db.VarChar(12)
   expiresAt     DateTime          @map("expires_at") @db.Timestamptz(3)
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -3045,6 +3083,9 @@ model MessKitchenQr {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
   revokedById String?   @map("revoked_by_id") @db.Uuid
+  /// New students who register through this QR are enrolled at once (true), or wait for the messwala's approval
+  /// like every other join request (false, the default: a printed QR on a wall must not hand out meals).
+  autoApprove Boolean   @default(false) @map("auto_approve")
 
   mess      Mess  @relation(fields: [messId], references: [id], onDelete: Restrict)
   createdBy User  @relation("KitchenQrCreator", fields: [createdById], references: [id], onDelete: Restrict)
@@ -3052,4 +3093,45 @@ model MessKitchenQr {
 
   @@index([messId, createdAt])
   @@map("mess_kitchen_qr")
+}
+
+
+/// One-time codes for dine-in students who scan a Kitchen QR. Sent by an OTP provider that is NOT WhatsApp. Keyed by
+/// (mess, phone) because a new student has no user yet. Only salted hashes are kept: the phone as a hash, the code as a hash.
+model StudentAccessOtp {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  messId                String    @map("mess_id") @db.Uuid
+  phoneHash             String    @map("phone_hash") @db.Char(64)
+  codeHash              String    @map("code_hash") @db.Char(64)
+  attempts              Int       @default(0)
+  expiresAt             DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Set when the code was used. A used code can never be used again.
+  consumedAt            DateTime? @map("consumed_at") @db.Timestamptz(3)
+  /// A phone with no membership proved it owns the number: this hash (single use) lets it register, nothing else.
+  registrationTokenHash String?   @map("registration_token_hash") @db.Char(64)
+  registrationExpiresAt DateTime? @map("registration_expires_at") @db.Timestamptz(3)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Cascade)
+
+  @@index([messId, phoneHash, createdAt])
+  @@map("student_access_otps")
+}
+
+/// A login identity from an outside provider (Google) linked to one user. Never created from an email match alone.
+model UserIdentity {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  provider    String    @db.VarChar(16)
+  /// The provider's stable subject id (Google "sub"). The email is kept for display only and is never used to match.
+  subject     String    @db.VarChar(255)
+  email       String?   @db.VarChar(254)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, subject])
+  @@unique([provider, userId])
+  @@map("user_identities")
 }
