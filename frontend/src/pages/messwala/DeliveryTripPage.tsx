@@ -14,7 +14,8 @@ import { ErrorNote, formatDay, Section } from "../../features/billing/ui";
 import { useDelays, useDeliveryStream, useTrip, useTripActions } from "../../features/delivery/delivery.queries";
 import { DELAY_LABEL, mapsLink, STOP_STATUS, TRIP_STATUS } from "../../features/delivery/labels";
 import { LinkDialog } from "../../features/delivery/LinkDialog";
-import { RouteMap, type MapPoint } from "../../features/delivery/RouteMap";
+import type { MapPoint } from "../../features/delivery/RouteMap";
+import { StreetMap } from "../../features/delivery/StreetMap";
 import { getStudent } from "../../features/students/students.api";
 import { ApiError } from "../../lib/api-client";
 import { formatDateTime } from "../../lib/format";
@@ -105,7 +106,7 @@ function Trip({ messId, tripId }: { messId: string; tripId: string }) {
 
       <Section title="Where it is">
         <TripLocation trip={trip} />
-        {points.length > 0 ? <RouteMap points={points} title="Delivery partner and stops" mapsHref={(p) => mapsLink(p.latitude, p.longitude)} /> : <p className="text-sm text-slate-600">No map yet: no stop has a map location, and the partner has not shared theirs.</p>}
+        {points.length > 0 ? <StreetMap points={points} title="Delivery partner and stops" mapsHref={(p) => mapsLink(p.latitude, p.longitude)} /> : <p className="text-sm text-slate-600">No map yet: no stop has a map location, and the partner has not shared theirs.</p>}
         {missing > 0 ? <p className="mt-2 text-xs text-slate-600">{missing} {missing === 1 ? "stop has" : "stops have"} no map location, so no arrival time can be shown to them.</p> : null}
       </Section>
 

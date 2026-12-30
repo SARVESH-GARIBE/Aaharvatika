@@ -57,9 +57,12 @@ export function TripMap({ trip, position, height = 260, positionLabel = "Your po
         <Map style={StyleSheet.absoluteFill} mapStyle={source.url} attribution logo={false} compass={false} testID="trip-map">
           {/* "follow" re-frames the map as the position moves (someone watching); otherwise it is framed once, so the partner can pan freely. */}
           {follow ? <Camera bounds={bounds} padding={PADDING} duration={600} /> : <Camera initialViewState={{ bounds, padding: PADDING }} />}
-          <GeoJSONSource id="route" data={line}>
-            <Layer id="route-line" type="line" paint={{ "line-color": colors.brand600, "line-width": 4, "line-opacity": 0.85, ...(roadLine ? {} : { "line-dasharray": [2, 2] }) }} layout={{ "line-cap": "round", "line-join": "round" }} />
-          </GeoJSONSource>
+          {/* A line needs two points: with one stop and no position yet there is nothing to join. */}
+          {points.length >= 2 ? (
+            <GeoJSONSource id="route" data={line}>
+              <Layer id="route-line" type="line" paint={{ "line-color": colors.brand600, "line-width": 4, "line-opacity": 0.85, ...(roadLine ? {} : { "line-dasharray": [2, 2] }) }} layout={{ "line-cap": "round", "line-join": "round" }} />
+            </GeoJSONSource>
+          ) : null}
           {stops.map((st) =>
             hasPoint(st) ? (
               <Marker key={st.id} id={`stop-${st.id}`} lngLat={[st.longitude, st.latitude]}>

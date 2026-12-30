@@ -8,7 +8,8 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
-import { RouteMap, type MapPoint } from "../../features/delivery/RouteMap";
+import type { MapPoint } from "../../features/delivery/RouteMap";
+import { StreetMap } from "../../features/delivery/StreetMap";
 import { can } from "../../features/auth/permissions";
 import { ErrorNote, formatDay, Section } from "../../features/billing/ui";
 import * as deliveryApi from "../../features/delivery/delivery.api";
@@ -87,7 +88,7 @@ function Delivery({ messId }: { messId: string }) {
         <>
           {live.length > 0 ? (
             <Section title="On the road now">
-              <LiveMap trips={live} />
+              <LiveMap messId={messId} trips={live} />
               <TripList trips={live} base={base} />
             </Section>
           ) : null}
@@ -123,20 +124,32 @@ function Delivery({ messId }: { messId: string }) {
   );
 }
 
-/** Every delivery partner who is out now, on one map. A position that stopped updating is greyed and named as such. */
-function LiveMap({ trips }: { trips: TripSummary[] }) {
-  const points: MapPoint[] = trips.flatMap((t) =>
-    t.lastLocation
-      ? [{ id: t.id, label: t.lastLocation.stale ? `${t.partnerName} (last seen)` : t.partnerName, latitude: t.lastLocation.latitude, longitude: t.lastLocation.longitude, kind: "partner" as const, faded: t.lastLocation.stale }]
-      : [],
-  );
-  if (points.length === 0) return <p className="mb-3 text-sm text-slate-600">No delivery partner has shared a location yet.</p>;
+/** Every delivery partner who is out now, with all their stops, on one map. A position that stopped updating is marked. */
+function LiveMap({ messId, trips }: { messId: string; trips: TripSummary[] }) {
+  // The list carries no stops, so each running trip is read too (live updates refresh these along with the list).
+  const details = useQueries({ queries: trips.map((t) => ({ queryKey: deliveryKeys.trip(messId, t.id), queryFn: ({ signal }: { signal: AbortSignal }) => deliveryApi.getTrip(messId, t.id, signal) })) });
+  const points: MapPoint[] = [];
+  details.forEach((d) => {
+    for (const st of d.data?.stops ?? []) {
+      if (st.latitude === null || st.longitude === null || st.status === "CANCELLED") continue;
+      const done = st.status === "CONFIRMED" || st.status === "DELIVERED";
+      points.push({ id: st.id, label: `${st.sequence}. ${st.studentName}`, latitude: st.latitude, longitude: st.longitude, kind: done ? "done" : "stop" });
+    }
+  });
+  for (const t of trips) {
+    if (!t.lastLocation) continue;
+    const { latitude, longitude, stale } = t.lastLocation;
+    points.push({ id: t.id, label: stale ? `${t.partnerName} (last seen)` : t.partnerName, latitude, longitude, kind: "partner", faded: stale });
+  }
+  const waiting = trips.filter((t) => !t.lastLocation);
   return (
-    <div className="mb-3 max-w-2xl">
-      <RouteMap points={points} title="Delivery partners on the road" mapsHref={(p) => mapsLink(p.latitude, p.longitude)} />
+    <div className="mb-3 space-y-2">
+      {waiting.length > 0 ? <p className="text-sm text-slate-600">No location yet from {waiting.map((t) => t.partnerName).join(", ")}.</p> : null}
+      {points.length > 0 ? <StreetMap points={points} title="Delivery partners on the road" mapsHref={openInMaps} /> : null}
     </div>
   );
 }
+const openInMaps = (p: MapPoint) => mapsLink(p.latitude, p.longitude);
 
 function TripList({ trips, base }: { trips: TripSummary[]; base: string }) {
   return (
