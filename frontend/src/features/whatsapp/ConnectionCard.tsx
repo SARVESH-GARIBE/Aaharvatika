@@ -12,7 +12,7 @@ import { formatDate } from "../../lib/format";
 import { Section } from "../billing/ui";
 import { useConnectionActions, useWhatsAppConnection } from "./connection.queries";
 import { buildPhone, COUNTRIES } from "./phone";
-import { cancelEmbeddedSignup, loadFacebookSdk, runEmbeddedSignup, SignupError, type SignupConfig } from "./embedded-signup";
+import { cancelEmbeddedSignup, loadFacebookSdk, runEmbeddedSignup, SignupError, type SignupConfig, type WindowState } from "./embedded-signup";
 
 /** Messwala only: the mess's own WhatsApp number. One tap opens Meta's window; the server does the rest. */
 export function ConnectionCard({ messId }: { messId: string }) {
@@ -87,6 +87,7 @@ function Connection({ messId, data }: { messId: string; data: WhatsAppConnection
   const busy = waiting || actions.connect.isPending;
   // Meta sends nothing while its window is open, so after a while say what to do if no window appeared.
   const [slow, setSlow] = useState(false);
+  const [windowState, setWindowState] = useState<WindowState | null>(null);
   useEffect(() => {
     setSlow(false);
     if (!waiting) return;
@@ -109,7 +110,8 @@ function Connection({ messId, data }: { messId: string; data: WhatsAppConnection
     setProblem(null);
     actions.connect.reset();
     setWaiting(true);
-    runEmbeddedSignup(sdk, signup).then(
+    setWindowState(null);
+    runEmbeddedSignup(sdk, signup, setWindowState).then(
       (result) => {
         setWaiting(false);
         setSaving(true);
@@ -128,7 +130,7 @@ function Connection({ messId, data }: { messId: string; data: WhatsAppConnection
       },
       (error: unknown) => {
         setWaiting(false);
-        setProblem(error instanceof SignupError ? error.message : "Meta's window could not be opened. Please try again.");
+        setProblem(error instanceof SignupError ? (error.detail ? `${error.message} (${error.detail})` : error.message) : "Meta's window could not be opened. Please try again.");
       },
     );
   };
@@ -247,7 +249,11 @@ function Connection({ messId, data }: { messId: string; data: WhatsAppConnection
           {waiting ? <p role="status">Waiting for you in Meta's window…</p> : null}
           {waiting && slow ? (
             <div className="space-y-2" role="status">
-              <p>No window? Your browser may have blocked it. Allow pop-ups for this site (in Brave, turn Shields off for it), then try again.</p>
+              <p>
+                {windowState === "opened"
+                  ? "Meta's window opened. Finish there; if you cannot see it, look for another tab or window."
+                  : "No window from Meta was seen. Your browser may have blocked it, or Meta's sign-up setup may be incomplete. Allow pop-ups for this site (in Brave, turn Shields off for it) and try again; if it still does not open, contact support."}
+              </p>
               <Button type="button" className={wide} onClick={cancelEmbeddedSignup}>
                 Stop waiting
               </Button>
