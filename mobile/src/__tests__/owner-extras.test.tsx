@@ -43,7 +43,7 @@ describe("deliveries (owner)", () => {
   it("lists trips with progress and whether the partner is live", async () => {
     installFakeApi({ ...me, "GET /messes/m1/delivery/trips": { body: { items: [summary(trip())] } } });
     await renderRouter(tree, { initialUrl: "/deliveries" });
-    await screen.findByText(/Mohan/);
+    await screen.findByText(/Mohan ·/);
     expect(screen.getByText("0 of 2 received · live")).toBeTruthy();
     expect(screen.getByText("On the way")).toBeTruthy();
   });

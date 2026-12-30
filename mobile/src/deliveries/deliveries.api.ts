@@ -1,4 +1,4 @@
-import type { CreateTripRequest, DelayView, DeliveryAddressInput, DeliveryAddressResponse, DeliveryPartnerView, TripListResponse, TripView } from "@aaharvatika/shared";
+import type { CreateStaffInvitationRequest, CreateStaffInvitationResponse, CreateTripRequest, DelayView, DeliveryAddressInput, DeliveryAddressResponse, DeliveryPartnerView, TripListResponse, TripView } from "@aaharvatika/shared";
 import { api } from "../api/client";
 
 const mess = (messId: string) => `/messes/${encodeURIComponent(messId)}`;
@@ -14,6 +14,7 @@ export const completeTrip = (messId: string, tripId: string) => act(messId, trip
 export const reopenTrip = (messId: string, tripId: string) => act(messId, tripId, "reopen");
 export const listDelays = (messId: string, tripId: string, signal?: AbortSignal) => api<{ items: DelayView[] }>(`${base(messId)}/${encodeURIComponent(tripId)}/delays`, sig(signal));
 export const listPartners = (messId: string, signal?: AbortSignal) => api<{ items: DeliveryPartnerView[] }>(`${mess(messId)}/delivery/partners`, sig(signal));
+export const invitePartner = (messId: string, body: CreateStaffInvitationRequest) => api<CreateStaffInvitationResponse>(`${mess(messId)}/staff-invitations`, { method: "POST", body });
 export const createTrip = (messId: string, body: CreateTripRequest) => api<TripView>(base(messId), { method: "POST", body });
 export const getAddress = (messId: string, studentId: string, signal?: AbortSignal) => api<DeliveryAddressResponse>(`${mess(messId)}/students/${encodeURIComponent(studentId)}/delivery-address`, sig(signal));
 export const setAddress = (messId: string, studentId: string, body: DeliveryAddressInput) => api<DeliveryAddressResponse>(`${mess(messId)}/students/${encodeURIComponent(studentId)}/delivery-address`, { method: "PUT", body });

@@ -14,13 +14,15 @@ export interface Position {
   longitude: number;
 }
 
+const PADDING = { top: 32, right: 32, bottom: 32, left: 32 };
+
 /**
  * The trip on a real street map: the partner's own position, the stops that still need a delivery (numbered, in
  * order) and the route between them. The route follows roads when a routing server is configured; otherwise it is a
  * dashed straight guide and the caption says so. The map is a help, never the only way to see the stops: the list
  * under it carries the same information.
  */
-export function TripMap({ trip, position, height = 260 }: { trip: PartnerTripView; position: Position | null; height?: number }) {
+export function TripMap({ trip, position, height = 260, positionLabel = "Your position", follow = false }: { trip: PartnerTripView; position: Position | null; height?: number; positionLabel?: string; follow?: boolean }) {
   const source = mapSource();
   const stops = useMemo(() => orderedStops(trip).filter((s) => isPending(s) && hasPoint(s)), [trip]);
   const points: LngLatTuple[] = useMemo(() => {
@@ -53,7 +55,8 @@ export function TripMap({ trip, position, height = 260 }: { trip: PartnerTripVie
     <View style={s.wrap} accessibilityLabel="Delivery map">
       <View style={{ height }}>
         <Map style={StyleSheet.absoluteFill} mapStyle={source.url} attribution logo={false} compass={false} testID="trip-map">
-          <Camera initialViewState={{ bounds, padding: { top: 32, right: 32, bottom: 32, left: 32 } }} />
+          {/* "follow" re-frames the map as the position moves (someone watching); otherwise it is framed once, so the partner can pan freely. */}
+          {follow ? <Camera bounds={bounds} padding={PADDING} duration={600} /> : <Camera initialViewState={{ bounds, padding: PADDING }} />}
           <GeoJSONSource id="route" data={line}>
             <Layer id="route-line" type="line" paint={{ "line-color": colors.brand600, "line-width": 4, "line-opacity": 0.85, ...(roadLine ? {} : { "line-dasharray": [2, 2] }) }} layout={{ "line-cap": "round", "line-join": "round" }} />
           </GeoJSONSource>
@@ -68,7 +71,7 @@ export function TripMap({ trip, position, height = 260 }: { trip: PartnerTripVie
           )}
           {position ? (
             <Marker id="me" lngLat={[position.longitude, position.latitude]}>
-              <View style={s.me} accessibilityLabel="Your position" />
+              <View style={s.me} accessibilityLabel={positionLabel} />
             </Marker>
           ) : null}
         </Map>
