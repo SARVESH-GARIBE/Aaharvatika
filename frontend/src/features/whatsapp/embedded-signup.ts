@@ -15,12 +15,28 @@ export interface SignupResult {
   phoneNumberId?: string;
 }
 
-/** `message` is safe to show to the messwala. */
-export class SignupError extends Error {}
+export type SignupFailure = "popup-blocked" | "sdk-error" | "meta-error" | "closed" | "timeout" | "cancelled";
+
+/** `message` is safe to show to the messwala; `detail` is a short technical note (never a code or token). */
+export class SignupError extends Error {
+  constructor(
+    message: string,
+    readonly reason: SignupFailure = "closed",
+    readonly detail?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** What we could see of Meta's window right after asking for it. "not-seen": the SDK did not open one while we were looking. */
+export type WindowState = "opened" | "not-seen";
+
+/** Steps are logged to the browser console so a failing sign-up can be diagnosed. Never log a code, token or number. */
+const log = (step: string, info?: Record<string, unknown>) => console.info("[embedded-signup]", step, info ?? {});
 
 interface FacebookSdk {
   init(options: Record<string, unknown>): void;
-  login(callback: (response: { authResponse?: { code?: string } | null }) => void, options: Record<string, unknown>): void;
+  login(callback: (response: { authResponse?: { code?: string } | null; status?: string }) => void, options: Record<string, unknown>): void;
 }
 
 declare global {
@@ -43,21 +59,36 @@ let loading: Promise<FacebookSdk> | null = null;
 /** Loaded before the button is pressed: a popup opened after waiting for a script would be blocked. */
 export function loadFacebookSdk(config: SignupConfig): Promise<FacebookSdk> {
   const ready = (sdk: FacebookSdk) => {
-    sdk.init({ appId: config.appId, autoLogAppEvents: true, xfbml: false, version: config.graphVersion });
+    try {
+      sdk.init({ appId: config.appId, autoLogAppEvents: true, xfbml: false, version: config.graphVersion });
+    } catch (error) {
+      log("FB.init threw", { graphVersion: config.graphVersion, error: error instanceof Error ? error.message : "unknown" });
+      throw new SignupError("Meta's sign-up window could not be started. Please contact support.", "sdk-error", "FB.init failed");
+    }
+    log("FB.init done", { graphVersion: config.graphVersion });
     return sdk;
   };
-  if (window.FB) return Promise.resolve(ready(window.FB));
+  if (window.FB) return new Promise<FacebookSdk>((resolve, reject) => { try { resolve(ready(window.FB as FacebookSdk)); } catch (error) { reject(error); } });
   loading ??= new Promise<FacebookSdk>((resolve, reject) => {
     const script = document.createElement("script");
     const fail = () => {
       loading = null;
       script.remove();
-      reject(new SignupError("Meta's sign-up window could not be loaded. Check your connection or ad blocker and try again."));
+      log("SDK script failed to load");
+      reject(new SignupError("Meta's sign-up window could not be loaded. Check your connection or ad blocker and try again.", "sdk-error", "sdk.js blocked or offline"));
     };
     script.src = SDK_URL;
     script.async = true;
     script.crossOrigin = "anonymous";
-    script.onload = () => (window.FB ? resolve(ready(window.FB)) : fail());
+    script.onload = () => {
+      if (!window.FB) return fail();
+      try {
+        resolve(ready(window.FB));
+      } catch (error) {
+        loading = null;
+        reject(error);
+      }
+    };
     script.onerror = fail;
     document.body.appendChild(script);
   });
@@ -76,7 +107,7 @@ function fromFacebook(origin: string): boolean {
 interface SignupEvent {
   type?: string;
   event?: string;
-  data?: { waba_id?: string; phone_number_id?: string };
+  data?: { waba_id?: string; phone_number_id?: string; error_message?: string; error_id?: string };
 }
 
 /** Only one attempt listens at a time: an abandoned one must never pick up the next one's account. */
@@ -88,7 +119,7 @@ export function cancelEmbeddedSignup(): void {
 }
 
 /** Call directly from a click, with the SDK already loaded. */
-export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promise<SignupResult> {
+export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig, onWindow?: (state: WindowState) => void): Promise<SignupResult> {
   return new Promise((resolve, reject) => {
     let code: string | undefined;
     let account: { wabaId: string; phoneNumberId?: string } | undefined;
@@ -100,12 +131,12 @@ export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promi
       if (abandon === cancel) abandon = null;
       settle();
     };
-    const fail = (message: string) => finish(() => reject(new SignupError(message)));
-    const cancel = () => fail("The Meta window was closed before you finished.");
+    const fail = (message: string, reason: SignupFailure = "closed", detail?: string) => finish(() => reject(new SignupError(message, reason, detail)));
+    const cancel = () => fail("You stopped waiting for Meta's window.", "cancelled");
     abandon?.();
     abandon = cancel;
     const overall = setTimeout(
-      () => fail("Meta's window did not open or did not finish. Allow pop-ups for this site (in Brave, turn Shields off for it), then try again."),
+      () => fail("Meta's window did not open or did not finish. Allow pop-ups for this site (in Brave, turn Shields off for it), then try again.", "timeout"),
       ATTEMPT_MS,
     );
     const complete = () => {
@@ -115,7 +146,8 @@ export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promi
         return;
       }
       clearTimeout(timer);
-      timer = setTimeout(() => fail("Meta didn't finish. Please connect again."), SECOND_HALF_MS);
+      log("waiting for the other half", { haveCode: Boolean(code), haveAccount: Boolean(account) });
+      timer = setTimeout(() => fail("Meta didn't finish. Please connect again.", "timeout", code ? "account details never arrived" : "code never arrived"), SECOND_HALF_MS);
     };
     // The popup's window is not handed to us by Meta's SDK, so the first accepted message names it and the rest must match.
     let popup: MessageEventSource | null = null;
@@ -132,8 +164,12 @@ export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promi
       }
       if (message?.type !== "WA_EMBEDDED_SIGNUP") return;
       popup ??= event.source;
+      log("message from Meta", { event: message.event });
       if (message.event === "CANCEL") return fail("The Meta window was closed before you finished.");
-      if (message.event === "ERROR") return fail("Meta reported a problem. Please try again.");
+      if (message.event === "ERROR") {
+        const detail = [message.data?.error_id, message.data?.error_message].filter((part) => typeof part === "string" && part).join(": ").slice(0, 200);
+        return fail("Meta did not accept this sign-up. If it keeps happening, the Meta app's setup needs attention: please contact support.", "meta-error", detail || undefined);
+      }
       if (message.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING") {
         return fail("A number that is still used in the WhatsApp Business app can't be connected yet. Use a number that isn't on WhatsApp.");
       }
@@ -143,19 +179,42 @@ export function runEmbeddedSignup(sdk: FacebookSdk, config: SignupConfig): Promi
       complete();
     }
     window.addEventListener("message", onMessage);
-    sdk.login(
-      (response) => {
-        const returned = response.authResponse?.code;
-        if (!returned) return fail("The Meta window was closed before you finished.");
-        code = returned;
-        complete();
-      },
-      {
-        config_id: config.configId,
-        response_type: "code",
-        override_default_response_type: true,
-        extras: { setup: {}, features: [{ name: "whatsapp_business_app_onboarding", enabled: false }] },
-      },
-    );
+    // Watch window.open only while FB.login runs, to learn whether Meta's SDK really opened a window (a blocked one returns null).
+    const realOpen = window.open;
+    let opens = 0;
+    let lastOpened: Window | null = null;
+    window.open = function (this: unknown, ...args: Parameters<typeof window.open>) {
+      opens += 1;
+      lastOpened = realOpen.apply(window, args);
+      return lastOpened;
+    } as typeof window.open;
+    log("calling FB.login", { configIdSet: Boolean(config.configId), graphVersion: config.graphVersion });
+    try {
+      sdk.login(
+        (response) => {
+          log("FB.login callback", { status: response.status ?? null, hasAuthResponse: Boolean(response.authResponse), hasCode: Boolean(response.authResponse?.code) });
+          const returned = response.authResponse?.code;
+          if (!returned) return fail("The Meta window was closed before you finished.", "closed", response.status ? `status: ${response.status}` : undefined);
+          code = returned;
+          complete();
+        },
+        {
+          config_id: config.configId,
+          response_type: "code",
+          override_default_response_type: true,
+          extras: { setup: {}, features: [{ name: "whatsapp_business_app_onboarding", enabled: false }] },
+        },
+      );
+    } catch (error) {
+      log("FB.login threw", { error: error instanceof Error ? error.message : "unknown" });
+      return fail("Meta's sign-up window could not be started. Please try again or contact support.", "sdk-error", error instanceof Error ? error.message.slice(0, 120) : undefined);
+    } finally {
+      window.open = realOpen;
+    }
+    log("FB.login returned", { windowsOpened: opens, blocked: opens > 0 && lastOpened === null });
+    if (opens > 0 && lastOpened === null) {
+      return fail("Your browser blocked Meta's window. Allow pop-ups for this site (in Brave, turn Shields off for it), then try again.", "popup-blocked");
+    }
+    onWindow?.(opens > 0 ? "opened" : "not-seen");
   });
 }

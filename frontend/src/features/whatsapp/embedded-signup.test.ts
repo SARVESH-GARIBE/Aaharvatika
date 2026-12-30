@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadFacebookSdk } from "./embedded-signup";
 import { ATTEMPT_MS, cancelEmbeddedSignup, runEmbeddedSignup, SignupError } from "./embedded-signup";
 
 const config = { appId: "123456", configId: "654321", graphVersion: "v23.0" };
@@ -14,6 +15,15 @@ function fromMeta(data: unknown, source: object = {}, origin = "https://www.face
   const event = new Event("message");
   Object.assign(event, { origin, source, data: JSON.stringify(data) });
   window.dispatchEvent(event);
+}
+
+/** Replaces window.open by plain assignment (a vi.spyOn would make later assignments to it silently do nothing). */
+function stubOpen(result: Window | null) {
+  const before = window.open;
+  window.open = (() => result) as typeof window.open;
+  return () => {
+    window.open = before;
+  };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -38,11 +48,43 @@ describe("runEmbeddedSignup", () => {
     expect((error as Error).message).toMatch(/pop-ups/i);
   });
 
+  it("fails at once, naming the pop-up, when the browser blocks the window", async () => {
+    const restore = stubOpen(null);
+    const sdk = { init: vi.fn(), login: () => void window.open("https://www.facebook.com/") };
+    await expect(runEmbeddedSignup(sdk, config)).rejects.toMatchObject({ reason: "popup-blocked" });
+    restore();
+  });
+
+  it("restores window.open afterwards, also when FB.login throws", async () => {
+    const before = window.open;
+    const sdk = { init: vi.fn(), login: () => { throw new Error("boom"); } };
+    await expect(runEmbeddedSignup(sdk, config)).rejects.toMatchObject({ reason: "sdk-error", detail: "boom" });
+    expect(window.open).toBe(before);
+  });
+
+  it("reports whether a window was seen", async () => {
+    const seen: string[] = [];
+    const quiet = { init: vi.fn(), login: vi.fn() };
+    void runEmbeddedSignup(quiet, config, (s) => seen.push(s)).catch(() => undefined);
+    const restore = stubOpen({} as Window);
+    const opener = { init: vi.fn(), login: () => void window.open("https://www.facebook.com/") };
+    void runEmbeddedSignup(opener, config, (s) => seen.push(s)).catch(() => undefined);
+    restore();
+    expect(seen).toEqual(["not-seen", "opened"]);
+  });
+
+  it("carries Meta's error text for a rejected sign-up and never the code", async () => {
+    const { sdk } = fakeSdk();
+    const result = runEmbeddedSignup(sdk, config);
+    fromMeta({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_message: "bad config", error_id: "7" } });
+    await expect(result).rejects.toMatchObject({ reason: "meta-error", detail: "7: bad config" });
+  });
+
   it("ends when the messwala stops waiting", async () => {
     const { sdk } = fakeSdk();
     const result = runEmbeddedSignup(sdk, config);
     cancelEmbeddedSignup();
-    await expect(result).rejects.toBeInstanceOf(SignupError);
+    await expect(result).rejects.toMatchObject({ reason: "cancelled" });
   });
 
   it("rejects when Meta calls back without a code (window closed)", async () => {
@@ -54,7 +96,7 @@ describe("runEmbeddedSignup", () => {
 
   it("rejects, rather than throwing, when the SDK fails to open the window", async () => {
     const sdk = { init: vi.fn(), login: () => { throw new Error("blocked"); } };
-    await expect(runEmbeddedSignup(sdk, config)).rejects.toThrow("blocked");
+    await expect(runEmbeddedSignup(sdk, config)).rejects.toMatchObject({ reason: "sdk-error", detail: "blocked" });
   });
 
   it("resolves with the code and the account Meta reports", async () => {
@@ -84,5 +126,16 @@ describe("runEmbeddedSignup", () => {
     await expect(a).rejects.toBeInstanceOf(SignupError);
     second.calls[0]!({ authResponse: null });
     await expect(b).rejects.toBeInstanceOf(SignupError);
+  });
+});
+
+describe("loadFacebookSdk", () => {
+  afterEach(() => {
+    delete window.FB;
+  });
+
+  it("reports an SDK whose init throws (for example an unsupported version)", async () => {
+    window.FB = { init: () => { throw new Error("bad version"); }, login: vi.fn() };
+    await expect(loadFacebookSdk(config)).rejects.toMatchObject({ reason: "sdk-error", detail: "FB.init failed" });
   });
 });

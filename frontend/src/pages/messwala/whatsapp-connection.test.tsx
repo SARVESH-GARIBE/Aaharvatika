@@ -156,12 +156,77 @@ describe("connecting the mess's own WhatsApp Business number", () => {
       await vi.advanceTimersByTimeAsync(15_000);
       expect(await within(region).findByText(/Allow pop-ups for this site/)).toBeTruthy();
       await user.click(within(region).getByRole("button", { name: "Stop waiting" }));
-      expect(await within(region).findByText(/closed before you finished/)).toBeTruthy();
+      expect(await within(region).findByText(/You stopped waiting/)).toBeTruthy();
       expect(within(region).queryByText(/Waiting for you in Meta's window/)).toBeNull();
       expect(within(region).getByRole("button", { name: CONNECT }).hasAttribute("disabled")).toBe(false);
       expect(api.callsTo("POST", CONNECTION)).toHaveLength(0);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("says at once that the browser blocked Meta's window, instead of waiting", async () => {
+    const { api } = page({ signup, connection: null });
+    const realOpen = window.open;
+    window.open = (() => null) as typeof window.open; // what a blocked pop-up returns
+    window.FB = { init: vi.fn(), login: vi.fn(() => void window.open("https://www.facebook.com/", "_blank")) };
+    try {
+      const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
+      const region = await card();
+      await typeNumber(user, region);
+      await user.click(await within(region).findByRole("button", { name: CONNECT }));
+      expect(await within(region).findByText(/browser blocked Meta's window/)).toBeTruthy();
+      expect(within(region).queryByText(/Waiting for you in Meta's window/)).toBeNull();
+      expect(api.callsTo("POST", CONNECTION)).toHaveLength(0);
+    } finally {
+      window.open = realOpen;
+    }
+  });
+
+  it("shows Meta's own reason when it rejects the sign-up", async () => {
+    page({ signup, connection: null });
+    const source = otherWindow();
+    window.FB = {
+      init: vi.fn(),
+      login: vi.fn(() => {
+        const data = JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_message: "Invalid configuration", error_id: "100" } });
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://www.facebook.com", data, source }));
+      }),
+    };
+    const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
+    const region = await card();
+    await typeNumber(user, region);
+    await user.click(await within(region).findByRole("button", { name: CONNECT }));
+    expect(await within(region).findByText(/Meta did not accept this sign-up.*100: Invalid configuration/)).toBeTruthy();
+    expect(within(region).queryByText(/Waiting for you in Meta's window/)).toBeNull();
+  });
+
+  it("reports an SDK that throws when asked to open the window", async () => {
+    page({ signup, connection: null });
+    window.FB = { init: vi.fn(), login: vi.fn(() => { throw new Error("FB.login blew up"); }) };
+    const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
+    const region = await card();
+    await typeNumber(user, region);
+    await user.click(await within(region).findByRole("button", { name: CONNECT }));
+    expect(await within(region).findByText(/sign-up window could not be started.*FB.login blew up/)).toBeTruthy();
+  });
+
+  it("tells the messwala Meta's window did open when it did, while waiting", async () => {
+    page({ signup, connection: null });
+    const realOpen = window.open;
+    window.open = (() => ({}) as Window) as typeof window.open;
+    window.FB = { init: vi.fn(), login: vi.fn(() => void window.open("https://www.facebook.com/", "_blank")) };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { user } = renderApp(`/m/${MESS_A}/whatsapp`);
+      const region = await card();
+      await typeNumber(user, region);
+      await user.click(await within(region).findByRole("button", { name: CONNECT }));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await within(region).findByText(/Meta's window opened\. Finish there/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+      window.open = realOpen;
     }
   });
 
