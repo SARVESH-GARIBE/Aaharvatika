@@ -41,7 +41,7 @@ describe("the Delivery page", () => {
     setup();
     renderApp(`/m/${MESS_A}/delivery`);
     const live = await screen.findByRole("region", { name: "On the road now" });
-    expect(within(live).getByText("Sunil")).toBeTruthy();
+    expect(within(within(live).getByRole("list", { name: "Trips" })).getByText("Sunil")).toBeTruthy();
     expect(within(live).getByText("Location live")).toBeTruthy();
     expect(within(live).getByText("0 of 2 received")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Other trips" })).getByText("Anil")).toBeTruthy();
@@ -49,6 +49,16 @@ describe("the Delivery page", () => {
     expect(within(screen.getByRole("list", { name: "Delivery partners" })).getByText("sunil@example.com")).toBeTruthy();
     // No live-update stream in this browser: said plainly, not hidden.
     expect(screen.getByText(/re-reads every 30 seconds/)).toBeTruthy();
+  });
+
+  it("puts every partner who is out on one map, and says when a position is old", async () => {
+    const api = setup();
+    const at = { latitude: 18.51, longitude: 73.84, accuracyM: 10, at: "2026-12-23T04:00:00.000Z", ageSeconds: 4000, stale: true };
+    api.on("GET", `${D}/trips`, ok({ items: [summary(), summary({ id: "t3", partnerName: "Meena", lastLocation: at })] }));
+    renderApp(`/m/${MESS_A}/delivery`);
+    const map = await screen.findByRole("img", { name: "Delivery partners on the road" });
+    expect(within(map).getByText("Sunil")).toBeTruthy();
+    expect(within(map).getByText("Meena (last seen)")).toBeTruthy();
   });
 
   it("shows an empty state", async () => {

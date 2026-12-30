@@ -35,7 +35,7 @@ export function CreateTripSheet({ messId, today, onClose }: { messId: string; to
   return (
     <Sheet title="New delivery trip" onClose={onClose}>
       <Text style={{ fontWeight: "700", color: colors.charcoal }}>Delivery partner</Text>
-      {partners.data && active.length === 0 ? <Body tone="muted">No delivery partner yet. Invite one from the website (Staff).</Body> : null}
+      {partners.data && active.length === 0 ? <Body tone="muted">No delivery partner yet. Use “Invite delivery partner” first.</Body> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {active.map((p) => (
           <Chip key={p.memberId} label={p.name ?? p.email ?? "Partner"} on={partnerId === p.memberId} onPress={() => setPartnerId(p.memberId)} />

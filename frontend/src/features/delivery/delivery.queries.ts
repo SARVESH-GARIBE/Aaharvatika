@@ -14,7 +14,12 @@ export const deliveryKeys = {
 };
 
 export const useTrips = (messId: string, filter: { status?: string; date?: string } = {}) =>
-  useQuery({ queryKey: [...deliveryKeys.trips(messId), filter], queryFn: ({ signal }) => api.listTrips(messId, filter, signal) });
+  useQuery({
+    queryKey: [...deliveryKeys.trips(messId), filter],
+    queryFn: ({ signal }) => api.listTrips(messId, filter, signal),
+    // Live updates announce new positions, not silence: re-read so a phone that stopped reporting turns into "last seen".
+    refetchInterval: (query) => (query.state.data?.items.some((t) => t.status === "ACTIVE") ? 30_000 : false),
+  });
 
 export const useTrip = (messId: string, tripId: string) => useQuery({ queryKey: deliveryKeys.trip(messId, tripId), queryFn: ({ signal }) => api.getTrip(messId, tripId, signal) });
 export const useDelays = (messId: string, tripId: string) => useQuery({ queryKey: deliveryKeys.delays(messId, tripId), queryFn: ({ signal }) => api.listDelays(messId, tripId, signal) });

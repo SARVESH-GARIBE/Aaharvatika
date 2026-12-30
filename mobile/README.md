@@ -12,6 +12,7 @@ Real `.env*` files are git-ignored.
 | Variable | Dev | Release / EAS | Meaning |
 |---|---|---|---|
 | `EXPO_PUBLIC_API_BASE_URL` | optional | **required, https only** | API root, e.g. `https://<host>/api/v1`. Dev falls back to `http://<Metro host>:4000/api/v1` (code that is removed from release bundles). On EAS it is an EAS environment variable (below). |
+| `EXPO_PUBLIC_WEB_BASE_URL` | optional | optional | The website, for delivery partner invite links. Unset: the host of an https API address, otherwise `http://localhost:5173`. |
 | `EAS_PROJECT_ID` | – | needed by EAS | The id printed by `eas init` (an identifier, not a secret). |
 
 Fixed in `app.config.ts`: app name **Aaharvatika**, Android application id **`com.aaharvatika.app`**, scheme `aaharvatika`,

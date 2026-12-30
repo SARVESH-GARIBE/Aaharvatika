@@ -8,11 +8,12 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { ListSkeleton } from "../../components/ui/Skeleton";
+import { RouteMap, type MapPoint } from "../../features/delivery/RouteMap";
 import { can } from "../../features/auth/permissions";
 import { ErrorNote, formatDay, Section } from "../../features/billing/ui";
 import * as deliveryApi from "../../features/delivery/delivery.api";
 import { deliveryKeys, usePartners, useDeliveryStream, useTrips, type StreamState } from "../../features/delivery/delivery.queries";
-import { DELAY_LABEL, TRIP_STATUS } from "../../features/delivery/labels";
+import { DELAY_LABEL, mapsLink, TRIP_STATUS } from "../../features/delivery/labels";
 import { TripPlanner } from "../../features/delivery/TripPlanner";
 import { InviteKitchenStaffDialog } from "../../features/staff-invitations/StaffInvitations";
 import { formatDateTime } from "../../lib/format";
@@ -86,6 +87,7 @@ function Delivery({ messId }: { messId: string }) {
         <>
           {live.length > 0 ? (
             <Section title="On the road now">
+              <LiveMap trips={live} />
               <TripList trips={live} base={base} />
             </Section>
           ) : null}
@@ -117,6 +119,21 @@ function Delivery({ messId }: { messId: string }) {
 
       {dialog === "plan" ? <TripPlanner messId={messId} onClose={() => setDialog(null)} onCreated={(id) => void navigate(`${base}/${encodeURIComponent(id)}`)} /> : null}
       {dialog === "invite" ? <InviteKitchenStaffDialog messId={messId} role="DELIVERY_PARTNER" onClose={() => setDialog(null)} /> : null}
+    </div>
+  );
+}
+
+/** Every delivery partner who is out now, on one map. A position that stopped updating is greyed and named as such. */
+function LiveMap({ trips }: { trips: TripSummary[] }) {
+  const points: MapPoint[] = trips.flatMap((t) =>
+    t.lastLocation
+      ? [{ id: t.id, label: t.lastLocation.stale ? `${t.partnerName} (last seen)` : t.partnerName, latitude: t.lastLocation.latitude, longitude: t.lastLocation.longitude, kind: "partner" as const, faded: t.lastLocation.stale }]
+      : [],
+  );
+  if (points.length === 0) return <p className="mb-3 text-sm text-slate-600">No delivery partner has shared a location yet.</p>;
+  return (
+    <div className="mb-3 max-w-2xl">
+      <RouteMap points={points} title="Delivery partners on the road" mapsHref={(p) => mapsLink(p.latitude, p.longitude)} />
     </div>
   );
 }
