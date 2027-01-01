@@ -1696,6 +1696,8 @@ model WhatsAppConnection {
   messId             String    @map("mess_id") @db.Uuid
   wabaId             String    @map("waba_id") @db.VarChar(32)
   phoneNumberId      String    @map("phone_number_id") @db.VarChar(32)
+  /// Which Meta app's webhook may speak for this number: "default" (the original app) or a key in WHATSAPP_EXTRA_APPS.
+  metaAppKey         String    @default("default") @map("meta_app_key") @db.VarChar(32)
   displayPhoneNumber String    @map("display_phone_number") @db.VarChar(32)
   verifiedName       String?   @map("verified_name") @db.VarChar(128)
   tokenCiphertext    Bytes?    @map("token_ciphertext")

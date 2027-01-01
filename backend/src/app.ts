@@ -131,7 +131,7 @@ export interface AppConfig {
   /** Whether a WhatsApp provider is connected (shown to the messwala; default false). */
   whatsappDeliveryEnabled?: boolean;
   /** W5: the signed Meta webhook. Absent = no webhook route (providers "disabled" and "mock"). */
-  whatsappWebhook?: { appSecret: string; verifyToken: string };
+  whatsappWebhook?: { appSecret: string; verifyToken: string; extraApps?: Record<string, { appSecret: string; verifyToken: string }> };
   /** Embedded Signup: each mess connects its own number. Absent = connecting is not set up on this server. */
   whatsappSignup?: ConnectionConfig;
   /**

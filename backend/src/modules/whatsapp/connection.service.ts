@@ -14,6 +14,7 @@ import { recordAudit } from "../audit/audit.service.js";
 import type { Actor } from "../mess/mess.service.js";
 import { createNotifications } from "../notifications/notify.js";
 import type { TokenCipher } from "./connection-cipher.js";
+import { APP_KEY_PATTERN, DEFAULT_APP_KEY } from "./meta-apps.js";
 import { createMetaProvider, TEMPLATE_DEFINITIONS, type MetaProviderConfig } from "./meta-provider.js";
 import { createMetaSignup, MetaSignupError, type MetaSignupConfig } from "./meta-signup.js";
 import type { WhatsAppSenders } from "./senders.js";
@@ -153,7 +154,7 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
   /** Stores a number for one mess, after Meta confirms the token really reaches it on that account. */
   async function link(
     messId: string,
-    input: { token: string; expiresInSeconds: number | null; wabaId: string; phoneNumberId: string | undefined; expectedPhone?: string; register?: (phoneNumberId: string) => Promise<void> },
+    input: { token: string; expiresInSeconds: number | null; wabaId: string; phoneNumberId: string | undefined; appKey?: string; expectedPhone?: string; register?: (phoneNumberId: string) => Promise<void> },
     actor: Actor,
   ): Promise<void> {
     const { config: c, meta: m } = ready();
@@ -175,6 +176,7 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
     const data = {
       wabaId: input.wabaId,
       phoneNumberId: chosen.id,
+      metaAppKey: input.appKey ?? DEFAULT_APP_KEY,
       displayPhoneNumber: chosen.displayPhoneNumber,
       verifiedName: chosen.verifiedName,
       tokenCiphertext: sealed.ciphertext,
@@ -217,7 +219,7 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
             }
             await tx.whatsAppConnection.create({ data: { ...data, messId } });
           }
-          await recordAudit(tx, { action: "whatsapp.number_connected", actorUserId: actor.userId, messId, targetType: "mess", targetId: messId, metadata: { wabaId: input.wabaId, phoneNumberId: chosen.id }, ipAddress: actor.ipAddress });
+          await recordAudit(tx, { action: "whatsapp.number_connected", actorUserId: actor.userId, messId, targetType: "mess", targetId: messId, metadata: { wabaId: input.wabaId, phoneNumberId: chosen.id, metaAppKey: input.appKey ?? DEFAULT_APP_KEY }, ipAddress: actor.ipAddress });
         },
         { maxWait: 15_000, timeout: 90_000 },
       );
@@ -252,7 +254,8 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
      * Operator only (no route): attaches a number that is already registered, with a token taken from Meta's dashboard,
      * such as Meta's test number. It is checked, encrypted and isolated exactly like any other connection.
      */
-    async connectWithToken(tenant: TenantContext, input: { token: string; wabaId: string; phoneNumberId: string }, actor: Actor): Promise<WhatsAppConnectionResponse> {
+    async connectWithToken(tenant: TenantContext, input: { token: string; wabaId: string; phoneNumberId: string; appKey?: string }, actor: Actor): Promise<WhatsAppConnectionResponse> {
+      if (input.appKey !== undefined && !APP_KEY_PATTERN.test(input.appKey)) throw new AppError(400, "WHATSAPP_APP_KEY_INVALID", "That Meta app key is not valid");
       await link(tenant.messId, { ...input, expiresInSeconds: null }, actor);
       return status(tenant.messId);
     },
@@ -295,14 +298,15 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
     },
 
     /** Which mess a webhook's phone number id belongs to; null for a number nobody has connected. */
-    async messForNumber(phoneNumberId: string): Promise<string | null> {
-      const row = await prisma.whatsAppConnection.findFirst({ where: { phoneNumberId, ...live }, select: { messId: true } });
+    async messForNumber(phoneNumberId: string, appKey: string = DEFAULT_APP_KEY): Promise<string | null> {
+      // The number must be connected through THIS app: a request signed by another app finds nothing.
+      const row = await prisma.whatsAppConnection.findFirst({ where: { phoneNumberId, metaAppKey: appKey, ...live }, select: { messId: true } });
       return row?.messId ?? null;
     },
 
     /** A signed account event: Meta removed our access to this WhatsApp Business account. */
-    async accessRemoved(wabaId: string): Promise<void> {
-      const rows = await prisma.whatsAppConnection.findMany({ where: { wabaId, ...live }, select: { messId: true } });
+    async accessRemoved(wabaId: string, appKey: string = DEFAULT_APP_KEY): Promise<void> {
+      const rows = await prisma.whatsAppConnection.findMany({ where: { wabaId, metaAppKey: appKey, ...live }, select: { messId: true } });
       for (const r of rows) await needsReconnect(r.messId, "ACCESS_REMOVED");
     },
 
@@ -341,11 +345,11 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
     },
 
     /** A signed template review result. Only a problem with one of our own templates is passed on, to that account's messes. */
-    async templateUpdate(wabaId: string, name: string, event: string, reason?: string): Promise<void> {
+    async templateUpdate(wabaId: string, name: string, event: string, reason?: string, appKey: string = DEFAULT_APP_KEY): Promise<void> {
       const problem = TEMPLATE_PROBLEMS[event];
       const ours = new Set(Object.values(config?.templates ?? {}));
       if (!problem || !ours.has(name)) return;
-      const rows = await prisma.whatsAppConnection.findMany({ where: { wabaId, ...live }, select: { messId: true } });
+      const rows = await prisma.whatsAppConnection.findMany({ where: { wabaId, metaAppKey: appKey, ...live }, select: { messId: true } });
       for (const r of rows) {
         await createNotifications(prisma, r.messId, `whatsapp-template:${name}:${event}:${new Date().toISOString().slice(0, 10)}`, [
           { audience: "MESSWALA", kind: "whatsapp_template", severity: "WARNING", important: true, title: "A WhatsApp message template needs attention", body: `Template "${name}" ${problem}${reason && reason !== "NONE" ? ` (${reason.toLowerCase().replace(/_/g, " ")})` : ""}. Until it is approved, messages outside the 24-hour window will not be delivered.`, link: `/m/${r.messId}/whatsapp` },
