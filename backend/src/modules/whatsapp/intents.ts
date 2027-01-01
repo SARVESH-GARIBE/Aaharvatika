@@ -25,9 +25,7 @@ export type InfoCommand =
   | { command: "CLOSURES" }
   /** The menu for the coming days. */
   | { command: "WEEK" }
-  | { command: "HELP" }
-  /** Web sign-in: the reply carries a one-time code. */
-  | { command: "LOGIN" };
+  | { command: "HELP" };
 
 type Topic = InfoCommand["command"];
 
@@ -57,7 +55,6 @@ const TOPIC_WORDS: Record<Topic, ReadonlySet<string>> = {
   DUES: words("dues due balance bill payment pay paid pending baki baaki bakaya बाकी बकाया बिल पेमेंट भुगतान शिल्लक बैलेंस बॅलन्स हिशोब"),
   PAYMENTS: words("payments transaction transactions"),
   PLAN: words("plan plans subscription subscriptions scheme yojana योजना प्लान प्लॅन सब्सक्रिप्शन"),
-  LOGIN: words("login signin sign log otp code"),
   COLLECTED: words("collected collect collection taken eaten ate liya liye khaya khalla jevle jevlo ghetle ghetla ली लिया लिए खाया जेवले घेतले घेतला जेवलो"),
   CLOSURES: words("holiday holidays closed closure closures leave off chhutti chutti suttee sutti suttya band chhutti छुट्टी छुट्टियां छुट्टियाँ सुट्टी सुट्ट्या बंद"),
   WEEK: words("week weekly hafta hafte aathvada athvada aathvadyacha हफ्ता हफ़्ता हफ्ते आठवडा आठवड्याचा आठवड्याची सप्ताह"),

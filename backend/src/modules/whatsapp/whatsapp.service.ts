@@ -385,8 +385,8 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
           if (first?.command === "PASS") parsed = first;
           else {
             // Questions only, each once, at most three; HELP only when it is the whole answer.
-            // YES and NO are never taken from a model (a change needs the typed code), nor is LOGIN (it issues a code).
-            const infos = allowed.filter((c): c is InfoCommand => c.command !== "PASS" && c.command !== "JOIN" && c.command !== "STOP" && c.command !== "YES" && c.command !== "NO" && c.command !== "LOGIN");
+            // YES and NO are never taken from a model (a change needs the typed code).
+            const infos = allowed.filter((c): c is InfoCommand => c.command !== "PASS" && c.command !== "JOIN" && c.command !== "STOP" && c.command !== "YES" && c.command !== "NO");
             const distinct = infos.filter((c, i) => infos.findIndex((x) => JSON.stringify(x) === JSON.stringify(c)) === i);
             const list = distinct.length > 1 ? distinct.filter((c) => c.command !== "HELP") : distinct;
             if (list[0]) {
@@ -574,14 +574,14 @@ export function createWhatsAppService(prisma: PrismaClient, options: WhatsAppSer
     });
   }
 
-  /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP and LOGIN: one in total, they are not mess specific). A long payment history is several. */
+  /** MENU, TIMINGS, DUES, PLAN, HELP: one reply per opted-in membership (HELP: one in total, it is not mess specific). A long payment history is several. */
   async function requestInfo(tx: Tx, now: Date, inboundId: string, userId: string | null, senderHash: string, cmd: InfoCommand, lang: Lang, scope?: string, more: readonly InfoCommand[] = []): Promise<InboundOutcome> {
     if (!userId) return "INFO_NOT_ALLOWED";
     const memberships = await answerableMemberships(tx, userId, scope);
     if (memberships.length === 0) return "INFO_NOT_ALLOWED";
     if (await infoRateLimited(tx, now, senderHash, scope)) return "INFO_RATE_LIMITED";
     for (const [slot, c] of [cmd, ...more].entries()) {
-      for (const m of c.command === "HELP" || c.command === "LOGIN" ? memberships.slice(0, 1) : memberships) {
+      for (const m of c.command === "HELP" ? memberships.slice(0, 1) : memberships) {
         let date: string | null = null;
         if (c.command === "MENU" || c.command === "TIMINGS") {
           const { businessDate } = await readClock(tx, m.mess.timeZone, options);

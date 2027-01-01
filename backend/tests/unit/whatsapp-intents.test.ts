@@ -150,12 +150,8 @@ describe("the intent resolver seam", () => {
   });
 });
 
-describe("LOGIN (student browser sign-in)", () => {
-  it.each(["login", "LOGIN", "log in", "sign in", "signin", "otp", "login code", "Login please"])("reads %s as LOGIN", (text) => {
-    expect(parseInfoIntent(text)).toEqual({ command: "LOGIN" });
-  });
-  it("does not read a longer or mixed message as LOGIN", () => {
-    expect(parseInfoIntent("login and menu")).toBeNull();
-    expect(parseInfoIntent("my login is not working, please call me back about the code")).toBeNull();
+describe("LOGIN is no longer a command (there is no student sign-in)", () => {
+  it.each(["login", "LOGIN", "log in", "sign in", "signin", "otp", "login code"])("does not read %s as a command", (text) => {
+    expect(parseInfoIntent(text)).toBeNull();
   });
 });

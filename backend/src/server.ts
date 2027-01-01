@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import { purgeExpiredAuthData } from "./modules/auth/auth-cleanup.js";
 import { createApp } from "./app.js";
 import { createAgentQueue, purgeOldAgentData } from "./modules/agents/agent-queue.js";
 import { createGeminiModel } from "./modules/assistant/gemini.client.js";
@@ -200,6 +201,9 @@ function housekeeping(): void {
   alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
   purgeOldAgentData(prisma).catch((err: unknown) => logger.error({ err }, "Conversation cleanup failed"));
+  purgeExpiredAuthData(prisma).then((r) => {
+    if (r.sessions + r.resetTokens + r.emailVerifications + r.loginAttempts > 0) logger.info({ authCleanup: r }, "Expired sign-in data removed");
+  }).catch((err: unknown) => logger.error({ err }, "Sign-in data cleanup failed"));
   purgeOldJoinRequests(prisma).catch((err: unknown) => logger.error({ err }, "Join request cleanup failed"));
   generateFeeNotifications(prisma).catch((err: unknown) => logger.error({ err }, "Fee notification check failed"));
   connectionHealth?.sweep().then((r) => {

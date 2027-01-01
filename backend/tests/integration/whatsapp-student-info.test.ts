@@ -440,11 +440,10 @@ describe("sentences understood by the model (Phase 2C)", () => {
     expect(r.texts.some((t) => /payment/i.test(t))).toBe(true);
   });
 
-  it("the model can never confirm a request, answer YES or NO, or ask for a web sign-in code", async () => {
+  it("the model can never confirm a request, answer YES or NO, or ask for anything outside the fixed topics", async () => {
     const { resolver } = modelFor({ requests: [{ topic: "YES" }, { topic: "NO" }, { topic: "LOGIN" }] });
     const r = await sentence(T, RAVI, "yes please go ahead and log me in", resolver);
     expect(r.outcome).toBe("HELP_FALLBACK");
-    expect(await prisma.studentLoginCode.count()).toBe(0);
   });
 
   it("keyword messages never reach the model", async () => {

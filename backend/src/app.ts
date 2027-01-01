@@ -1,5 +1,5 @@
 import { studentPortalRouter } from "./modules/student-portal/student-portal.routes.js";
-import { studentAuthRouter } from "./modules/student-login/student-login.routes.js";
+import { studentMeRouter } from "./modules/students/student-me.routes.js";
 import express, { type Express } from "express";
 import helmet from "helmet";
 import type { Logger } from "pino";
@@ -288,7 +288,7 @@ export function createApp(deps: AppDependencies): Express {
       ? null
       : createEmailVerificationService(prisma, authService, deps.emailSender ?? null, { passwordHashing: config.passwordHashing });
   const passwordReset = createPasswordResetService(prisma, deps.emailSender ?? null, { appBaseUrl: config.appBaseUrl ?? null, passwordHashing: config.passwordHashing });
-  app.use("/api/v1", studentAuthRouter(prisma, authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
+  app.use("/api/v1", studentMeRouter(prisma));
   app.use("/api/v1/auth", authRouter(authService, { passwordReset, cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));

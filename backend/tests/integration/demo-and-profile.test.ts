@@ -83,16 +83,16 @@ describe("demo account", () => {
 
 describe("profile and password", () => {
   const PASS = "a long enough password";
-  const account = async (email: string, role: "MESSWALA" | "KITCHEN_STAFF") => {
+  const account = async (email: string, role: "MESSWALA" | "KITCHEN_STAFF" | "DELIVERY_PARTNER" | "STUDENT") => {
     const agent = request.agent(app);
     const created = await agent.post("/api/v1/auth/register").send({ email, name: "Asha", password: PASS });
     const userId = created.body.user.id as string;
     const mess = await prisma.mess.create({ data: { name: `Mess of ${email}`, status: "ACTIVE" } });
-    await prisma.messMember.create({ data: { messId: mess.id, userId, role } });
+    await prisma.messMember.create({ data: { messId: mess.id, userId, role, ...(role === "STUDENT" ? { displayName: "Kid" } : {}) } });
     return { agent, userId };
   };
 
-  it("lets a messwala read and rename themselves, audited; not kitchen staff", async () => {
+  it("lets every sign-in role read and rename themselves, audited; refuses an account with no staff role", async () => {
     const owner = await account("owner@example.com", "MESSWALA");
     expect((await owner.agent.get("/api/v1/auth/profile")).body).toMatchObject({ name: "Asha", email: "owner@example.com", phone: null });
     expect((await owner.agent.patch("/api/v1/auth/profile").send({ name: "  " })).status).toBe(400);
@@ -101,9 +101,14 @@ describe("profile and password", () => {
     expect(await prisma.auditLog.count({ where: { action: "auth.profile_updated", actorUserId: owner.userId } })).toBe(1);
 
     const cook = await account("cook@example.com", "KITCHEN_STAFF");
-    expect((await cook.agent.get("/api/v1/auth/profile")).status).toBe(403);
-    expect((await cook.agent.patch("/api/v1/auth/profile").send({ name: "X" })).status).toBe(403);
-    expect((await cook.agent.post("/api/v1/auth/password").send({ currentPassword: PASS, newPassword: "another long password" })).status).toBe(403);
+    expect((await cook.agent.get("/api/v1/auth/profile")).status).toBe(200);
+    expect((await cook.agent.patch("/api/v1/auth/profile").send({ name: "Cook" })).body.name).toBe("Cook");
+    const rider = await account("rider@example.com", "DELIVERY_PARTNER");
+    expect((await rider.agent.post("/api/v1/auth/password").send({ currentPassword: PASS, newPassword: "another long password" })).status).toBe(204);
+    // A student-only record has no sign-in role, so there is no account page to reach.
+    const student = await account("kid@example.com", "STUDENT");
+    expect((await student.agent.get("/api/v1/auth/profile")).status).toBe(403);
+    expect((await student.agent.post("/api/v1/auth/password").send({ currentPassword: PASS, newPassword: "another long password" })).status).toBe(403);
   });
 
   it("changes the password, signs out other sessions and keeps this one", async () => {

@@ -9,8 +9,17 @@ import { hashPassword, verifyPassword, type ScryptParams } from "./password.js";
 import { generateSessionToken, hashSessionToken, isWellFormedToken } from "./session-token.js";
 import { effectiveMessStatus } from "../mess/mess-status.js";
 
+/** A session may be renewed while it is used, but never lives longer than this from the moment of sign-in. */
+export const DEFAULT_SESSION_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+/** Failed sign-ins for one account (since its last success) that lock it for the window below. Shared by every instance: counted in the audit log. */
+export const LOGIN_LOCK_FAILURES = 10;
+export const LOGIN_LOCK_WINDOW_MS = 15 * 60 * 1000;
+
 export interface AuthServiceOptions {
   sessionTtlMs: number;
+  /** Absolute limit on a renewed session (default 30 days). */
+  sessionMaxMs?: number;
+  clock?: () => Date;
   passwordHashing: ScryptParams;
   /** Whether the public demo account may sign in (DEMO_ACCOUNT_PASSWORD is set). */
   demoEnabled?: boolean;
@@ -31,7 +40,12 @@ function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
+/** A resolved session that was just extended: the caller sends the browser/phone a fresh cookie with the same token. */
+export type ResolvedSession = AuthContext & { renewedUntil?: Date };
+
 export function createAuthService(prisma: PrismaClient, options: AuthServiceOptions) {
+  const now = () => options.clock?.() ?? new Date();
+  const maxMs = options.sessionMaxMs ?? DEFAULT_SESSION_MAX_MS;
   // Used when the email does not exist, so a failed login costs the same time either way
   // and response timing does not reveal which emails are registered.
   let dummyHash: Promise<string> | undefined;
@@ -39,7 +53,7 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
 
   async function issueSession(db: Prisma.TransactionClient | PrismaClient, userId: string): Promise<IssuedSession> {
     const token = generateSessionToken();
-    const expiresAt = new Date(Date.now() + options.sessionTtlMs);
+    const expiresAt = new Date(now().getTime() + options.sessionTtlMs);
     await db.session.create({ data: { userId, tokenHash: hashSessionToken(token), expiresAt } });
     return { token, expiresAt };
   }
@@ -71,6 +85,13 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
         role: m.role as StaffRole,
       })),
     };
+  }
+
+  async function isLockedOut(userId: string): Promise<boolean> {
+    const since = new Date(now().getTime() - LOGIN_LOCK_WINDOW_MS);
+    const lastOk = await prisma.auditLog.findFirst({ where: { actorUserId: userId, action: "auth.login_succeeded", createdAt: { gt: since } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    const failures = await prisma.auditLog.count({ where: { actorUserId: userId, action: "auth.login_failed", createdAt: { gt: lastOk?.createdAt ?? since } } });
+    return failures >= LOGIN_LOCK_FAILURES;
   }
 
   /** Revokes a session by its raw token (no-op if unknown or already revoked). */
@@ -122,10 +143,10 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
       }
     }
 
-  /** Profile & Settings is the messwala's page: kitchen-only accounts are refused. */
+  /** Profile & Settings belong to every sign-in role (owner, kitchen staff, delivery partner); an account with no active staff role is refused. */
   async function messwalaAccount(userId: string) {
     const user = await prisma.user.findFirst({
-      where: { id: userId, memberships: { some: { role: "MESSWALA", deactivatedAt: null } } },
+      where: { id: userId, memberships: { some: { role: { in: ["MESSWALA", "KITCHEN_STAFF", "DELIVERY_PARTNER"] }, deactivatedAt: null } } },
       select: { name: true, email: true, phone: true, createdAt: true, passwordHash: true },
     });
     if (!user) throw AppError.forbidden();
@@ -188,6 +209,9 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
         where: { email: input.email },
         select: { id: true, passwordHash: true, status: true },
       });
+      // Brute-force lock that every backend instance agrees on (the per-process limiter in front of this cannot): too many
+      // failures since the account's last success. The answer is the same generic 429 whether or not the email exists.
+      if (user && (await isLockedOut(user.id))) throw new AppError(429, "TOO_MANY_REQUESTS", "Too many attempts. Please wait and try again later.");
       const passwordOk = await verifyPassword(input.password, user?.passwordHash ?? (await getDummyHash()));
 
       // An account without a password (WhatsApp-only) can NEVER sign in — even if the input
@@ -221,19 +245,6 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
       return { userId: user.id, session };
     },
 
-    /**
-     * Signs a student in after their WhatsApp code was accepted. The account must be ACTIVE and still hold a confirmed,
-     * not-opted-out STUDENT membership in a mess that is not suspended. The session grants no dashboard permission
-     * (ROLE_PERMISSIONS.STUDENT is empty); it only identifies the student to the student routes.
-     */
-    async signInStudent(userId: string, previousToken: string | undefined, ipAddress: string | undefined) {
-      await revokeToken(prisma, previousToken);
-      return prisma.$transaction(async (tx) => {
-        await recordAudit(tx, { action: "auth.student_login_succeeded", actorUserId: userId, targetType: "user", targetId: userId, ipAddress });
-        return issueSession(tx, userId);
-      });
-    },
-
     async logout(token: string | undefined, ipAddress: string | undefined): Promise<void> {
       await prisma.$transaction(async (tx) => {
         const revoked = await revokeToken(tx, token);
@@ -241,19 +252,31 @@ export function createAuthService(prisma: PrismaClient, options: AuthServiceOpti
       });
     },
 
-    /** Resolves a cookie token to an auth context, or null if invalid/expired/revoked/disabled. */
-    async resolveSession(token: string | undefined): Promise<AuthContext | null> {
+    /**
+     * Resolves a cookie token to an auth context, or null if invalid/expired/revoked/disabled.
+     * Controlled renewal: a session in the second half of its life is extended to a full TTL from now, but never past
+     * `sessionMaxMs` after it was created. Only an authenticated use renews; the token itself never changes.
+     */
+    async resolveSession(token: string | undefined): Promise<ResolvedSession | null> {
       if (!isWellFormedToken(token)) return null;
       const session = await prisma.session.findUnique({
         where: { tokenHash: hashSessionToken(token) },
-        select: { id: true, userId: true, expiresAt: true, revokedAt: true, user: { select: { status: true, email: true } } },
+        select: { id: true, userId: true, createdAt: true, expiresAt: true, revokedAt: true, user: { select: { status: true, email: true } } },
       });
-      if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== "ACTIVE") {
+      const at = now();
+      if (!session || session.revokedAt || session.expiresAt <= at || session.user.status !== "ACTIVE") {
         return null;
       }
       const demo = session.user.email === DEMO_EMAIL;
       if (demo && !options.demoEnabled) return null; // switching the demo off ends its sessions
-      return { userId: session.userId, sessionId: session.id, ...(demo ? { demo } : {}) };
+      let renewedUntil: Date | undefined;
+      const ceiling = new Date(session.createdAt.getTime() + maxMs);
+      const target = new Date(Math.min(at.getTime() + options.sessionTtlMs, ceiling.getTime()));
+      if (session.expiresAt.getTime() - at.getTime() < options.sessionTtlMs / 2 && target.getTime() > session.expiresAt.getTime() + 60_000) {
+        await prisma.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { expiresAt: target } });
+        renewedUntil = target;
+      }
+      return { userId: session.userId, sessionId: session.id, ...(demo ? { demo } : {}), ...(renewedUntil ? { renewedUntil } : {}) };
     },
 
     currentUser,
