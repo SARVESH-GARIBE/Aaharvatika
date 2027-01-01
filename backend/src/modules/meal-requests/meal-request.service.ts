@@ -64,6 +64,7 @@ const REFUSALS: Record<string, string> = {
   NOT_PUBLISHED: "The menu for that meal is not published.",
   MEAL_OVER: "That meal is already over.",
   ALREADY_COLLECTED: "You have already collected that meal.",
+  ALREADY_DELIVERED: "That meal has already been delivered to you.",
   NOT_ENTITLED: "You are not down for that meal, so it can't be customised. You can ask for an extra meal.",
   LIMIT_REACHED: "That option is fully taken for that meal.",
   ALREADY_REQUESTED: "You have already asked for that.",
@@ -74,6 +75,12 @@ const REFUSALS: Record<string, string> = {
   NOT_YOURS_TO_CANCEL: "The mess recorded that for you. Please ask at the mess to change it.",
   ALREADY_CANCELLED: "That has already been cancelled.",
   CYCLE_NOT_OPEN: "That month's bill is already closed.",
+  PRICE_CHANGED: "The price has changed. Please look at the new price and choose again.",
+  SWAP_CHOSEN: "You have already chosen a change for this meal. Cancel it first.",
+  DAY_NOT_OFFERED: "Changes can be made for today and tomorrow.",
+  NOT_CANCELLABLE: "That can no longer be cancelled.",
+  ITEM_KIND_MISMATCH: "That item is not offered for this meal.",
+  NOT_FOUND: "That is no longer offered.",
 };
 export const refusalText = (code: string) => REFUSALS[code] ?? "That could not be done.";
 
@@ -87,6 +94,14 @@ export interface Proposal {
   adjustmentId?: string | null;
 }
 
+/** The student acting for themselves, from their own session. */
+export interface StudentSelf {
+  messId: string;
+  memberId: string;
+  userId: string;
+  ipAddress?: string | undefined;
+}
+
 export interface MealState {
   billing: boolean;
   closed: boolean;
@@ -98,6 +113,8 @@ export interface MealState {
   /** Down for this meal: by plan or an extra-meal order (everyone, with billing off), and not skipped. */
   entitled: boolean;
   scheduled: boolean;
+  /** Their tiffin for this meal has been handed over. */
+  delivered: boolean;
 }
 
 export function createMealRequestService(prisma: PrismaClient, options: BillingOptions = {}) {
@@ -113,11 +130,13 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
     const published = (await versionsOf(db, messId, date, date)).get(dayMealKey(date, mealTypeId))?.state === "PUBLISHED";
     const window = (await windowsOf(db, messId, date, date, false)).get(dayMealKey(date, mealTypeId));
     const billing = (await db.billingPolicy.count({ where: { messId, effectiveFrom: { lte: toDbDate(date) } } })) > 0;
-    const [row] = await db.$queryRaw<{ collected: boolean; skipped: boolean; extra: boolean; scheduled: boolean }[]>`
+    const [row] = await db.$queryRaw<{ collected: boolean; skipped: boolean; extra: boolean; scheduled: boolean; delivered: boolean }[]>`
       SELECT EXISTS (SELECT 1 FROM meal_collections c WHERE c.mess_id = ${messId}::uuid AND c.member_id = ${memberId}::uuid AND c.date = ${date}::date AND c.meal_type_id = ${mealTypeId}::uuid
                         AND NOT EXISTS (SELECT 1 FROM meal_collection_voids v WHERE v.mess_id = c.mess_id AND v.collection_id = c.id)) AS collected,
              EXISTS (SELECT 1 FROM meal_adjustments a WHERE a.mess_id = ${messId}::uuid AND a.member_id = ${memberId}::uuid AND a.date = ${date}::date AND a.meal_type_id = ${mealTypeId}::uuid AND a.kind::text = 'SKIP' AND a.cancelled_at IS NULL) AS skipped,
              EXISTS (SELECT 1 FROM meal_adjustments a WHERE a.mess_id = ${messId}::uuid AND a.member_id = ${memberId}::uuid AND a.date = ${date}::date AND a.meal_type_id = ${mealTypeId}::uuid AND a.kind::text = 'EXTRA_MEAL' AND a.cancelled_at IS NULL) AS extra,
+             EXISTS (SELECT 1 FROM delivery_stops d JOIN delivery_trips t ON t.mess_id = d.mess_id AND t.id = d.trip_id
+                      WHERE d.mess_id = ${messId}::uuid AND d.member_id = ${memberId}::uuid AND d.status::text IN ('DELIVERED', 'CONFIRMED') AND t.service_date = ${date}::date AND t.meal_type_id = ${mealTypeId}::uuid) AS delivered,
              EXISTS (SELECT 1 FROM subscriptions s JOIN billing_plan_version_meals m ON m.mess_id = s.mess_id AND m.plan_version_id = s.plan_version_id
                       WHERE s.mess_id = ${messId}::uuid AND s.member_id = ${memberId}::uuid AND m.meal_type_id = ${mealTypeId}::uuid AND subscription_dates(s.starts_on, s.ends_on) @> ${date}::date
                         AND (m.weekdays::int & (1 << (extract(isodow FROM ${date}::date)::int - 1))) <> 0) AS scheduled`;
@@ -131,6 +150,7 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
       collected: r.collected,
       skipped: r.skipped,
       scheduled: r.scheduled,
+      delivered: r.delivered,
       entitled: !r.skipped && (!billing || r.scheduled || r.extra),
     };
   }
@@ -191,7 +211,10 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
     }
     if (!state.published) return "NOT_PUBLISHED";
     if (state.collected) return "ALREADY_COLLECTED";
+    if (state.delivered) return "ALREADY_DELIVERED";
     if (!state.entitled) return "NOT_ENTITLED";
+    // Its price, item and deadline are checked by the adjustment that charges it.
+    if (p.kind === "ADD_ON") return null;
     const same = await db.mealRequest.count({
       where: { messId, memberId, date: toDbDate(p.date), mealTypeId: p.mealTypeId, status: { in: ["PENDING_APPROVAL", "APPROVED"] }, request: { equals: p.request ?? "", mode: "insensitive" } },
     });
@@ -222,8 +245,124 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
     return `Special request for ${when}: "${clean(p.request!)}".`;
   }
 
+  const refuse = (code: string) => AppError.conflict(code, refusalText(code));
+  /** The kitchen's list covers today and tomorrow, so a student may change only those. */
+  async function assertDayOffered(messId: string, date: string): Promise<void> {
+    const mess = await prisma.mess.findUniqueOrThrow({ where: { id: messId }, select: { timeZone: true } });
+    const { businessDate } = await readClock(prisma, mess.timeZone, options);
+    if (date !== businessDate && date !== addDays(businessDate, 1)) throw refuse("DAY_NOT_OFFERED");
+  }
+  const beforeCutoff = async (messId: string, memberId: string, date: string, mealTypeId: string) => {
+    const { cutoffAt } = await adjustments.changeCutoff(tenantOf(messId, memberId), date, mealTypeId);
+    return cutoffAt !== null && (await readClock(prisma, "UTC", options)).now.getTime() <= cutoffAt.getTime();
+  };
+
+  /** A student who skips a meal no longer wants what they added to it. Their own add-ons only, while still in time. */
+  async function dropAddOns(messId: string, memberId: string, userId: string, date: string, mealTypeId: string): Promise<void> {
+    const rows = await prisma.mealRequest.findMany({ where: { messId, memberId, date: toDbDate(date), mealTypeId, kind: "ADD_ON", status: "APPROVED" }, select: { adjustmentId: true } });
+    for (const r of rows) {
+      await adjustments.cancel(tenantOf(messId, memberId), r.adjustmentId!, { reason: "The student skipped the meal", overrideReason: null }, { userId, ipAddress: undefined }).catch((err: unknown) => {
+        if (!(err instanceof AppError)) throw err;
+      });
+    }
+  }
+
   return {
     mealState,
+
+    // ── The student's own page: the student is the signed-in membership, and pressing the button is the confirmation ──
+
+    /** A free swap from the messwala's list (accepted at once, until the cutoff) or a written request (waits for approval). */
+    async submit(who: StudentSelf, input: { date: string; mealTypeId: string } & ({ alternativeId: string } | { request: string })): Promise<{ status: MealRequestStatus }> {
+      const { messId, memberId, userId } = who;
+      await assertDayOffered(messId, input.date);
+      const meal = await prisma.mealType.findFirst({ where: { messId, id: input.mealTypeId }, select: { name: true } });
+      if (!meal) throw AppError.notFound("Meal not found");
+      const swap = "alternativeId" in input ? await prisma.mealAlternative.findFirst({ where: { messId, id: input.alternativeId, mealTypeId: input.mealTypeId, retiredAt: null }, select: { id: true, name: true } }) : null;
+      if ("alternativeId" in input && !swap) throw refuse("OPTION_GONE");
+      if (swap && !(await beforeCutoff(messId, memberId, input.date, input.mealTypeId))) throw refuse("OVERRIDE_REASON_REQUIRED");
+      const request = swap ? swap.name : clean((input as { request: string }).request).slice(0, 200);
+      const p = { kind: swap ? ("ALTERNATIVE" as const) : ("SPECIAL" as const), date: input.date, mealTypeId: input.mealTypeId, request, alternativeId: swap?.id ?? null };
+      const status = swap ? "APPROVED" : "PENDING_APPROVAL";
+      const { now } = await readClock(prisma, "UTC", options);
+      try {
+        await prisma.$transaction(async (tx) => {
+          // The student first, then the option, so neither the one-swap rule nor a daily limit can be overrun.
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`request:${memberId}`}))::text`;
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`alternative:${p.alternativeId ?? memberId}:${p.date}`}))::text`;
+          const why = await refusal(tx, messId, memberId, userId, p);
+          if (why) throw refuse(why);
+          if (swap && (await tx.mealRequest.count({ where: { messId, memberId, date: toDbDate(p.date), mealTypeId: p.mealTypeId, kind: "ALTERNATIVE", status: "APPROVED" } }))) throw refuse("SWAP_CHOSEN");
+          const row = await tx.mealRequest.create({
+            data: { messId, memberId, kind: p.kind, status, date: toDbDate(p.date), mealTypeId: p.mealTypeId, alternativeId: p.alternativeId, request, summary: describe(p, { meal: meal.name, item: null, price: null }).slice(0, 400), createdAt: now, expiresAt: now },
+            select: { id: true },
+          });
+          await recordAudit(tx, { action: "meal_request.submitted", actorUserId: userId, messId, targetType: "meal_request", targetId: row.id, metadata: { memberId, kind: p.kind, status, date: p.date, mealTypeId: p.mealTypeId }, ipAddress: who.ipAddress });
+        });
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw refuse("ALREADY_REQUESTED");
+        throw err;
+      }
+      return { status };
+    },
+
+    /** A priced portion added to one meal: recorded and charged by the same rules as one the messwala records, in one step. */
+    async addOn(who: StudentSelf, input: { date: string; mealTypeId: string; itemId: string; quantity: number; unitPricePaise: number }): Promise<void> {
+      const { messId, memberId, userId } = who;
+      await assertDayOffered(messId, input.date);
+      const [meal, item] = await Promise.all([
+        prisma.mealType.findFirst({ where: { messId, id: input.mealTypeId }, select: { name: true } }),
+        prisma.billingItem.findFirst({ where: { messId, id: input.itemId, kind: "PORTION" }, select: { name: true } }),
+      ]);
+      if (!meal || !item) throw refuse("NOT_FOUND");
+      const { now } = await readClock(prisma, "UTC", options);
+      const adjustment = recordMealAdjustmentRequestSchema.parse({ memberId, kind: "EXTRA_ITEM", date: input.date, mealTypeId: input.mealTypeId, itemId: input.itemId, quantity: input.quantity, requestedVia: "STUDENT_PAGE", overrideReason: null });
+      try {
+        await adjustments.record(tenantOf(messId, memberId), adjustment, { userId, ipAddress: who.ipAddress }, async (tx, recorded) => {
+          // The student's billing account is locked here, so the same item cannot be added twice at once.
+          const why = await refusal(tx, messId, memberId, userId, { kind: "ADD_ON", date: input.date, mealTypeId: input.mealTypeId });
+          if (why) throw refuse(why);
+          if (recorded.unitPricePaise !== input.unitPricePaise) throw refuse("PRICE_CHANGED");
+          if (await tx.mealRequest.count({ where: { messId, memberId, date: toDbDate(input.date), mealTypeId: input.mealTypeId, kind: "ADD_ON", itemId: input.itemId, status: "APPROVED" } })) throw refuse("ALREADY_REQUESTED");
+          const label = `${clean(item.name)} × ${input.quantity}`.slice(0, 200);
+          const row = await tx.mealRequest.create({
+            data: {
+              messId, memberId, kind: "ADD_ON", status: "APPROVED", date: toDbDate(input.date), mealTypeId: input.mealTypeId, itemId: input.itemId, adjustmentId: recorded.id,
+              request: label, summary: `ADD ${label} to ${meal.name} on ${dayLabel(input.date)}, ${rupees(input.unitPricePaise * input.quantity)} added to your bill.`.slice(0, 400), createdAt: now, expiresAt: now,
+            },
+            select: { id: true },
+          });
+          await recordAudit(tx, { action: "meal_request.submitted", actorUserId: userId, messId, targetType: "meal_request", targetId: row.id, metadata: { memberId, kind: "ADD_ON", status: "APPROVED", date: input.date, mealTypeId: input.mealTypeId }, ipAddress: who.ipAddress });
+        });
+      } catch (err) {
+        if (err instanceof AppError && err.statusCode < 500) throw refuse(err.code);
+        throw err;
+      }
+    },
+
+    /** The student takes back their own change: an unanswered request at any time, anything accepted until the cutoff. */
+    async withdraw(who: StudentSelf, requestId: string): Promise<void> {
+      const { messId, memberId, userId } = who;
+      const r = await prisma.mealRequest.findFirst({ where: { id: requestId, messId, memberId, kind: { in: ["ALTERNATIVE", "SPECIAL", "ADD_ON"] } } });
+      if (!r) throw AppError.notFound("Request not found");
+      if (r.status !== "APPROVED" && r.status !== "PENDING_APPROVAL") throw refuse("NOT_CANCELLABLE");
+      if (r.kind === "ADD_ON") {
+        try {
+          await adjustments.cancel(tenantOf(messId, memberId), r.adjustmentId!, { reason: "Cancelled by the student on their page", overrideReason: null }, { userId, ipAddress: who.ipAddress });
+        } catch (err) {
+          if (err instanceof AppError && err.statusCode < 500) throw refuse(err.code);
+          throw err;
+        }
+        return;
+      }
+      if (r.status === "APPROVED" && !(await beforeCutoff(messId, memberId, fromDbDate(r.date), r.mealTypeId))) throw refuse("OVERRIDE_REASON_REQUIRED");
+      await prisma.$transaction(async (tx) => {
+        // Only from the state just checked: a request approved meanwhile is under the cutoff rule.
+        const done = await tx.mealRequest.updateMany({ where: { id: r.id, status: r.status }, data: { status: "CANCELLED", result: "WITHDRAWN" } });
+        if (done.count === 0) throw refuse("NOT_CANCELLABLE");
+        await recordAudit(tx, { action: "meal_request.withdrawn", actorUserId: userId, messId, targetType: "meal_request", targetId: r.id, metadata: { memberId, kind: r.kind }, ipAddress: who.ipAddress });
+      });
+    },
 
     /** The text to send now: a confirmation request, or why it can't be asked. Replaces any earlier waiting one. */
     async propose(who: { messId: string; memberId: string; userId: string; messName: string }, input: Proposal): Promise<string> {
@@ -247,7 +386,8 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
         item = found.itemVersion?.item.name ?? "extra meal";
         price = found.unitPricePaise === null ? null : Number(found.unitPricePaise);
       }
-      const summary = describe(p, { meal: meal.name, item, price }).slice(0, 400);
+      const added = p.kind === "SKIP" ? await prisma.mealRequest.count({ where: { messId, memberId, date: toDbDate(p.date), mealTypeId: p.mealTypeId, kind: "ADD_ON", status: "APPROVED" } }) : 0;
+      const summary = `${describe(p, { meal: meal.name, item, price })}${added ? " The extra items you added to it are cancelled too." : ""}`.slice(0, 400);
       const { now } = await readClock(prisma, "UTC", options);
       const code = newInviteCode().slice(0, 4);
       await prisma.$transaction(async (tx) => {
@@ -321,6 +461,7 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
         try {
           const made = await adjustments.record(tenantOf(messId, memberId), adjustmentInput(memberId, p), { userId, ipAddress: undefined });
           await prisma.mealRequest.update({ where: { id: requestId }, data: { status: "DONE", adjustmentId: made.id } });
+          if (p.kind === "SKIP") await dropAddOns(messId, memberId, userId, p.date, p.mealTypeId);
         } catch (err) {
           if (!(err instanceof AppError)) throw err;
           await refuse(err.code);
@@ -369,7 +510,7 @@ export function createMealRequestService(prisma: PrismaClient, options: BillingO
       const [requests, alternatives] = await Promise.all([
         prisma.mealRequest.findMany({
           // Skips and extra meals are meal adjustments already; unconfirmed questions are nobody's business.
-          where: { messId, kind: { in: ["ALTERNATIVE", "SPECIAL"] }, status: { in: ["PENDING_APPROVAL", "APPROVED", "REJECTED"] } },
+          where: { messId, kind: { in: ["ALTERNATIVE", "SPECIAL", "ADD_ON"] }, status: { in: ["PENDING_APPROVAL", "APPROVED", "REJECTED"] } },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: 100,
           include: { member: { select: { displayName: true } }, mealType: { select: { name: true } } },

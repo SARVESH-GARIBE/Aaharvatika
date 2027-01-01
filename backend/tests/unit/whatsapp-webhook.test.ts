@@ -91,9 +91,9 @@ describe("parseWebhook", () => {
       { providerMessageId: "wamid.1", from: SENDER, text: "MENU" },
       { providerMessageId: "wamid.2", from: SENDER, text: "Show pass" },
       { providerMessageId: "wamid.3", from: SENDER, text: "Yes" },
-      { providerMessageId: "wamid.4", from: SENDER, text: "" },
+      { providerMessageId: "wamid.4", from: SENDER, text: "", media: { id: "media-1", caption: null } },
       { providerMessageId: "wamid.5", from: SENDER, text: "" },
-      { providerMessageId: "wamid.6", from: SENDER, text: "" }, // list replies are not understood (yet)
+      { providerMessageId: "wamid.6", from: SENDER, text: "Lunch" },
     ]);
     expect(events.statuses).toEqual([]);
   });
@@ -343,7 +343,7 @@ describe("the webhook router", () => {
     it("handles a message with no text (an image) without failing the request", async () => {
       const res = await signed(payload({ messages: [{ id: "wamid.img", from: SENDER, type: "image", image: { id: "m1" } }] }));
       expect(res.status).toBe(200);
-      expect(inbound.handleInbound).toHaveBeenCalledWith({ providerMessageId: "wamid.img", from: SENDER, text: "", messId: "mess-1" });
+      expect(inbound.handleInbound).toHaveBeenCalledWith({ providerMessageId: "wamid.img", from: SENDER, text: "", messId: "mess-1", media: { id: "m1", caption: null } });
     });
 
     it("answers 413 for a body over 1 MB and processes nothing", async () => {
@@ -397,7 +397,25 @@ describe("the webhook router", () => {
       expect(res.status).toBe(500);
       expect(res.body.error.code).toBe("INTERNAL_ERROR");
       expect(JSON.stringify(res.body)).not.toMatch(/hunter2|postgresql/);
-      expect(receipts.recordStatus).not.toHaveBeenCalled(); // nothing half-done after the failure
+      expect(receipts.recordStatus).toHaveBeenCalledTimes(1); // each event stands alone: one failure does not hold back the rest
+    });
+
+    it("replies even when the message cannot be kept in the inbox", async () => {
+      // The inbox table is newer than the replies: while it was missing or failing, every sender got silence.
+      const record = vi.fn().mockRejectedValue(new Error('relation "whatsapp_chat_messages" does not exist'));
+      const body = JSON.stringify(payload({ messages: [textMessage("wamid.1", "MENU")] }));
+      const own = express().use(url, whatsappWebhookRouter({ appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN, numbers: { messForNumber: () => Promise.resolve("mess-1"), accessRemoved: vi.fn() }, inbound, receipts, inbox: { record }, logger: capture.logger, clock: () => NOW }));
+      const res = await request(own).post(url).set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(body)).send(body);
+      expect(record).toHaveBeenCalledTimes(1);
+      expect(inbound.handleInbound).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(200);
+    });
+
+    it("still answers the other messages of a delivery when one fails", async () => {
+      inbound.handleInbound.mockRejectedValueOnce(new Error("boom"));
+      const res = await signed(payload({ messages: [textMessage("wamid.1", "MENU"), textMessage("wamid.2", "DUES")] }));
+      expect(res.status).toBe(500); // Meta sends the delivery again; what was handled is recognised by its message id
+      expect(inbound.handleInbound).toHaveBeenCalledTimes(2);
     });
 
     it("answers a generic 500 when recording a receipt fails", async () => {

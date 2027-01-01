@@ -53,7 +53,7 @@ export function AgentCard({ messId, canManage }: { messId: string; canManage: bo
             </div>
           </dl>
           <p className="text-xs text-slate-600">
-            {`Shared by everyone writing to your mess. One person: ${s.limits.perSenderPerMinute} a minute, ${s.limits.perSenderPerDay} a day. Over a limit the AI stops and keyword commands keep working. Other messages then get the keyword help (students at most once an hour), and kitchen staff get no reply. Your own AI questions on WhatsApp also count toward your dashboard assistant's daily limit. Counts reset at midnight UTC.`}
+            {`Shared by everyone writing to your mess. One person: ${s.limits.perSenderPerMinute} a minute, ${s.limits.perSenderPerDay} a day. You have your own, larger limit. Over a limit the AI stops and keyword commands keep working. Other messages then get the keyword help (students at most once an hour), and kitchen staff get no reply. Your own AI questions on WhatsApp also count toward your dashboard assistant's daily limit. Counts reset at midnight UTC.`}
           </p>
         </div>
       ) : null}

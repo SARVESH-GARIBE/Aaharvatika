@@ -16,6 +16,7 @@ export const hi: Record<MessageKey, string> = {
   "nav.menuTemplates": "मेनू टेम्पलेट",
   "nav.closures": "छुट्टियाँ और बंद के दिन",
   "nav.collections": "खाना वितरण",
+  "nav.studentPage": "छात्र पेज",
   "nav.join": "छात्र जुड़ना",
   "nav.announcements": "छात्रों को सूचित करें",
   "nav.mealRequests": "भोजन अनुरोध",

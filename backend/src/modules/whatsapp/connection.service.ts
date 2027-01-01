@@ -108,7 +108,7 @@ export function createConnectionService(prisma: PrismaClient, config: Connection
   /** Submits the message templates to the mess's account. Never fails a connection (they may already exist). */
   async function createTemplates(token: string, wabaId: string): Promise<void> {
     const { config: c, meta: m } = ready();
-    for (const kind of ["COLLECTION_CONFIRMED", "SHORTAGE_NOTICE"] as const) {
+    for (const kind of ["COLLECTION_CONFIRMED", "SHORTAGE_NOTICE", "TIFFIN_ARRIVED"] as const) {
       const name = c.templates?.[kind];
       if (!name) continue;
       const { text, example } = TEMPLATE_DEFINITIONS[kind];

@@ -99,6 +99,47 @@ describe("what is sent for a text message", () => {
   });
 });
 
+describe("buttons and lists for the messwala", () => {
+  const info = (over: object): OutboundMessage => ({ kind: "OWNER_INFO", to: TO, text: "Which meal?", ...over });
+  const interactive = (call: Call) => bodyOf(call)["interactive"] as { type: string; action: { buttons?: { reply: { id: string; title: string } }[]; sections?: { rows: { id: string; title: string }[] }[] } };
+
+  it("offers Confirm and Cancel, which stand for the typed answers", async () => {
+    const f = fakeFetch(accepted());
+    await provider(f.fetch).send(info({ confirm: "AB12" }), "k");
+    expect(interactive(f.calls[0]!).action.buttons!.map((b) => b.reply)).toEqual([{ id: "say:YES AB12", title: "Confirm" }, { id: "say:NO", title: "Cancel" }]);
+  });
+
+  it("uses buttons up to three choices and a list up to ten; more stay plain text", async () => {
+    const f = fakeFetch(accepted(), accepted(), accepted());
+    const p = provider(f.fetch);
+    await p.send(info({ choices: ["Lunch", "Dinner"] }), "k1");
+    await p.send(info({ choices: ["Breakfast", "Lunch", "Snacks", "Dinner"] }), "k2");
+    await p.send(info({ choices: Array.from({ length: 11 }, (_, i) => `Meal ${i}`) }), "k3");
+    expect(interactive(f.calls[0]!).type).toBe("button");
+    expect(interactive(f.calls[1]!).action.sections![0]!.rows).toHaveLength(4);
+    expect(bodyOf(f.calls[2]!)["type"]).toBe("text");
+  });
+
+  it("sends the same words as plain text when WhatsApp refuses the buttons, and never twice when unsure", async () => {
+    const f = fakeFetch(metaError(100), accepted("wamid.PLAIN"));
+    expect(await provider(f.fetch).send(info({ confirm: "AB12" }), "k")).toMatchObject({ providerMessageId: "wamid.PLAIN" });
+    expect(bodyOf(f.calls[1]!)["type"]).toBe("text");
+    const unsure = fakeFetch(metaError(2, 503));
+    await failureOf(provider(unsure.fetch).send(info({ confirm: "AB12" }), "k"));
+    expect(unsure.calls).toHaveLength(1);
+  });
+});
+
+describe("pictures the messwala sends", () => {
+  it("are fetched only from Meta's own hosts", async () => {
+    const good = fakeFetch(json({ url: "https://lookaside.fbsbx.com/x", mime_type: "image/jpeg" }), () => new Response(Buffer.from([1, 2, 3]), { status: 200 }));
+    expect(await provider(good.fetch).media!("123")).toMatchObject({ mimeType: "image/jpeg", data: Buffer.from([1, 2, 3]) });
+    const bad = fakeFetch(json({ url: "https://evil.example/fbsbx.com", mime_type: "image/jpeg" }));
+    await failureOf(provider(bad.fetch).media!("123"));
+    expect(bad.calls).toHaveLength(1);
+  });
+});
+
 describe("collection confirmations and shortage notices", () => {
   const templates = { COLLECTION_CONFIRMED: "collection_confirmed_v1", SHORTAGE_NOTICE: "shortage_notice_v1" };
 
@@ -455,5 +496,23 @@ describe("the message texts", () => {
 
   it("an opt-in confirmation names the mess only: no student, no amount, no history", () => {
     expect(sessionText(OPT_IN as Exclude<OutboundMessage, { kind: "MEAL_PASS" }>)).not.toMatch(/₹|\d|\bowe|balance|your dues (are|is)/i);
+  });
+});
+
+describe("your tiffin has arrived", () => {
+  const LINK = "https://app.example.test/student/open#secret";
+  const ARRIVED: OutboundMessage = { kind: "TIFFIN_ARRIVED", to: TO, messName: "Annapurna Mess", mealName: "Lunch", link: LINK };
+  it("goes as the approved template with the mess, the meal and the private link", async () => {
+    const f = fakeFetch(accepted());
+    const p = provider(f.fetch, { templates: { TIFFIN_ARRIVED: "tiffin_arrived_v1" } });
+    expect(p.needsOpenWindow?.(ARRIVED)).toBe(false);
+    await p.send(ARRIVED, "k");
+    expect(JSON.stringify(bodyOf(f.calls[0]!))).toContain(JSON.stringify(["Annapurna Mess", "Lunch", LINK].map((t) => ({ type: "text", text: t }))));
+  });
+  it("needs an open chat without the template or the link, and says it plainly as text", async () => {
+    expect(provider(fakeFetch(accepted()).fetch).needsOpenWindow?.(ARRIVED)).toBe(true);
+    expect(provider(fakeFetch(accepted()).fetch, { templates: { TIFFIN_ARRIVED: "t" } }).needsOpenWindow?.({ ...ARRIVED, link: null })).toBe(true);
+    expect(sessionText(ARRIVED)).toMatch(/your tiffin has arrived[\s\S]*secret[\s\S]*do not forward/);
+    expect(sessionText({ ...ARRIVED, link: null, mealName: null })).toBe("Annapurna Mess: your tiffin has arrived! 🍱");
   });
 });

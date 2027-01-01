@@ -267,14 +267,76 @@ const OPERATION_REFUSALS: Record<string, string> = {
   INSUFFICIENT_STOCK: "There is not enough stock.",
   EXPIRED: "The confirmation expired. Ask again.",
   NOT_ALLOWED: "You no longer have access to do that.",
+  NOT_FOUND: "It no longer exists.",
+  // Students and plans
+  MEMBER_EXISTS: "This number already belongs to someone in the mess.",
+  MEMBER_INACTIVE: "This number belongs to a deactivated student. Reactivate them instead.",
+  MEMBER_ALREADY_ACTIVE: "They are already active.",
+  MEMBER_ALREADY_INACTIVE: "They are already deactivated.",
+  MEMBER_WRONG_NUMBER: "That record is marked as a wrong number and cannot be used again.",
+  PHONE_PREVIOUSLY_WRONG: "This number was marked as wrong before. Add the student from the dashboard.",
+  STUDENT_HAS_SUBSCRIPTION: "Their meal plan must end first.",
+  STUDENT_NOT_ACTIVE: "This student is not active.",
+  SUBSCRIPTION_OVERLAP: "The student already has a plan on some of these days.",
+  SUBSCRIPTION_ENDED: "That plan has already ended.",
+  SUBSCRIPTION_END_BEFORE_COLLECTION: "The student collected a meal after that day. Choose a later last day.",
+  PLAN_ARCHIVED: "That plan is no longer offered.",
+  PLAN_UNCHANGED: "The student is already on that plan.",
+  PLAN_VERSION_NOT_CURRENT: "The plan's price changed after you asked. Ask again to see the new price.",
+  BILLING_NOT_ENABLED: "Billing is not set up for that date. Set it up on the dashboard (Billing policy).",
+  NO_OPEN_CYCLE: "The billing month is not open. Open it on the dashboard first.",
+  CYCLE_NOT_OPEN: "The billing month is not open. Open it on the dashboard first.",
+  CYCLE_CLOSED: "That billing month is closed.",
+  DATE_TOO_EARLY: "That date is too early.",
+  DATE_TOO_LATE: "That date is too late.",
+  OVERRIDE_REASON_REQUIRED: "The cut-off for that meal has passed. A late skip needs a reason: record it on the dashboard (Adjustments).",
+  ALREADY_SKIPPED: "That meal is already skipped or changed.",
+  NOT_SCHEDULED: "The student's plan does not include that meal on that day.",
+  // Guests
+  GUEST_ALREADY_COLLECTED: "That guest was already served.",
+  GUEST_CANCELLED: "That guest entry was cancelled.",
+  GUEST_HAS_PAYMENTS: "That guest has paid. Cancel the payment on the dashboard first.",
+  GUEST_NOT_SERVICE_DATE: "A guest can be marked as served only on the day of the meal.",
+  GUEST_OVERPAYMENT: "That is more than the guest still owes.",
+  GUEST_PRICE_MISSING: "There is no guest price for that meal yet.",
+  // Menus and closures
+  PREVIEW_STALE: "Something changed after you asked. Ask again to see it as it is now.",
+  SERVICE_WINDOW_MISSING: "That meal has no timing yet.",
+  MEAL_TYPE_EXISTS: "A meal with that name already exists.",
+  MEAL_TYPE_LIMIT: "The mess has the most meals allowed.",
+  MEAL_TYPE_ARCHIVED: "That meal is no longer served.",
+  CLOSURE_CONFLICT: "That day or meal is already closed.",
+  CLOSURE_TOO_LATE: "That meal's menu locked meanwhile. Ask again to close it as an emergency.",
+  CLOSURE_ALREADY_LIFTED: "It was already reopened.",
+  WEEKLY_OFF_CONFLICT: "That weekday is already a weekly off.",
+  WEEKLY_OFF_ENDED: "That weekly off already has an end.",
+  WEEKLY_OFF_START_TOO_EARLY: "A weekly off can start tomorrow at the earliest.",
+  // Stock
+  INGREDIENT_NAME_TAKEN: "An item with that name already exists.",
+  INGREDIENT_ARCHIVED: "That item is archived.",
+  STOCK_COUNT_UNCHANGED: "The count matches the stock, so there is nothing to correct.",
+  // Messages
+  NO_RECIPIENTS: "Nobody would receive it any more.",
+  ALREADY_SENT: "The same message was sent a few minutes ago.",
+  POSSIBLE_DUPLICATE: "The same expense is already saved.",
+  RECEIPT_ALREADY_USED: "That photo is already saved with an expense.",
+  MENU_BUSY: "Another change was being saved. Ask again in a minute.",
+  BILLING_BUSY: "Another change was being saved. Ask again in a minute.",
+  WHATSAPP_BUSY: "Another change was being saved. Ask again in a minute.",
 };
 
 /** Says "Done" only for DONE: every other result states what did not happen. */
 export function operationResultText(messName: string, result: string, summary: string): string {
   const mess = clean(messName);
   if (result === "DONE") return cap(`${mess}: done.\n${summary}`);
+  const count = /^DONE:(\d+)$/.exec(result)?.[1];
+  // Messages are queued, not delivered yet, so that is what is said.
+  if (count !== undefined) return cap(`${mess}: done (${count} ${/^(?:send|notify)/i.test(summary) ? "queued on WhatsApp" : "changed"}).\n${summary}`);
+  if (result === "ADDED_WITHOUT_PLAN") return cap(`${mess}: the student was ADDED, but the plan was NOT started. Give them a plan from the dashboard, or say "put <name> on <plan>".\n(${summary})`);
   if (result === "CANCELLED") return `${mess}: cancelled. Nothing was changed.`;
   if (result === "SUPERSEDED") return `${mess}: that request was replaced. Nothing was changed.`;
   if (result === "SAVED_NOT_PUBLISHED") return cap(`${mess}: the menu was saved as a draft but NOT published. Please publish it from the dashboard.`);
+  // An unexpected error can come after a first step was saved, so this must not claim that nothing changed.
+  if (result === "FAILED") return cap(`${mess}: this could not be completed because of a technical problem. Check it on the dashboard before you try again.\n(${summary})`);
   return cap(`${mess}: not done. ${OPERATION_REFUSALS[result] ?? "That could not be done."} Nothing was changed.\n(${summary})`);
 }

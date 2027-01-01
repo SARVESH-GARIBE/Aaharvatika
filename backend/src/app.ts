@@ -30,6 +30,8 @@ import { createUpiService } from "./modules/upi/upi.service.js";
 import { connectionRouter } from "./modules/whatsapp/connection.routes.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createInboxService } from "./modules/whatsapp/inbox.service.js";
+import { mealFeedbackRouter, publicStudentPageRouter, studentMealsRouter } from "./modules/student-page/student-page.routes.js";
+import { createStudentPageService } from "./modules/student-page/student-page.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
 import { createDeliveryService } from "./modules/delivery/delivery.service.js";
@@ -40,6 +42,7 @@ import { createStaffInvitationService } from "./modules/staff-invitations/staff-
 import { publicStaffInvitationRouter, staffInvitationAcceptRouter, staffInvitationRouter } from "./modules/staff-invitations/staff-invitation.routes.js";
 import { agentRouter } from "./modules/agents/agent.routes.js";
 import { createAgentQueue } from "./modules/agents/agent-queue.js";
+import type { OwnerToolOptions } from "./modules/agents/owner-tools/context.js";
 import { createJoinService } from "./modules/join/join.service.js";
 import { joinRouter, publicJoinRouter } from "./modules/join/join.routes.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
@@ -221,11 +224,19 @@ export function createApp(deps: AppDependencies): Express {
   const deliveryEnabled = config.whatsappSignup ? connections.deliverable : (config.whatsappDeliveryEnabled ?? false);
   const shortageService = createShortageService(prisma, { deliveryEnabled });
   const whatsappService = createWhatsAppService(prisma, { deliveryEnabled });
-  const ownerService = createOwnerService(prisma, { deliveryEnabled });
+  // What the messwala's WhatsApp tools may use. Bills are read by the worker in server.ts, not in a web request.
+  const ownerTools: OwnerToolOptions = {
+    deliveryEnabled,
+    templates: { announcement: Boolean(config.whatsappSignup?.templates?.ANNOUNCEMENT), feeReminder: Boolean(config.whatsappSignup?.templates?.FEE_REMINDER) },
+    ...(config.appBaseUrl ? { appBaseUrl: config.appBaseUrl } : {}),
+    ...(deps.upiCipher ? { upiCipher: deps.upiCipher } : {}),
+    logger: deps.logger,
+  };
+  const ownerService = createOwnerService(prisma, ownerTools);
   const staffInvitations = createStaffInvitationService(prisma);
   const joinService = createJoinService(prisma, studentService);
   // A model is given only when the server's AI switch is on; without one nothing is ever queued.
-  const agentQueue = createAgentQueue(prisma, { model: deps.agentModel ?? null, logger: deps.logger });
+  const agentQueue = createAgentQueue(prisma, { model: deps.agentModel ?? null, logger: deps.logger, billing: ownerTools });
   const delivery = createDeliveryService(prisma);
   const deliveryLinks = createDeliveryLinksService(prisma, deps.roadDistance ? { roadDistance: deps.roadDistance } : {});
 
@@ -272,6 +283,9 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/public/join", publicJoinRouter(joinService));
   // A student's delivery tracking link and address link: each a secret, expiring, revocable token, no session.
   app.use("/api/v1/public/delivery", publicDeliveryRouter(deliveryLinks));
+  // The QR code on the mess's wall: names the mess and where to send LOGIN, grants nothing.
+  const studentPage = createStudentPageService(prisma);
+  app.use("/api/v1/public/student-page", publicStudentPageRouter(studentPage));
 
   // A student paying their dues: authorized by a one-order pay token, no session.
   if (razorpay) app.use("/api/v1/public/payments", razorpayPublicRouter(razorpay.service));
@@ -299,6 +313,8 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", mealsRouter(prisma, mealsService, manualPassService));
   // The signed-in student's own routes (the Android app): the student is the caller's own membership of :messId.
   app.use("/api/v1/student/messes", studentPortalRouter(prisma, { published: publishedMenuService, subscriptions: subscriptionService, upi: upiService, passes: manualPassService, delivery: deliveryLinks, addresses: delivery }));
+  app.use("/api/v1/student/messes", studentMealsRouter(prisma, studentPage));
+  app.use("/api/v1/messes", mealFeedbackRouter(prisma, studentPage));
   app.use("/api/v1/messes", billingRouter(prisma, catalogueService, subscriptionService, ledgerService, cycleService, adjustmentService, outboxWorker));
   if (razorpay) app.use("/api/v1/messes", razorpayMessRouter(prisma, razorpay.service));
   app.use("/api/v1/messes", platformBillingRouter(prisma, platformBilling));

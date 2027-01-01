@@ -137,7 +137,12 @@ export async function draftsForAudit(db: NotifyDb, e: AuditLike): Promise<Notifi
       // An approved alternative needs no decision, but someone has to cook it.
       return m.status === "PENDING_APPROVAL"
         ? [{ audience: "MESSWALA", kind: "meal_request_waiting", severity: "WARNING", important: true, title: "A student request needs your approval", body: dayLabel(str(m.date)), link: `${M}/meal-requests` }]
-        : [{ audience: "MESSWALA", kind: "meal_request_approved", severity: "INFO", title: "A student chose a pre-approved option", body: dayLabel(str(m.date)), link: `${M}/meal-requests` }];
+        : [{ audience: "MESSWALA", kind: "meal_request_approved", severity: "INFO", title: m.kind === "ADD_ON" ? "A student added an extra item" : "A student chose a pre-approved option", body: dayLabel(str(m.date)), link: `${M}/meal-requests` }];
+    case "meal_feedback.given":
+      // Only a poor rating needs attention now; the rest is read on the feedback page.
+      return num(m.rating) >= 1 && num(m.rating) <= 2
+        ? [{ audience: "MESSWALA", kind: "meal_feedback_low", severity: "WARNING", title: "A student was not happy with a meal", body: `${num(m.rating)} of 5 for ${await mealNames(m.mealTypeId)}, ${dayLabel(str(m.date))}`, link: `${M}/student-page` }]
+        : [];
     case "shortage.authorized":
     case "shortage.dismissed": {
       const sent = e.action === "shortage.authorized";

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Student meal requests (messwala side) and the alternatives approved in advance. */
-export const MEAL_REQUEST_KINDS = ["SKIP", "EXTRA_MEAL", "ALTERNATIVE", "SPECIAL", "CANCEL_SKIP", "CANCEL_EXTRA"] as const;
+export const MEAL_REQUEST_KINDS = ["SKIP", "EXTRA_MEAL", "ALTERNATIVE", "SPECIAL", "CANCEL_SKIP", "CANCEL_EXTRA", "ADD_ON"] as const;
 export type MealRequestKind = (typeof MEAL_REQUEST_KINDS)[number];
 
 export const MEAL_REQUEST_STATUSES = ["AWAITING_CONFIRMATION", "EXECUTING", "DONE", "PENDING_APPROVAL", "APPROVED", "REJECTED", "REFUSED", "CANCELLED", "EXPIRED"] as const;

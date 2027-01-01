@@ -205,6 +205,7 @@ model Mess {
   members           MessMember[]
   auditLogs         AuditLog[]
   joinRequests      JoinRequest[]
+  ownerDrafts       WhatsAppOwnerDraft[]
   agentJobs         AgentJob[]
   conversationTurns ConversationTurn[]
   staffInvitations  StaffInvitation[]
@@ -344,6 +345,8 @@ model MessMember {
   razorpayOrders RazorpayOrder[]
   billLinks      StudentBillLink[]
   mealRequests   MealRequest[]
+  mealFeedback   MealFeedback[]
+  pageLinks      StudentPageLink[]
 
   @@unique([messId, id])
   @@index([userId])
@@ -459,6 +462,7 @@ model MealType {
   announcements   Announcement[]
   alternatives    MealAlternative[]
   requests        MealRequest[]
+  feedback        MealFeedback[]
 
   @@unique([messId, id])
   @@unique([messId, defaultKey])
@@ -1213,6 +1217,8 @@ enum AdjustmentRequestChannel {
   PHONE
   WHATSAPP_MESSAGE
   MESSWALA_INITIATED
+  /// The student, on their own page.
+  STUDENT_PAGE
 
   @@map("adjustment_request_channel")
 }
@@ -1488,6 +1494,8 @@ enum WhatsAppMessageKind {
   REQUEST_DECISION
   /// A messwala-confirmed reminder of a pending fee balance. Text built from the live ledger at send time; `date` = the fee month (the 1st).
   FEE_REMINDER
+  /// The student's tiffin was delivered (delivery_stop_id). Carries a private link to their page, made when it is sent.
+  TIFFIN_ARRIVED
 
   @@map("whatsapp_message_kind")
 }
@@ -1670,6 +1678,9 @@ model WhatsAppMessage {
   /// REQUEST_DECISION only (CHECK): the student request it reports on.
   mealRequestId  String?       @map("meal_request_id") @db.Uuid
   mealRequest    MealRequest?  @relation(fields: [mealRequestId], references: [id], onDelete: Restrict)
+  /// TIFFIN_ARRIVED only (CHECK).
+  deliveryStopId String?       @map("delivery_stop_id") @db.Uuid
+  deliveryStop   DeliveryStop? @relation(fields: [messId, deliveryStopId], references: [messId, id], onDelete: Restrict)
 
   @@unique([messId, dedupeKey])
   @@index([messId, memberId, date, mealTypeId, kind, status])
@@ -1753,9 +1764,29 @@ model WhatsAppOwnerLink {
   user     User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   messages WhatsAppOwnerMessage[]
   actions  WhatsAppOwnerAction[]
+  drafts   WhatsAppOwnerDraft[]
 
   @@index([userId])
   @@map("whatsapp_owner_links")
+}
+
+/// A change a messwala started over WhatsApp but has not given every detail for. Nothing in it has been done.
+model WhatsAppOwnerDraft {
+  linkId    String   @map("link_id") @db.Uuid
+  messId    String   @map("mess_id") @db.Uuid
+  tool      String   @db.VarChar(40)
+  /// The detail they were last asked for.
+  pending   String?  @db.VarChar(40)
+  values    Json     @db.JsonB
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  link WhatsAppOwnerLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  mess Mess              @relation(fields: [messId], references: [id], onDelete: Cascade)
+
+  @@id([linkId, messId])
+  @@index([expiresAt])
+  @@map("whatsapp_owner_drafts")
 }
 
 /// A reply to a messwala (read-only assistant). The text is built at send time from live data and is never stored.
@@ -1810,7 +1841,7 @@ model WhatsAppOwnerAction {
   linkId      String    @map("link_id") @db.Uuid
   userId      String    @map("user_id") @db.Uuid
   messId      String    @map("mess_id") @db.Uuid
-  /// SHORTAGE_AUTHORIZE | SHORTAGE_DISMISS | STOCK_USAGE
+  /// One of OWNER_ACTION_PERMISSION's keys (whatsapp/owner-info.ts; CHECK).
   kind        String    @db.VarChar(24)
   params      Json      @db.JsonB
   code        String?   @db.VarChar(8)
@@ -2505,6 +2536,10 @@ model AgentJob {
   role              String                 @db.VarChar(16)
   membershipId      String                 @map("membership_id") @db.Uuid
   message           String?                @db.VarChar(500)
+  /// The one mobile number in the message. Kept from the language model; cleared with the message.
+  contact           String?                @db.VarChar(16)
+  /// Meta's id of a picture sent instead of text; cleared with the message.
+  mediaId           String?                @map("media_id") @db.VarChar(128)
   plan              Json?
   status            AgentJobStatus         @default(PENDING)
   attempts          Int                    @default(0)
@@ -2634,7 +2669,7 @@ model MealRequest {
   id            String    @id @default(uuid(7)) @db.Uuid
   messId        String    @map("mess_id") @db.Uuid
   memberId      String    @map("member_id") @db.Uuid
-  /// SKIP | EXTRA_MEAL | ALTERNATIVE | SPECIAL | CANCEL_SKIP | CANCEL_EXTRA (CHECK).
+  /// SKIP | EXTRA_MEAL | ALTERNATIVE | SPECIAL | CANCEL_SKIP | CANCEL_EXTRA | ADD_ON (CHECK).
   kind          String    @db.VarChar(12)
   /// AWAITING_CONFIRMATION | EXECUTING | DONE | PENDING_APPROVAL | APPROVED | REJECTED | REFUSED | CANCELLED | EXPIRED (CHECK).
   status        String    @db.VarChar(24)
@@ -2664,6 +2699,43 @@ model MealRequest {
   @@index([messId, status, createdAt])
   @@index([messId, memberId, createdAt])
   @@map("meal_requests")
+}
+
+/// A student's rating of one meal of one day.
+model MealFeedback {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  messId     String   @map("mess_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  date       DateTime @db.Date
+  mealTypeId String   @map("meal_type_id") @db.Uuid
+  /// 1 to 5 (CHECK).
+  rating     Int      @db.SmallInt
+  comment    String?  @db.VarChar(500)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  member   MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+  mealType MealType   @relation(fields: [messId, mealTypeId], references: [messId, id], onDelete: Restrict)
+
+  @@unique([messId, memberId, date, mealTypeId])
+  @@index([messId, date])
+  @@map("meal_feedback")
+}
+
+/// A private link that signs one student in to their own page. Only a hash of the secret is stored.
+model StudentPageLink {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  messId    String   @map("mess_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  member MessMember @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
+
+  @@index([messId, memberId])
+  @@index([expiresAt])
+  @@map("student_page_links")
 }
 
 // ── GPS live delivery ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -2786,6 +2858,7 @@ model DeliveryStop {
   member MessMember      @relation(fields: [messId, memberId], references: [messId, id], onDelete: Restrict)
   delays DeliveryDelay[]
   links  DeliveryLink[]
+  messages WhatsAppMessage[]
 
   @@unique([messId, id])
   @@unique([tripId, memberId])

@@ -6,7 +6,7 @@ import type { Principal } from "./sender-context.js";
  * is written here or by the tools. Everything sent to the model about an assistant is the same for every person and
  * mess: no name, mess, number or record is put into a prompt.
  */
-export type ReplyCode = "greet" | "ask_day" | "ask_topic" | "unsupported" | "refuse" | "help" | "unavailable";
+export type ReplyCode = "greet" | "ask_day" | "ask_topic" | "unsupported" | "refuse" | "help" | "unavailable" | "limit";
 
 export interface AgentConfig {
   role: Principal["role"];
@@ -35,7 +35,7 @@ const RULES = [
 const HELP = {
   STUDENT: "I can tell you the menu, what is available, meal timings, your dues, bill, payments and plan, and help you skip a meal, order an extra one or ask for a change. You can also send MENU, TIMINGS, DUES, PLAN, PASS or HELP.",
   KITCHEN_STAFF: "I can take a shortage report (for example: Dal is low, we need 5 kg) and show your reports and attendance. Send PRESENT, CHECKOUT or ATTENDANCE for attendance.",
-  MESSWALA: "I can show meals, menu, expenses, monthly report, payments, dues, stock, attendance and settings, and prepare changes to them for you to confirm. Send HELP for the commands.",
+  MESSWALA: "I can help you run your mess from here: students, plans, dues and payments, menus and closures, meal collection, guests, expenses, stock, kitchen, deliveries, staff, announcements and reports. Just ask, or send a photo of a bill. I always ask you to confirm before changing anything. Send HELP for the short commands.",
 };
 
 export const STUDENT_AGENT: AgentConfig = {
@@ -58,6 +58,7 @@ export const STUDENT_AGENT: AgentConfig = {
     refuse: "Sorry, I can only tell you about your own account at this mess.",
     help: HELP.STUDENT,
     unavailable: "Sorry, I couldn't answer just now. Send MENU, TIMINGS, DUES, PLAN or HELP.",
+    limit: "I have answered as many messages as I can for now, so nothing was done with this one. Please try again later or use the dashboard. Short commands still work: send HELP.",
   },
 };
 
@@ -67,9 +68,12 @@ export const OWNER_AGENT: AgentConfig = {
     "You route WhatsApp messages from the owner of a student mess (canteen) to the right function.",
     "Every function is about this owner's mess only: for a question about another mess call reply_refused.",
     "To change records call the matching function; the owner is then asked to confirm. A function never changes anything by itself.",
-    "Never guess an amount, name, item, quantity or payment method that the message does not say: call ask_which_topic.",
-    "Changes with no matching function are not available: call reply_not_supported.",
-    ...RULES,
+    "Give only what the owner said, here or in their earlier messages. Never guess an amount, name, item, quantity or payment method: leave it out and the function asks for it.",
+    "'He', 'she', 'that student' or 'same for lunch' means the one from the earlier messages.",
+    "A function called open_… only shows you more functions: call it when none of the others fits.",
+    "[number] stands for a phone number the system already has. Never ask for it.",
+    "Anything no function can do is not available: call dashboard_link if one of its pages fits, otherwise reply_not_supported.",
+    ...RULES.filter((r) => !r.startsWith("You cannot change")),
   ].join("\n"),
   replies: {
     greet: `Hello! ${HELP.MESSWALA}`,
@@ -79,6 +83,7 @@ export const OWNER_AGENT: AgentConfig = {
     refuse: "Sorry, I can only show information about your own mess.",
     help: HELP.MESSWALA,
     unavailable: "Sorry, I couldn't answer just now. Send HELP for the commands.",
+    limit: "I have answered as many messages as I can for now, so nothing was done with this one. Please try again later or use the dashboard. Short commands still work: send HELP.",
   },
 };
 
@@ -99,6 +104,7 @@ export const STAFF_AGENT: AgentConfig = {
     refuse: "Sorry, I can only take shortage reports and show your own reports and attendance.",
     help: HELP.KITCHEN_STAFF,
     unavailable: "Sorry, I couldn't do that just now, so nothing was reported. Try again, or tell your messwala. PRESENT and ATTENDANCE still work.",
+    limit: "I have answered as many messages as I can for now, so nothing was done with this one. Please try again later or use the dashboard. Short commands still work: send HELP.",
   },
 };
 

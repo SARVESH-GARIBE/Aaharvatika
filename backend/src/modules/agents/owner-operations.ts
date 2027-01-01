@@ -28,7 +28,7 @@ import { AppError } from "../../shared/errors/app-error.js";
 import { createAnalyticsService } from "../analytics/analytics.service.js";
 import { createAttendanceService } from "../attendance/attendance.service.js";
 import { recordAudit } from "../audit/audit.service.js";
-import { readMessToday, type BillingOptions } from "../billing/billing-tx.js";
+import { readMessToday } from "../billing/billing-tx.js";
 import { createLedgerService } from "../billing/ledger.service.js";
 import { createClosureService } from "../closures/closure.service.js";
 import { createExpenseService } from "../expenses/expense.service.js";
@@ -45,7 +45,15 @@ import { newInviteCode } from "../whatsapp/domain.js";
 import { rupees } from "../whatsapp/info-text.js";
 import { createMealRequestService } from "../meal-requests/meal-request.service.js";
 import { WHATSAPP_OWNER_ACTION_TTL_MINUTES, type OwnerAccess, type OwnerOperationKind } from "../whatsapp/owner-info.js";
-import type { AgentTool, ToolCaller } from "./tool-gate.js";
+import { Ask, amount, askAmount, askMeal, askStudent, clean, createKit, DAY_HINT, dateLabel, dayText, lastDay, list, monthArgs, monthLabel, name, none, one, toPaise, words } from "./owner-tools/kit.js";
+import type { OwnerToolOptions } from "./owner-tools/context.js";
+import { createMenuTools } from "./owner-tools/menu.js";
+import { createMoneyTools } from "./owner-tools/money.js";
+import { createOperationTools } from "./owner-tools/operations.js";
+import { createOverviewTools } from "./owner-tools/overview.js";
+import { createReceiptTools } from "./owner-tools/receipts.js";
+import { createStudentTools } from "./owner-tools/students.js";
+import type { AgentTool } from "./tool-gate.js";
 
 /**
  * The messwala's assistant tools (Phase 3.3). No second business layer: every read and write goes through the same
@@ -56,43 +64,9 @@ import type { AgentTool, ToolCaller } from "./tool-gate.js";
  * The model supplies words and numbers only; it never supplies an id, a mess or a confirmation code.
  */
 
-/** Said to the owner instead of preparing a change (unknown or ambiguous target, impossible value). */
-class Ask extends Error {}
-
-type Params = Record<string, string>;
-interface Prepared {
-  params: Params;
-  /** What will happen, in the server's words. Shown when asking and when reporting the result. */
-  summary: string;
-}
-
-const MAX_LINES = 12;
-const clean = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 80);
-const dateLabel = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
-const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", month: "long", year: "numeric" });
-const lastDay = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
-const list = (lines: readonly string[], empty: string) =>
-  lines.length === 0 ? empty : lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `…and ${lines.length - MAX_LINES} more on the dashboard.`].join("\n") : lines.join("\n");
-const toPaise = (amount: number) => Math.round(amount * 100);
-
-/** Exactly one match, or a question. Never picks between two. */
-function one<T>(items: readonly T[], nameOf: (item: T) => string, query: string, what: string, describe: (item: T) => string = nameOf): T {
-  const q = query.trim().toLowerCase();
-  const exact = items.filter((i) => nameOf(i).toLowerCase() === q);
-  const hits = exact.length > 0 ? exact : items.filter((i) => nameOf(i).toLowerCase().includes(q));
-  if (hits.length === 1) return hits[0]!;
-  if (hits.length === 0) throw new Ask(`I found no ${what} called "${clean(query)}".`);
-  throw new Ask(`More than one ${what} matches "${clean(query)}":\n${list(hits.map((h) => `• ${clean(describe(h))}`), "")}\nSend it again with the full name (and amount or date if they look alike), or use the dashboard.`);
-}
-
-const name = z.string().trim().min(2).max(60);
-const amount = z.number().positive().max(10_000_000);
-const none = z.strictObject({});
-const day = z.enum(["today", "tomorrow"]).default("today");
 const past = z.enum(["today", "yesterday"]).default("today");
-const monthArgs = z.strictObject({ month_number: z.number().int().min(1).max(12).optional(), year: z.number().int().min(2020).max(2100).optional() });
 
-export function createOwnerOperations(prisma: PrismaClient, options: BillingOptions = {}) {
+export function createOwnerOperations(prisma: PrismaClient, options: OwnerToolOptions = {}) {
   const clocked = options.clock ? { clock: options.clock } : {};
   const expenses = createExpenseService(prisma, { ocr: { recognize: () => Promise.reject(new Error("No receipts over chat")) }, ...clocked });
   const ledger = createLedgerService(prisma, options);
@@ -108,24 +82,10 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
   const reports = createShortageReportService(prisma, clocked);
   const requests = createMealRequestService(prisma, options);
 
-  const today = async (messId: string) => (await readMessToday(prisma, messId, options)).businessDate;
-  const dateFor = async (messId: string, which: "today" | "tomorrow" | "yesterday") => addDays(await today(messId), which === "today" ? 0 : which === "tomorrow" ? 1 : -1);
-  const monthOf = async (messId: string, input: z.infer<typeof monthArgs>) => {
-    const now = (await today(messId)).slice(0, 7);
-    if (input.month_number === undefined) return now;
-    const mm = String(input.month_number).padStart(2, "0");
-    // A month with no year is the latest one that has begun.
-    const year = input.year ?? Number(now.slice(0, 4)) - (mm > now.slice(5) ? 1 : 0);
-    return `${year}-${mm}`;
-  };
-  // ── Resolving what the owner named (always inside their own mess) ─────────────────────────────────────
-
-  async function people(messId: string, role: "STUDENT" | "KITCHEN_STAFF") {
-    const rows = await prisma.messMember.findMany({ where: { messId, role, deactivatedAt: null }, select: { id: true, displayName: true, user: { select: { name: true } } } });
-    return rows.map((r) => ({ id: r.id, name: r.displayName ?? r.user.name }));
-  }
-  const student = async (messId: string, query: string) => one(await people(messId, "STUDENT"), (p) => p.name, query, "student");
-  const staffMember = async (messId: string, query: string) => one(await people(messId, "KITCHEN_STAFF"), (p) => p.name, query, "staff member");
+  const kit = createKit(prisma, options);
+  const { today, dateFor, onDay, monthOf, student, staffMember, mealType, mealNames, read, write } = kit;
+  const askItem = { key: "item", ask: "Which stock item?" } as const;
+  const askQuantity = { key: "quantity", ask: async (access: OwnerAccess, v: Record<string, unknown>) => `How many ${STOCK_UNIT_LABELS[(await item(access, String(v["item"]))).unit as StockUnit]}?`, kind: "amount" } as const;
 
   async function expense(access: OwnerAccess, query: string, ofAmount?: number) {
     const from = addDays(await today(access.messId), -92);
@@ -133,15 +93,11 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       (e) => !e.voided && (ofAmount === undefined || e.totalPaise === toPaise(ofAmount)),
     );
     const label = (e: (typeof found)[number]) => `${e.vendor} ${rupees(e.totalPaise)} on ${dateLabel(e.spentOn)}`;
-    return one(found, (e) => e.vendor, query, "expense in the last three months", label);
-  }
-
-  async function mealType(access: OwnerAccess, query: string) {
-    return one((await mealTypes.list(access.tenant, { includeArchived: false })).items, (t) => t.name, query, "meal");
+    return one(found, (e) => e.vendor, query, "expense in the last three months", { describe: label, field: "name" });
   }
 
   async function item(access: OwnerAccess, query: string) {
-    return one((await inventory.list(access.tenant, "exclude")).items, (i) => i.name, query, "stock item");
+    return one((await inventory.list(access.tenant, "exclude")).items, (i) => i.name, query, "stock item", { field: "item" });
   }
 
   // ── Reads ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -277,30 +233,6 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
 
   // ── Writes: prepare (now), execute (after YES) ────────────────────────────────────────────────────────
 
-  async function propose(caller: ToolCaller, access: OwnerAccess, kind: OwnerOperationKind, prepared: Prepared): Promise<string> {
-    const { now } = await readClock(prisma, "UTC", options);
-    const code = newInviteCode().slice(0, 4);
-    await prisma.$transaction(async (tx) => {
-      // One waiting request per number: a new one replaces it.
-      await tx.whatsAppOwnerAction.updateMany({ where: { linkId: caller.linkId, consumedAt: null, cancelledAt: null }, data: { cancelledAt: now, result: "SUPERSEDED", code: null } });
-      const action = await tx.whatsAppOwnerAction.create({
-        data: {
-          linkId: caller.linkId,
-          userId: caller.userId,
-          messId: access.messId,
-          kind,
-          params: { ...prepared.params, summary: prepared.summary } as Prisma.InputJsonObject,
-          code,
-          createdAt: now,
-          expiresAt: new Date(now.getTime() + WHATSAPP_OWNER_ACTION_TTL_MINUTES * 60_000),
-        },
-        select: { id: true },
-      });
-      await recordAudit(tx, { action: "whatsapp.owner_action_requested", actorUserId: caller.userId, messId: access.messId, targetType: "mess", targetId: access.messId, metadata: { actionId: action.id, kind, refused: null } });
-    });
-    return `${clean(access.messName)}: please confirm.\n${prepared.summary}\n\nReply YES ${code} within ${WHATSAPP_OWNER_ACTION_TTL_MINUTES} minutes, or NO. Nothing has changed yet.`;
-  }
-
   /** What an existing expense would be saved as, with the given changes. */
   const asUpdate = (e: ExpenseDetailView, changes: Partial<{ totalPaise: number; category: string }>) =>
     updateExpenseSchema.parse({
@@ -322,45 +254,6 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
     return { preview, others: preview.days.flatMap((d) => d.meals).filter((m) => m.mealTypeId !== mealTypeId && (m.status === "NEW" || m.status === "CHANGED")) };
   };
 
-  interface Write<S extends z.ZodObject> {
-    name: string;
-    description: string;
-    permission: Permission;
-    input: S;
-    kind: OwnerOperationKind;
-    prepare: (access: OwnerAccess, input: z.infer<S>) => Promise<Prepared>;
-  }
-  const write = <S extends z.ZodObject>(w: Write<S>): AgentTool => ({
-    role: "MESSWALA",
-    writes: true,
-    permission: w.permission,
-    name: w.name,
-    description: w.description,
-    input: w.input,
-    run: (access, input, caller) => answer(async () => propose(caller, access, w.kind, await w.prepare(access, input as z.infer<S>))),
-  });
-
-  /** A question the server has for the owner, or a refusal a service gave, is an answer, not a failure to retry. */
-  async function answer(work: () => Promise<string>): Promise<string> {
-    try {
-      return await work();
-    } catch (err) {
-      if (err instanceof Ask) return err.message;
-      if (err instanceof z.ZodError) return `That value is not allowed: ${clean(err.issues[0]?.message ?? "check it")}. Nothing was changed.`;
-      if (err instanceof AppError && err.statusCode < 500) return `${clean(err.message)}. Nothing was changed.`;
-      throw err;
-    }
-  }
-
-  const read = <S extends z.ZodObject>(toolName: string, permission: Permission, description: string, input: S, run: (access: OwnerAccess, input: z.infer<S>) => Promise<string>): AgentTool => ({
-    role: "MESSWALA",
-    permission,
-    name: toolName,
-    description,
-    input,
-    run: (access, args) => answer(() => run(access, args as z.infer<S>)),
-  });
-
   const tools: AgentTool[] = [
     read("expense_report", PERMISSIONS.EXPENSES_MANAGE, "Expenses and category totals for today, this month or last month.", z.strictObject({ period: z.enum(["today", "this_month", "last_month"]).default("this_month") }), (a, i) => expenseReport(a, i.period)),
     read("expense_details", PERMISSIONS.EXPENSES_MANAGE, "The details of one expense, found by its shop or description (and amount in rupees if given).", z.strictObject({ name, amount: amount.optional() }), (a, i) => expenseDetail(a, i.name, i.amount)),
@@ -378,7 +271,8 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Record a new expense the owner paid. amount is in rupees. description is what or where it was, in their words.",
       permission: PERMISSIONS.EXPENSES_MANAGE,
       kind: "EXPENSE_ADD",
-      input: z.strictObject({ amount, category: z.enum(EXPENSE_CATEGORIES), description: name.optional(), paid_by: z.enum(EXPENSE_PAYMENT_METHODS).optional() }),
+      input: z.strictObject({ amount: amount.optional(), category: z.enum(EXPENSE_CATEGORIES).optional(), description: name.optional(), paid_by: z.enum(EXPENSE_PAYMENT_METHODS).optional() }),
+      steps: [askAmount, { key: "category", ask: "What was it for?", choices: EXPENSE_CATEGORIES.map((c) => ({ label: EXPENSE_CATEGORY_LABELS[c], value: c })) }],
       prepare: async (access, i) => {
         const spentOn = await today(access.messId);
         const vendor = i.description ?? EXPENSE_CATEGORY_LABELS[i.category];
@@ -396,7 +290,8 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Change the amount or category of a recorded expense, found by its shop or description. amounts are in rupees.",
       permission: PERMISSIONS.EXPENSES_MANAGE,
       kind: "EXPENSE_EDIT",
-      input: z.strictObject({ name, current_amount: amount.optional(), new_amount: amount.optional(), new_category: z.enum(EXPENSE_CATEGORIES).optional() }),
+      steps: [{ key: "name", ask: "Which expense? Send the shop or what it was for." }],
+      input: z.strictObject({ name: name.optional(), current_amount: amount.optional(), new_amount: amount.optional(), new_category: z.enum(EXPENSE_CATEGORIES).optional() }),
       prepare: async (access, i) => {
         if (i.new_amount === undefined && i.new_category === undefined) throw new Ask("What should change: the amount or the category?");
         const e = await expenses.get(access.tenant, (await expense(access, i.name, i.current_amount)).id);
@@ -418,7 +313,8 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Delete a recorded expense, found by its shop or description (and amount in rupees if given).",
       permission: PERMISSIONS.EXPENSES_MANAGE,
       kind: "EXPENSE_DELETE",
-      input: z.strictObject({ name, amount: amount.optional() }),
+      steps: [{ key: "name", ask: "Which expense? Send the shop or what it was for." }],
+      input: z.strictObject({ name: name.optional(), amount: amount.optional() }),
       prepare: async (access, i) => {
         const e = await expense(access, i.name, i.amount);
         return { params: { expenseId: e.id }, summary: `Delete the expense "${clean(e.vendor)}" ${rupees(e.totalPaise)} of ${dateLabel(e.spentOn)}. It stays in the history as deleted.` };
@@ -429,10 +325,18 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Record money a student has already paid to the owner. amount is in rupees. Never guess the method.",
       permission: PERMISSIONS.PAYMENTS_RECORD,
       kind: "PAYMENT_ADD",
-      input: z.strictObject({ student: name, amount, method: z.enum(PAYMENT_METHODS).optional() }),
+      input: z.strictObject({ student: name.optional(), amount: amount.optional(), method: z.enum(PAYMENT_METHODS).optional() }),
+      steps: [
+        askStudent,
+        askAmount,
+        {
+          key: "method",
+          ask: async (access, v) => `How did ${clean((await student(access.messId, String(v["student"]), "student")).name)} pay: cash, UPI, bank transfer or other?`,
+          choices: [{ label: "Cash", value: "CASH" }, { label: "UPI", value: "UPI" }, { label: "Bank transfer", value: "BANK_TRANSFER" }, { label: "Other", value: "OTHER" }],
+        },
+      ],
       prepare: async (access, i) => {
-        const s = await student(access.messId, i.student);
-        if (!i.method) throw new Ask(`How did ${clean(s.name)} pay: cash, UPI, bank transfer or other? Send it again with that.`);
+        const s = await student(access.messId, i.student, "student");
         const receivedOn = await today(access.messId);
         const amountPaise = toPaise(i.amount);
         recordPaymentRequestSchema.parse({ amountPaise, method: i.method, reference: null, receivedOn });
@@ -446,13 +350,14 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
     }),
     write({
       name: "set_menu",
-      description: "Set or add to the menu of one meal today or tomorrow, and publish it. items is a comma-separated list. mode is add to keep the current items.",
+      description: `Set or add to the menu of one meal on one day, and publish it. ${DAY_HINT} items is a comma-separated list. mode is add to keep the current items.`,
       permission: PERMISSIONS.MENUS_MANAGE,
       kind: "MENU_SET",
-      input: z.strictObject({ day, meal: name, items: z.string().trim().min(2).max(400), mode: z.enum(["replace", "add"]).default("replace") }),
+      input: z.strictObject({ day: dayText.optional(), meal: name.optional(), items: z.string().trim().min(2).max(400).optional(), mode: z.enum(["replace", "add"]).optional() }),
+      steps: [askMeal(mealNames), { key: "items", ask: "What is on the menu? Send the dishes separated by commas." }],
       prepare: async (access, i) => {
-        const date = await dateFor(access.messId, i.day);
-        const type = await mealType(access, i.meal);
+        const date = await onDay(access, i.day);
+        const type = await mealType(access, i.meal, "meal");
         const view = (await menuDays.day(access.tenant, date)).meals.find((m) => m.mealTypeId === type.id);
         if (!view?.editable) throw new Ask(`${clean(type.name)} on ${dateLabel(date)} is locked and can no longer change.`);
         if (!view.service) throw new Ask(`${clean(type.name)} has no meal timing yet, so it cannot be published. Set the timing first.`);
@@ -469,13 +374,14 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
     }),
     write({
       name: "remove_menu",
-      description: "Mark one meal as not served today or tomorrow.",
+      description: `Mark one meal as not served on one day. ${DAY_HINT}`,
       permission: PERMISSIONS.MENUS_MANAGE,
       kind: "MENU_REMOVE",
-      input: z.strictObject({ day, meal: name }),
+      input: z.strictObject({ day: dayText.optional(), meal: name.optional() }),
+      steps: [askMeal(mealNames)],
       prepare: async (access, i) => {
-        const date = await dateFor(access.messId, i.day);
-        const type = await mealType(access, i.meal);
+        const date = await onDay(access, i.day);
+        const type = await mealType(access, i.meal, "meal");
         const view = (await menuDays.day(access.tenant, date)).meals.find((m) => m.mealTypeId === type.id);
         if (!view?.editable) throw new Ask(`${clean(type.name)} on ${dateLabel(date)} is locked and can no longer change.`);
         if (view.current?.state === "PUBLISHED") throw new Ask(`${clean(type.name)} for ${dateLabel(date)} is already published. Use a closure or withdraw it from the dashboard.`);
@@ -487,7 +393,8 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Add stock that arrived. quantity is a number in the item's own unit. expires_in_days only if they say when it expires.",
       permission: PERMISSIONS.INVENTORY_MANAGE,
       kind: "STOCK_ADD",
-      input: z.strictObject({ item: name, quantity: z.number().positive(), expires_in_days: z.number().int().min(0).max(1_000).optional() }),
+      steps: [askItem, askQuantity],
+      input: z.strictObject({ item: name.optional(), quantity: z.number().positive().optional(), expires_in_days: z.number().int().min(0).max(1_000).optional() }),
       prepare: async (access, i) => {
         const found = await item(access, i.item);
         const occurredOn = await today(access.messId);
@@ -505,7 +412,8 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Record stock that was used. quantity is a number in the item's own unit.",
       permission: PERMISSIONS.INVENTORY_MANAGE,
       kind: "STOCK_USAGE",
-      input: z.strictObject({ item: name, quantity: z.number().positive() }),
+      steps: [askItem, askQuantity],
+      input: z.strictObject({ item: name.optional(), quantity: z.number().positive().optional() }),
       prepare: async (access, i) => {
         const found = await item(access, i.item);
         const quantity = String(i.quantity);
@@ -520,12 +428,15 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Mark or correct a named kitchen staff member's attendance for today or yesterday.",
       permission: PERMISSIONS.ATTENDANCE_MANAGE,
       kind: "ATTENDANCE_MARK",
-      input: z.strictObject({ name, status: z.enum(["PRESENT", "ABSENT", "ON_LEAVE"]), day: past }),
+      input: z.strictObject({ name: name.optional(), status: z.enum(["PRESENT", "ABSENT", "ON_LEAVE"]).optional(), day: z.enum(["today", "yesterday"]).optional() }),
+      steps: [
+        { key: "name", ask: "Which staff member? Send their name." },
+        { key: "status", ask: "Present, absent or on leave?", choices: [{ label: "Present", value: "PRESENT" }, { label: "Absent", value: "ABSENT" }, { label: "On leave", value: "ON_LEAVE" }] },
+      ],
       prepare: async (access, i) => {
-        const who = await staffMember(access.messId, i.name);
-        const date = await dateFor(access.messId, i.day);
+        const who = await staffMember(access.messId, i.name, "name");
+        const date = await dateFor(access.messId, i.day ?? "today");
         const record = (await attendance.day(access.tenant, date)).staff.find((s) => s.memberId === who.id)?.record ?? null;
-        const words = (s: string) => s.replace("_", " ").toLowerCase();
         if (record?.status === i.status) throw new Ask(`${clean(who.name)} is already marked ${words(i.status)} for ${dateLabel(date)}.`);
         return {
           params: { memberId: who.id, date, status: i.status, ...(record ? { recordId: record.id } : {}) },
@@ -540,11 +451,12 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Cancel a wrongly recorded meal collection of one student for today or yesterday.",
       permission: PERMISSIONS.MEALS_VOID,
       kind: "COLLECTION_VOID",
-      input: z.strictObject({ student: name, meal: name, day: past }),
+      input: z.strictObject({ student: name.optional(), meal: name.optional(), day: z.enum(["today", "yesterday"]).optional() }),
+      steps: [askStudent, askMeal(mealNames)],
       prepare: async (access, i) => {
-        const s = await student(access.messId, i.student);
-        const type = await mealType(access, i.meal);
-        const date = await dateFor(access.messId, i.day);
+        const s = await student(access.messId, i.student, "student");
+        const type = await mealType(access, i.meal, "meal");
+        const date = await dateFor(access.messId, i.day ?? "today");
         const found = (await meals.list(access.tenant, { date, mealTypeId: type.id })).items.find((c) => c.memberId === s.id && !c.void);
         if (!found) throw new Ask(`${clean(s.name)} has no ${clean(type.name)} collection on ${dateLabel(date)}.`);
         return { params: { collectionId: found.id }, summary: `Cancel the ${clean(type.name)} collection of ${clean(s.name)} on ${dateLabel(date)}.` };
@@ -555,9 +467,10 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Change when a meal is served, from tomorrow. starts and ends are 24-hour HH:MM.",
       permission: PERMISSIONS.MENUS_MANAGE,
       kind: "MEAL_TIMING",
-      input: z.strictObject({ meal: name, starts: z.string().max(5), ends: z.string().max(5) }),
+      input: z.strictObject({ meal: name.optional(), starts: z.string().max(5).optional(), ends: z.string().max(5).optional() }),
+      steps: [askMeal(mealNames), { key: "starts", ask: "When does it start? For example 12:30." }, { key: "ends", ask: "When does it end? For example 14:30." }],
       prepare: async (access, i) => {
-        const type = await mealType(access, i.meal);
+        const type = await mealType(access, i.meal, "meal");
         const effectiveFrom = await dateFor(access.messId, "tomorrow");
         serviceWindowRequestSchema.parse({ startsAt: i.starts, endsAt: i.ends, effectiveFrom });
         const was = type.currentWindow ? `${type.currentWindow.startsAt}–${type.currentWindow.endsAt}` : "not set";
@@ -569,7 +482,8 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Change the city shown for the mess.",
       permission: PERMISSIONS.MENUS_MANAGE,
       kind: "MESS_CITY",
-      input: z.strictObject({ city: name }),
+      steps: [{ key: "city", ask: "Which city?" }],
+      input: z.strictObject({ city: name.optional() }),
       prepare: async (_access, i) => {
         const { city } = setMessCityRequestSchema.parse({ city: i.city });
         return { params: { city: city ?? "" }, summary: `Set the mess's city to ${clean(city ?? "none")}.` };
@@ -581,6 +495,10 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
    * Runs one confirmed action. Returns "DONE" or a short result code; throws AppError when a service refuses (nothing
    * was written then). Every service checks its own rules and tenant again.
    */
+  const features = [createStudentTools(kit, options), createMoneyTools(kit, options), createMenuTools(kit, options), createOperationTools(kit, options), createOverviewTools(kit, options)] as const;
+  // Checked by the compiler: a confirmed action of every kind has something that runs it.
+  const executors = Object.assign({}, features[0].execute, features[1].execute, features[2].execute, features[3].execute, features[4].execute);
+
   async function execute(kind: OwnerOperationKind, access: OwnerAccess, raw: unknown, actor: { userId: string; ipAddress: undefined }, actionId: string): Promise<string> {
     const p = z.record(z.string(), z.string()).parse(raw);
     const need = (key: string) => {
@@ -597,7 +515,7 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
         await inventory.record(tenant, need("itemId"), recordStockMovementSchema.parse({ kind: "STOCK_IN", quantity: need("quantity"), occurredOn: need("occurredOn"), expiresOn: p["expiresOn"] ?? null, reason: "Recorded over WhatsApp" }), actor);
         return "DONE";
       case "EXPENSE_ADD":
-        await expenses.create(tenant, createExpenseSchema.parse({ vendor: need("vendor"), spentOn: need("spentOn"), category: need("category"), paymentMethod: need("paymentMethod"), totalPaise: Number(need("totalPaise")), notes: "Recorded over WhatsApp", allowDuplicate: true }), actor);
+        await expenses.create(tenant, createExpenseSchema.parse({ vendor: need("vendor"), spentOn: need("spentOn"), category: need("category"), paymentMethod: need("paymentMethod"), totalPaise: Number(need("totalPaise")), notes: "Recorded over WhatsApp", allowDuplicate: true, ...(p["receiptId"] ? { receiptId: p["receiptId"], taxPaise: Number(need("taxPaise")), invoiceNumber: p["invoiceNumber"] ?? null, lines: JSON.parse(need("lines")) as unknown, acknowledgeTotalMismatch: true } : {}) }), actor);
         return "DONE";
       case "EXPENSE_EDIT": {
         const e = await expenses.get(tenant, need("expenseId"));
@@ -656,25 +574,27 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       case "MESS_CITY":
         await messes.setCity(tenant, setMessCityRequestSchema.parse({ city: need("city") || null }), actor);
         return "DONE";
+      default:
+        return executors[kind]({ access, params: p, need, actor, actionId });
     }
   }
 
   tools.push(
     write({
       name: "close_meal",
-      description: "Actually cancel (close) one meal for today or tomorrow, so nobody can collect it. This does not message students. reason is why, in the owner's words.",
+      description: `Actually cancel (close) one meal on one day, so nobody can collect it. This does not message students. ${DAY_HINT} reason is why, in the owner's words.`,
       permission: PERMISSIONS.MENUS_MANAGE,
       kind: "MEAL_CLOSE",
-      input: z.strictObject({ meal: name, day: z.enum(["today", "tomorrow"]).default("today"), reason: z.string().trim().min(3).max(200).optional() }),
+      input: z.strictObject({ meal: name.optional(), day: dayText.optional(), reason: z.string().trim().min(3).max(200).optional() }),
+      steps: [askMeal(mealNames), { key: "reason", ask: async (access, v) => `Why is ${clean((await mealType(access, String(v["meal"]), "meal")).name)} cancelled?`, kind: "verbatim" }],
       prepare: async (access, i) => {
-        const type = await mealType(access, i.meal);
-        if (!i.reason) throw new Ask(`Why is ${clean(type.name)} cancelled? Send it again with the reason.`);
-        const date = await dateFor(access.messId, i.day);
+        const type = await mealType(access, i.meal, "meal");
+        const date = await onDay(access, i.day);
         const calendar = await closures.list(access.tenant, { from: date, to: date });
         if (calendar.closures.some((c) => !c.lifted && (c.mealTypeId === null || c.mealTypeId === type.id))) throw new Ask(`${clean(type.name)} on ${dateLabel(date)} is already closed.`);
         const [lock] = await prisma.$queryRaw<{ locked: boolean }[]>`SELECT COALESCE(meal_lock_instant(${access.messId}::uuid, ${type.id}::uuid, ${date}::date) <= ${(await readClock(prisma, "UTC", options)).now}, false) AS locked`;
         // Planned while the menu is still open (students are credited); an emergency once it has locked.
-        const kind = lock?.locked && i.day === "today" ? "EMERGENCY" : "HOLIDAY";
+        const kind = lock?.locked && date === (await today(access.messId)) ? "EMERGENCY" : "HOLIDAY";
         const collected = await prisma.mealCollection.count({ where: { messId: access.messId, date: new Date(`${date}T00:00:00Z`), mealTypeId: type.id, void: { is: null } } });
         return {
           params: { date, mealTypeId: type.id, kind, reason: i.reason },
@@ -699,7 +619,8 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Approve or reject one waiting student request. student is the student's name.",
       permission: PERMISSIONS.BILLING_MANAGE,
       kind: "MEAL_REQUEST",
-      input: z.strictObject({ student: name, action: z.enum(["approve", "reject"]) }),
+      input: z.strictObject({ student: name.optional(), action: z.enum(["approve", "reject"]).optional() }),
+      steps: [{ key: "student", ask: "Whose request? Send the student's name." }, { key: "action", ask: "Approve or reject it?", choices: [{ label: "Approve", value: "approve" }, { label: "Reject", value: "reject" }] }],
       prepare: async (access, i) => {
         const found = (await requests.list(access.tenant)).requests.filter((r) => r.status === "PENDING_APPROVAL" && r.studentName.toLowerCase().includes(i.student.toLowerCase()));
         if (!found.length) throw new Ask(`There is no waiting request from "${clean(i.student)}".`);
@@ -716,7 +637,8 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
       description: "Acknowledge, resolve or reject a shortage report the kitchen made. item is what was reported.",
       permission: PERMISSIONS.SHORTAGES_AUTHORIZE,
       kind: "REPORT_STATUS",
-      input: z.strictObject({ item: name, action: z.enum(["acknowledge", "resolve", "reject"]) }),
+      input: z.strictObject({ item: name.optional(), action: z.enum(["acknowledge", "resolve", "reject"]).optional() }),
+      steps: [{ key: "item", ask: "Which report? Send the item it is about." }, { key: "action", ask: "What should I do with it?", choices: [{ label: "Acknowledge", value: "acknowledge" }, { label: "Resolve", value: "resolve" }, { label: "Reject", value: "reject" }] }],
       prepare: async (access, i) => {
         const open = await reports.list(access.tenant, { openOnly: true });
         const found = open.filter((r) => r.item.toLowerCase().includes(i.item.toLowerCase()));
@@ -729,6 +651,7 @@ export function createOwnerOperations(prisma: PrismaClient, options: BillingOpti
     }),
   );
 
+  tools.push(...features.flatMap((f) => f.tools), ...createReceiptTools(kit, options));
   return { tools, execute };
 }
 

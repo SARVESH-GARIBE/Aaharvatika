@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { monthLabel, safeName } from "../fee-reminders/text.js";
-import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
+import { SAY, WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "./provider.js";
 
 /**
  * The live WhatsApp provider: Meta WhatsApp Cloud API (W5).
@@ -20,6 +20,7 @@ import { WhatsAppSendError, type OutboundMessage, type WhatsAppProvider } from "
  *   SHORTAGE_NOTICE:      {{1}} mess name · {{2}} meal · {{3}} date · {{4}} what ran short
  *   ANNOUNCEMENT:         {{1}} mess name · {{2}} the messwala's message
  *   FEE_REMINDER:         {{1}} student name · {{2}} month and year · {{3}} the sentence with the amounts
+ *   TIFFIN_ARRIVED:       {{1}} mess name · {{2}} meal · {{3}} the student's private link
  */
 
 export interface MetaProviderConfig {
@@ -28,7 +29,7 @@ export interface MetaProviderConfig {
   /** Graph API version, e.g. "v23.0". */
   apiVersion: string;
   templateLanguage: string;
-  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "ANNOUNCEMENT" | "FEE_REMINDER", string>>;
+  templates: Partial<Record<"COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "ANNOUNCEMENT" | "FEE_REMINDER" | "TIFFIN_ARRIVED", string>>;
   timeoutMs?: number;
   /** Injected in tests; the global fetch otherwise. */
   fetch?: typeof fetch;
@@ -59,6 +60,10 @@ export const TEMPLATE_DEFINITIONS = {
   FEE_REMINDER: {
     text: "Hello {{1}}, this is a friendly reminder that your mess fee for {{2}} is still pending. {{3}} Please clear your pending balance. Thank you!",
     example: ["Rahul Sharma", "December 2026", "Your total fee is ₹2,500, and the outstanding amount is ₹2,500."],
+  },
+  TIFFIN_ARRIVED: {
+    text: "Your tiffin has arrived from {{1}} ({{2}}). Confirm it, change your next meal or give feedback on your page: {{3}} This link is only for you and works for 24 hours.",
+    example: ["Annapurna Mess", "Lunch", "https://app.example.com/student/open#sample"],
   },
 } as const;
 
@@ -93,10 +98,38 @@ export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>):
       return `${m.messName}: your ${m.mealName} for ${day(m.date)} was collected at ${time(m.collectedAt, m.timeZone)}.`;
     case "ANNOUNCEMENT":
       return `${m.messName}: ${m.text}`;
+    case "TIFFIN_ARRIVED":
+      return [
+        `${m.messName}: your tiffin has arrived! 🍱${m.mealName ? ` (${m.mealName})` : ""}`,
+        ...(m.link ? ["", "Confirm it, change your next meal or give feedback:", m.link, "", "This link is only for you and works for 24 hours. Please do not forward it."] : []),
+      ].join("\n");
     case "SHORTAGE_NOTICE":
       return `${m.messName}: ${m.mealName} on ${day(m.date)} has run short (${shortOf(m.itemNames)}). If you have not collected your meal yet, please check with the mess.`;
   }
 }
+
+const BUTTON_BODY = 1024;
+/**
+ * The buttons or list for a reply to the messwala, or null when its text is too long or has nothing to tap. Each one's id
+ * is what the messwala would otherwise type, so a tap and a typed answer are the same message to the server.
+ */
+export function interactiveOf(m: Extract<OutboundMessage, { kind: "OWNER_INFO" }>): Record<string, unknown> | null {
+  const body = { text: m.text };
+  if (m.text.length > BUTTON_BODY) return null;
+  const buttons = (items: { title: string; say: string }[]) => ({ type: "button", body, action: { buttons: items.map((b) => ({ type: "reply", reply: { id: `${SAY}${b.say}`, title: b.title } })) } });
+  if (m.confirm) return buttons([{ title: "Confirm", say: `YES ${m.confirm}` }, { title: "Cancel", say: "NO" }]);
+  const choices = [...new Set(m.choices ?? [])];
+  if (choices.length === 0 || choices.length > 10 || choices.some((c) => !c.trim() || c.length > 150)) return null;
+  if (choices.length <= 3 && choices.every((c) => c.length <= 20)) return buttons(choices.map((c) => ({ title: c, say: c })));
+  const short = (c: string) => (c.length > 24 ? `${c.slice(0, 23)}…` : c);
+  // Two rows that look the same could not be told apart.
+  if (new Set(choices.map(short)).size !== choices.length) return null;
+  return { type: "list", body, action: { button: "Choose", sections: [{ title: "Options", rows: choices.map((c) => ({ id: `${SAY}${c}`, title: short(c) })) }] } };
+}
+
+/** Pictures are fetched only from Meta's own hosts, whatever address the answer names. */
+const MEDIA_HOST = /(?:^|\.)(?:fbsbx\.com|facebook\.com|whatsapp\.net|fbcdn\.net)$/;
+export const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
 
 /** The pass image caption: the meal and its window. The code is repeated for typing if a scan fails. */
 export function passCaption(m: Extract<OutboundMessage, { kind: "MEAL_PASS" }>): string {
@@ -153,6 +186,26 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
     return { providerMessageId: id };
   }
 
+  async function media(id: string): Promise<{ mimeType: string; data: Buffer }> {
+    const unavailable = () => new WhatsAppSendError("MEDIA_UNAVAILABLE", false);
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw unavailable();
+    try {
+      const signal = AbortSignal.timeout(30_000);
+      const info = await doFetch(`${config.baseUrl ?? "https://graph.facebook.com"}/${config.apiVersion}/${id}?phone_number_id=${config.phoneNumberId}`, { headers: auth, signal });
+      const meta = (await info.json().catch(() => ({}))) as { url?: unknown; mime_type?: unknown; file_size?: unknown };
+      if (!info.ok || typeof meta.url !== "string" || Number(meta.file_size ?? 0) > MAX_MEDIA_BYTES) throw unavailable();
+      const url = new URL(meta.url);
+      if (url.protocol !== "https:" || !MEDIA_HOST.test(url.hostname)) throw unavailable();
+      const file = await doFetch(url, { headers: auth, signal, redirect: "error" });
+      if (!file.ok) throw unavailable();
+      const data = Buffer.from(await file.arrayBuffer());
+      if (data.length === 0 || data.length > MAX_MEDIA_BYTES) throw unavailable();
+      return { mimeType: typeof meta.mime_type === "string" ? meta.mime_type.split(";")[0]!.trim().toLowerCase() : "", data };
+    } catch {
+      throw unavailable();
+    }
+  }
+
   const template = (name: string, params: string[]) => ({
     type: "template",
     template: { name, language: { code: config.templateLanguage }, components: [{
@@ -165,8 +218,11 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
   return {
     name: "meta",
     enabled: true,
+    media,
     needsOpenWindow(m) {
       if (m.kind === "COLLECTION_CONFIRMED" || m.kind === "SHORTAGE_NOTICE" || m.kind === "ANNOUNCEMENT") return !config.templates[m.kind];
+      // The template has a place for the link, so without one the message can only go as free text.
+      if (m.kind === "TIFFIN_ARRIVED") return !config.templates.TIFFIN_ARRIVED || m.link === null;
       return true;
     },
     async send(m) {
@@ -195,6 +251,18 @@ export function createMetaProvider(config: MetaProviderConfig): WhatsAppProvider
       }
       if (m.kind === "FEE_REMINDER" && config.templates.FEE_REMINDER) {
         return message(m.to, template(config.templates.FEE_REMINDER, [safeName(m.studentName), monthLabel(m.month), m.sentence]));
+      }
+      if (m.kind === "TIFFIN_ARRIVED" && m.link && config.templates.TIFFIN_ARRIVED) {
+        return message(m.to, template(config.templates.TIFFIN_ARRIVED, [m.messName, m.mealName ?? "your meal", m.link]));
+      }
+      const interactive = m.kind === "OWNER_INFO" ? interactiveOf(m) : null;
+      if (interactive) {
+        try {
+          return await message(m.to, { type: "interactive", interactive });
+        } catch (err) {
+          // Refused outright (buttons not accepted for this number or phone): the same text goes out without them.
+          if (!(err instanceof WhatsAppSendError) || err.uncertain || err.code !== "PROVIDER_REJECTED") throw err;
+        }
       }
       return message(m.to, { type: "text", text: { body: sessionText(m), preview_url: false } });
     },

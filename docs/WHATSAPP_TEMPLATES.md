@@ -21,11 +21,13 @@ Category `UTILITY`, body only. Language: the value of `WHATSAPP_TEMPLATE_LANGUAG
 | `WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED` | `Hello from {{1}}: your {{2}} for {{3}} was collected at {{4}}. Thank you.` | mess, meal, date, time |
 | `WHATSAPP_TEMPLATE_SHORTAGE_NOTICE` | `Notice from {{1}}: {{2}} on {{3}} has run short ({{4}}). If you have not collected your meal yet, please check with the mess.` | mess, meal, date, items |
 | `WHATSAPP_TEMPLATE_ANNOUNCEMENT` | `Notice from {{1}}: {{2}} Please contact the mess if you have any questions.` | mess, the messwala's message |
+| `WHATSAPP_TEMPLATE_TIFFIN_ARRIVED` (added January 2027) | `Your tiffin has arrived from {{1}} ({{2}}). Confirm it, change your next meal or give feedback on your page: {{3}} This link is only for you and works for 24 hours.` | mess, meal, the student's private link |
 
 The setting holds the template's name, for example `shortage_notice_v1`. The body and variable order must match
 exactly.
 
-- **Automatic submission is incomplete.** Connecting a number submits only the collection and shortage templates. The
+- **Automatic submission is incomplete.** Connecting a number submits only the collection, shortage and tiffin templates. A
+  number that is already connected does not get the tiffin template by itself: create it by hand. The
   announcement template must be created by hand in WhatsApp Manager. A failed submission is silently ignored, so check
   each template's status there.
 - **The announcement template may be refused.** Most of its text is one free-form variable. Meta may reject that, or

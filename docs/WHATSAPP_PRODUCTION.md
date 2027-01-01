@@ -32,7 +32,7 @@ Required for live WhatsApp:
 Optional:
 
 - `WHATSAPP_GRAPH_API_VERSION` (default `v23.0`), `WHATSAPP_TEMPLATE_LANGUAGE` (default `en`)
-- `WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED`, `WHATSAPP_TEMPLATE_SHORTAGE_NOTICE`, `WHATSAPP_TEMPLATE_ANNOUNCEMENT`, `WHATSAPP_TEMPLATE_FEE_REMINDER`: names of **approved** templates; without one, that message type reaches only students who wrote in the last 24 hours
+- `WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED`, `WHATSAPP_TEMPLATE_SHORTAGE_NOTICE`, `WHATSAPP_TEMPLATE_ANNOUNCEMENT`, `WHATSAPP_TEMPLATE_FEE_REMINDER`, `WHATSAPP_TEMPLATE_TIFFIN_ARRIVED`: names of **approved** templates; without one, that message type reaches only students who wrote in the last 24 hours
 - AI: `AI_AGENT_ENABLED` (`true`/`false`, default `false`) and `GEMINI_API_KEY` (required when the flag is `true`), `GEMINI_MODEL`
 
 `WHATSAPP_PROVIDER=mock` is refused in production. Secrets are never logged (covered by tests).

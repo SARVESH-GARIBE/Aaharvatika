@@ -1,3 +1,5 @@
+import { studentLinkPath } from "@aaharvatika/shared";
+import { createStudentLinkService } from "../student-page/student-link.service.js";
 import { createMealRequestService } from "../meal-requests/meal-request.service.js";
 import type { PrismaClient } from "../../config/database.js";
 import type { Prisma } from "../../generated/prisma/client.js";
@@ -46,7 +48,7 @@ interface ClaimedRow {
   id: string;
   mess_id: string;
   member_id: string;
-  kind: "OPT_IN_CONFIRMED" | "MEAL_PASS" | "PASS_UNAVAILABLE" | "COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "STUDENT_INFO" | "ANNOUNCEMENT" | "REQUEST_DECISION" | "FEE_REMINDER";
+  kind: "OPT_IN_CONFIRMED" | "MEAL_PASS" | "PASS_UNAVAILABLE" | "COLLECTION_CONFIRMED" | "SHORTAGE_NOTICE" | "STUDENT_INFO" | "ANNOUNCEMENT" | "REQUEST_DECISION" | "FEE_REMINDER" | "TIFFIN_ARRIVED";
   date: Date | null;
   meal_type_id: string | null;
   detail: string | null;
@@ -58,6 +60,7 @@ interface ClaimedRow {
   info_topic: string | null;
   announcement_id: string | null;
   meal_request_id: string | null;
+  delivery_stop_id: string | null;
   info_lang: string | null;
 }
 
@@ -72,13 +75,22 @@ export interface DispatchResult {
 
 export type DeliveryStatus = "DELIVERED" | "READ" | "FAILED";
 
-export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppProvider | WhatsAppSenders, meals: MealsService, options: MenuTxOptions = {}) {
+/** An arrival message that could not go out for this long is old news: the tiffin has been found or eaten. */
+const TIFFIN_NEWS_MS = 3 * 3_600_000;
+
+export type DispatcherOptions = MenuTxOptions & {
+  /** The web app's public address, for the private link in an arrival message. Without it the message carries no link. */
+  appBaseUrl?: string;
+};
+
+export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppProvider | WhatsAppSenders, meals: MealsService, options: DispatcherOptions = {}) {
   assertClockSeamAllowed(options);
   const senders = asSenders(sender);
   const nowOf = async () => (await readClock(prisma, "UTC", options)).now;
   const closures = createClosureLookup(prisma);
   const requests = createMealRequestService(prisma, options);
   const info = createStudentInfoReader(prisma, options);
+  const pageLinks = createStudentLinkService(prisma);
 
   /** Why a shortage notice must no longer go out, or null: closed, menu withdrawn, or collection over. */
   async function shortageStale(messId: string, date: string, mealTypeId: string, now: Date): Promise<string | null> {
@@ -208,6 +220,17 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
       }
       const who = await prisma.messMember.findFirst({ where: { messId: row.mess_id, id: row.member_id }, select: { displayName: true } });
       message = { kind: "FEE_REMINDER", to, messName: member.mess.name, studentName: who?.displayName ?? "", month, sentence: feeSentence(fee.charged > 0n ? Number(fee.charged) : null, Number(fee.balance)) };
+    } else if (row.kind === "TIFFIN_ARRIVED") {
+      const stop = await prisma.deliveryStop.findFirstOrThrow({ where: { messId: row.mess_id, id: row.delivery_stop_id as string }, select: { status: true, deliveredAt: true, trip: { select: { mealTypeId: true } } } });
+      const stale = stop.status !== "DELIVERED" ? "ALREADY_CONFIRMED" : !stop.deliveredAt || now.getTime() - stop.deliveredAt.getTime() > TIFFIN_NEWS_MS ? "TOO_LATE" : null;
+      if (stale) {
+        await finish(row.id, { status: "CANCELLED", cancelledAt: now, detail: stale });
+        result.cancelled += 1;
+        return;
+      }
+      const meal = stop.trip.mealTypeId ? await prisma.mealType.findFirst({ where: { messId: row.mess_id, id: stop.trip.mealTypeId }, select: { name: true } }) : null;
+      // The secret is made only once it is certain that the message goes out (below).
+      message = { kind: "TIFFIN_ARRIVED", to, messName: member.mess.name, mealName: meal?.name ?? null, link: options.appBaseUrl ?? null };
     } else if (row.kind === "PASS_UNAVAILABLE") {
       message = { kind: "PASS_UNAVAILABLE", to, messName: member.mess.name, reason: row.detail ?? "UNAVAILABLE" };
     } else {
@@ -223,11 +246,16 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
     }
 
     // Business-initiated messages: without a template they need the student's open window.
-    const initiated = row.kind === "REQUEST_DECISION" || message.kind === "COLLECTION_CONFIRMED" || message.kind === "SHORTAGE_NOTICE" || message.kind === "ANNOUNCEMENT";
+    const initiated = row.kind === "REQUEST_DECISION" || message.kind === "COLLECTION_CONFIRMED" || message.kind === "SHORTAGE_NOTICE" || message.kind === "ANNOUNCEMENT" || message.kind === "TIFFIN_ARRIVED";
     if (initiated && provider.needsOpenWindow?.(message) && !(await hasOpenWindow(prisma, row.mess_id, to, await nowOf()))) {
       await finish(row.id, { status: "TEMPLATE_REQUIRED", lastError: "TEMPLATE_REQUIRED" });
       result.templateRequired += 1;
       return;
+    }
+
+    if (message.kind === "TIFFIN_ARRIVED" && options.appBaseUrl) {
+      const { token } = await pageLinks.issue(row.mess_id, row.member_id, now);
+      message = { ...message, link: new URL(studentLinkPath(token), options.appBaseUrl).href };
     }
 
     // From this mark on, a lost worker means delivery is unknown.
@@ -324,7 +352,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
         UPDATE whatsapp_messages m
            SET status = 'SENDING', attempts = m.attempts + 1, last_attempt_at = ${now}::timestamptz, updated_at = ${now}::timestamptz
           FROM due WHERE m.id = due.id
-        RETURNING m.id::text, m.mess_id::text, m.member_id::text, m.kind::text AS kind, m.date, m.meal_type_id::text, m.detail, m.attempts, m.inbound_id::text, m.collection_id::text, m.shortage_id::text, m.info_topic, m.info_page, m.info_lang, m.announcement_id::text, m.meal_request_id::text`;
+        RETURNING m.id::text, m.mess_id::text, m.member_id::text, m.kind::text AS kind, m.date, m.meal_type_id::text, m.detail, m.attempts, m.inbound_id::text, m.collection_id::text, m.shortage_id::text, m.info_topic, m.info_page, m.info_lang, m.announcement_id::text, m.meal_request_id::text, m.delivery_stop_id::text`;
       for (const row of claimed) {
         try {
           await processRow(row, result);

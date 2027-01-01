@@ -116,6 +116,9 @@ async function isScheduled(tx: Tx, messId: string, memberId: string, date: strin
   return rows.some((r) => maskIncludes(r.weekdays, isoWeekday(date)));
 }
 
+/** Work that must stand or fall with a recorded adjustment. */
+export type RecordedAlongside = (tx: Tx, recorded: { id: string; unitPricePaise: number | null }) => Promise<void>;
+
 export function createAdjustmentService(prisma: PrismaClient, options: BillingOptions = {}) {
   async function read(db: Tx | PrismaClient, messId: string, id: string): Promise<MealAdjustmentView> {
     const row = await db.mealAdjustment.findFirst({ where: { messId, id }, select: adjustmentSelect });
@@ -152,7 +155,7 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
       return { timeZone, from, to, items: rows.map(adjustmentView) };
     },
 
-    async record(tenant: TenantContext, input: RecordMealAdjustmentRequest, actor: Actor, dryRun = false): Promise<MealAdjustmentView> {
+    async record(tenant: TenantContext, input: RecordMealAdjustmentRequest, actor: Actor, dryRun = false, alongside?: RecordedAlongside): Promise<MealAdjustmentView> {
       const { messId } = tenant;
       return withBillingTx(prisma, messId, options, async ({ tx, now }) => {
         // Validate the ids before any lock (another mess's ids are simply "not found").
@@ -280,6 +283,7 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
           },
           ipAddress: actor.ipAddress,
         });
+        await alongside?.(tx, { id: row.id, unitPricePaise: unitPricePaise === null ? null : paiseToJson(unitPricePaise) });
         if (options.pause) await options.pause("beforeCommit");
         return read(tx, messId, row.id);
       });
@@ -323,6 +327,8 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
             overrideReason: timeliness === "LATE_OVERRIDE" ? input.overrideReason : null,
           },
         });
+        // An add-on the student ordered ends with its charge, whoever cancelled it: the kitchen must not still see it.
+        await tx.mealRequest.updateMany({ where: { messId, adjustmentId, kind: "ADD_ON", status: "APPROVED" }, data: { status: "CANCELLED", result: "ADD_ON_CANCELLED" } });
         await recordAudit(tx, {
           action: timeliness === "LATE_OVERRIDE" ? "meal_adjustment.cancelled_late" : "meal_adjustment.cancelled",
           actorUserId: actor.userId,
@@ -348,7 +354,26 @@ export function createAdjustmentService(prisma: PrismaClient, options: BillingOp
 
   return {
     ...api,
-    record: (tenant: TenantContext, input: RecordMealAdjustmentRequest, actor: Actor) => api.record(tenant, input, actor),
+    /** `alongside` runs in the same transaction, after the row is written: if it throws, nothing was recorded. */
+    record: (tenant: TenantContext, input: RecordMealAdjustmentRequest, actor: Actor, alongside?: RecordedAlongside) => api.record(tenant, input, actor, false, alongside),
+    /**
+     * Until when an ordinary (not late) change to this meal is accepted. Without billing that is the start of the meal.
+     * null: no change can be made (no service time, or the month is closed).
+     */
+    async changeCutoff(tenant: TenantContext, date: string, mealTypeId: string): Promise<{ cutoffAt: Date | null; billing: boolean }> {
+      return withBillingTx(prisma, tenant.messId, options, async ({ tx }) => {
+        let minutes = 0;
+        let billing = true;
+        try {
+          minutes = (await monthRules(tx, tenant.messId, date)).policy.skipCutoffMinutes;
+        } catch (err) {
+          if (!(err instanceof AppError)) throw err;
+          if (err.code !== "BILLING_NOT_ENABLED") return { cutoffAt: null, billing: true };
+          billing = false;
+        }
+        return { cutoffAt: (await windowAndCutoff(tx, tenant.messId, mealTypeId, date, minutes))?.cutoff_at ?? null, billing };
+      });
+    },
     cancel: (tenant: TenantContext, adjustmentId: string, input: CancelMealAdjustmentRequest, actor: Actor) => api.cancel(tenant, adjustmentId, input, actor),
     /** Whether cancel() would accept this now. Writes nothing. */
     async checkCancel(tenant: TenantContext, adjustmentId: string, input: CancelMealAdjustmentRequest, actor: Actor): Promise<void> {
