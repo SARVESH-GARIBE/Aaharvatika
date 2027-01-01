@@ -592,11 +592,13 @@ written to the mess (`shared/src/contracts/whatsapp/whatsapp-inbox.contract.ts`)
 | `POST …/students/:studentId/whatsapp/opt-out` | `students:manage` | body `{ "confirm": true }`; records the student's request; `409 WHATSAPP_ALREADY_OPTED_OUT` |
 | `GET …/whatsapp/messages?status=&limit=` | `students:view` | `{ deliveryEnabled, summary (7 days by status), messages }`; `status` is a message status or `problems` (failed or not sent) |
 | `GET …/whatsapp/chats` | `students:view` | inbox: `{ items }`, the latest message of each person (up to 100), with the student's name when the number is a student's; `Cache-Control: no-store` |
-| `GET …/whatsapp/chats/:messageId` | `students:view` | `{ chat, messages }`: the latest 200 messages of the person who sent `messageId`, oldest first; `404` for another mess's message |
+| `GET …/whatsapp/chats/:messageId` | `students:view` | `{ chat, messages, reply }`: the latest 200 messages of the person who sent `messageId`, oldest first; `404` for another mess's message |
+| `POST …/whatsapp/chats/:messageId/replies` | `students:manage` | `{ clientId, text }`: sends the text from the mess's number and returns the message with `status` `SENT`, `FAILED` (with `errorCode`) or `UNKNOWN`; the same `clientId` again sends nothing; `409 WHATSAPP_WINDOW_CLOSED` after 24 hours, `409 WHATSAPP_NOT_CONNECTED` |
 
 **Inbox.** Every message sent to a mess's connected number is kept in `whatsapp_chat_messages` for 90 days (hourly
 cleanup). The code in a `LINK`, `JOIN`, `VERIFY` or `LOGIN` message is masked before storing, files (photos, voice notes)
-are not kept, and a messwala's own messages to their assistant are left out. Read-only: no replies yet.
+are not kept, and a messwala's own messages to their assistant are left out.
+Replies are kept in the same table (`direction` `OUT`). Meta's receipts move them to `DELIVERED`, `READ` or `FAILED`. A reply is never retried automatically.
 
 **Opt-in (W1).** The messwala creates a one-time code (8 characters, 48 hours, only its hash stored) and hands it to
 the student in person. The student sends `JOIN <code>` from the enrolled number. The membership is confirmed only if
