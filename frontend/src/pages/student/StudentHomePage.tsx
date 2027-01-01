@@ -27,7 +27,7 @@ export function StudentHomePage() {
       </Frame>
     );
   }
-  if (!me.data) return <Navigate to="/student/sign-in" replace />;
+  if (!me.data) return <Navigate to="/login" replace />;
 
   const memberships = me.data.memberships;
   const asked = params.get("m");

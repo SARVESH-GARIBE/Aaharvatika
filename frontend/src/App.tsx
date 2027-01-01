@@ -88,7 +88,6 @@ const loadMealAdjustmentsPage = () => import("./pages/messwala/billing/Operation
 const MealAdjustmentsPage = lazyPage(loadMealAdjustmentsPage, "MealAdjustmentsPage");
 const SubscriptionsPage = lazyPage(loadMealAdjustmentsPage, "SubscriptionsPage");
 
-const StudentSignInPage = lazyPage(() => import("./pages/student/StudentSignInPage"), "StudentSignInPage");
 const StudentHomePage = lazyPage(() => import("./pages/student/StudentHomePage"), "StudentHomePage");
 const DemoEntryPage = lazyPage(() => import("./pages/demo/DemoEntryPage"), "DemoEntryPage");
 const DemoStudentPage = lazyPage(() => import("./pages/demo/DemoStudentPage"), "DemoStudentPage");
@@ -110,7 +109,8 @@ export function AppRoutes() {
         </Route>
         <Route path="/demo/student" element={<DemoStudentPage />} />
         {/* Students: sign in with a one-time code from their own mess on WhatsApp. A student session opens no staff screen. */}
-        <Route path="/student/sign-in" element={<StudentSignInPage />} />
+        {/* There is no student sign-in (three login roles). An old bookmark goes to the one sign-in page. */}
+        <Route path="/student/sign-in" element={<Navigate to="/login" replace />} />
         <Route path="/student" element={<StudentHomePage />} />
         <Route path="/student/*" element={<Navigate to="/student" replace />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}

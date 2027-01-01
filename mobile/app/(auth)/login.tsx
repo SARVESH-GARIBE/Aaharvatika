@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { loginRequestSchema } from "@aaharvatika/shared";
 import { describeError } from "../../src/lib/errors";
 import { useLogin } from "../../src/auth/auth.hooks";
@@ -36,12 +36,14 @@ export default function LoginScreen() {
         <Card>
           <Field label="Email" placeholder="Email" autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} />
           <Field label="Password" placeholder="Password" reveal autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="password" value={password} onChangeText={setPassword} />
+          <Pressable accessibilityRole="link" accessibilityLabel="Forgot password?" onPress={() => router.push("/forgot-password")} hitSlop={8} style={s.forgot}>
+            <Text style={s.forgotText}>Forgot password?</Text>
+          </Pressable>
           {problem ? <Body tone="error">{problem}</Body> : null}
           {serverProblem ? <Body tone="error">{serverProblem.message}</Body> : null}
           {serverProblem?.requestId ? <Text style={s.ref}>Reference: {serverProblem.requestId}</Text> : null}
           <Button label="Sign in" onPress={submit} busy={login.isPending} />
         </Card>
-        <Button label="I am a student" variant="secondary" onPress={() => router.push("/student-login")} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -51,4 +53,6 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
   content: { flexGrow: 1, justifyContent: "center", padding: space.xl, gap: space.xl },
   ref: { fontSize: 12, color: colors.muted },
+  forgot: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center" },
+  forgotText: { fontSize: 14, fontWeight: "600", color: colors.brand600 },
 });
