@@ -84,6 +84,7 @@ export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>):
       ].join("\n");
     case "STUDENT_INFO":
     case "OWNER_INFO":
+    case "CHAT_REPLY":
       return m.text;
     case "FEE_REMINDER":
       return `Hello ${safeName(m.studentName)}, this is a friendly reminder that your mess fee for ${monthLabel(m.month)} is still pending. ${m.sentence} Please clear your pending balance. Thank you!`;

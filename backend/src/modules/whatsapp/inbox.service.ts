@@ -1,8 +1,22 @@
-import { WHATSAPP_CHAT_RETENTION_DAYS, type WhatsAppChatListResponse, type WhatsAppChatSummary, type WhatsAppChatThreadResponse } from "@aaharvatika/shared";
+import { randomUUID } from "node:crypto";
+import {
+  WHATSAPP_CHAT_RETENTION_DAYS,
+  type SendWhatsAppReplyInput,
+  type WhatsAppChatDirection,
+  type WhatsAppChatListResponse,
+  type WhatsAppChatMessageView,
+  type WhatsAppChatSummary,
+  type WhatsAppChatThreadResponse,
+  type WhatsAppReplyStatus,
+} from "@aaharvatika/shared";
 import type { PrismaClient } from "../../config/database.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
+import type { DeliveryStatus } from "./dispatcher.js";
 import { normalizeSender } from "./domain.js";
+import { WhatsAppSendError } from "./provider.js";
+import type { WhatsAppSenders } from "./senders.js";
+import { SESSION_WINDOW_MS } from "./session-window.js";
 
 export interface ChatInput {
   messId: string;
@@ -23,10 +37,28 @@ interface LatestRow {
   from_name: string | null;
   type: string;
   body: string;
+  direction: string;
   received_at: Date;
 }
 
-export function createInboxService(prisma: PrismaClient, options: { clock?: () => Date } = {}) {
+const view = (m: { id: string; type: string; body: string; direction: string; status: string | null; errorCode: string | null; receivedAt: Date }): WhatsAppChatMessageView => ({
+  id: m.id,
+  type: m.type,
+  body: m.body,
+  direction: m.direction as WhatsAppChatDirection,
+  status: m.status as WhatsAppReplyStatus | null,
+  errorCode: m.errorCode,
+  receivedAt: m.receivedAt.toISOString(),
+});
+
+/** Receipts only move a reply forward: they can arrive twice or out of order. */
+const RECEIPT_FROM: Record<DeliveryStatus, WhatsAppReplyStatus[]> = {
+  DELIVERED: ["SENDING", "SENT", "UNKNOWN"],
+  READ: ["SENDING", "SENT", "UNKNOWN", "DELIVERED"],
+  FAILED: ["SENDING", "SENT", "UNKNOWN"],
+};
+
+export function createInboxService(prisma: PrismaClient, options: { clock?: () => Date; senders?: WhatsAppSenders } = {}) {
   const now = () => options.clock?.() ?? new Date();
 
   /** The students of this mess among these numbers. */
@@ -47,8 +79,22 @@ export function createInboxService(prisma: PrismaClient, options: { clock?: () =
       name: known.get(r.from_phone)?.name ?? r.from_name,
       lastType: r.type,
       lastBody: r.body,
+      lastDirection: r.direction as WhatsAppChatDirection,
       lastAt: r.received_at.toISOString(),
     }));
+  }
+
+  /** Until when this person may be sent typed text; null when the 24 hours are over. */
+  async function windowEnd(messId: string, phone: string): Promise<Date | null> {
+    const last = await prisma.whatsAppChatMessage.findFirst({ where: { messId, fromPhone: phone, direction: "IN" }, orderBy: { receivedAt: "desc" }, select: { receivedAt: true } });
+    const end = last ? new Date(last.receivedAt.getTime() + SESSION_WINDOW_MS) : null;
+    return end && end > now() ? end : null;
+  }
+
+  async function anchorPhone(messId: string, messageId: string): Promise<string> {
+    const anchor = await prisma.whatsAppChatMessage.findFirst({ where: { id: messageId, messId }, select: { fromPhone: true } });
+    if (!anchor) throw AppError.notFound("Chat not found");
+    return anchor.fromPhone;
   }
 
   return {
@@ -72,8 +118,9 @@ export function createInboxService(prisma: PrismaClient, options: { clock?: () =
     async chats(tenant: TenantContext): Promise<WhatsAppChatListResponse> {
       const rows = await prisma.$queryRaw<LatestRow[]>`
         SELECT * FROM (
-          SELECT DISTINCT ON (from_phone) id::text, from_phone, from_name, type, body, received_at
-          FROM whatsapp_chat_messages WHERE mess_id = ${tenant.messId}::uuid
+          SELECT DISTINCT ON (from_phone) id::text, from_phone, type, body, direction, received_at,
+            (SELECT n.from_name FROM whatsapp_chat_messages n WHERE n.mess_id = m.mess_id AND n.from_phone = m.from_phone AND n.from_name IS NOT NULL ORDER BY n.received_at DESC LIMIT 1) AS from_name
+          FROM whatsapp_chat_messages m WHERE mess_id = ${tenant.messId}::uuid AND status IS DISTINCT FROM 'FAILED'
           ORDER BY from_phone, received_at DESC, id DESC
         ) latest ORDER BY received_at DESC LIMIT 100`;
       return { items: await summaries(tenant.messId, rows) };
@@ -81,12 +128,64 @@ export function createInboxService(prisma: PrismaClient, options: { clock?: () =
 
     /** The conversation the given message belongs to. */
     async thread(tenant: TenantContext, messageId: string): Promise<WhatsAppChatThreadResponse> {
-      const anchor = await prisma.whatsAppChatMessage.findFirst({ where: { id: messageId, messId: tenant.messId }, select: { fromPhone: true } });
-      if (!anchor) throw AppError.notFound("Chat not found");
-      const rows = await prisma.whatsAppChatMessage.findMany({ where: { messId: tenant.messId, fromPhone: anchor.fromPhone }, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], take: 200 });
+      const phone = await anchorPhone(tenant.messId, messageId);
+      const rows = await prisma.whatsAppChatMessage.findMany({ where: { messId: tenant.messId, fromPhone: phone }, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], take: 200 });
       const latest = rows[0]!;
-      const [chat] = await summaries(tenant.messId, [{ id: latest.id, from_phone: latest.fromPhone, from_name: latest.fromName, type: latest.type, body: latest.body, received_at: latest.receivedAt }]);
-      return { chat: chat!, messages: rows.reverse().map((m) => ({ id: m.id, type: m.type, body: m.body, receivedAt: m.receivedAt.toISOString() })) };
+      const fromName = rows.find((m) => m.fromName)?.fromName ?? null;
+      const [chat] = await summaries(tenant.messId, [{ id: latest.id, from_phone: phone, from_name: fromName, type: latest.type, body: latest.body, direction: latest.direction, received_at: latest.receivedAt }]);
+      const until = await windowEnd(tenant.messId, phone);
+      const connected = (await options.senders?.forMess(tenant.messId)) != null;
+      return {
+        chat: chat!,
+        messages: rows.reverse().map(view),
+        reply: { blocked: !connected ? "NOT_CONNECTED" : until ? null : "WINDOW_CLOSED", until: until?.toISOString() ?? null },
+      };
+    },
+
+    /**
+     * Sends the messwala's own words to the person in that conversation, from the mess's number. The reply is saved
+     * before it is sent: the same `clientId` again returns the saved one and sends nothing. A reply is never retried
+     * automatically; a refusal is returned as a FAILED message.
+     */
+    async reply(tenant: TenantContext, userId: string, messageId: string, input: SendWhatsAppReplyInput): Promise<WhatsAppChatMessageView> {
+      const messId = tenant.messId;
+      const phone = await anchorPhone(messId, messageId);
+      const same = { messId_clientId: { messId, clientId: input.clientId } };
+      const earlier = await prisma.whatsAppChatMessage.findUnique({ where: same });
+      if (earlier) return view(earlier);
+      if (!(await windowEnd(messId, phone))) throw AppError.conflict("WHATSAPP_WINDOW_CLOSED", "WhatsApp allows a reply only within 24 hours of their last message");
+      const provider = await options.senders?.forMess(messId);
+      if (!provider) throw AppError.conflict("WHATSAPP_NOT_CONNECTED", "This mess's WhatsApp number is not connected");
+
+      const created = await prisma.whatsAppChatMessage.createMany({
+        data: [{ messId, providerMessageId: `pending:${randomUUID()}`, fromPhone: phone, type: "text", body: input.text, direction: "OUT", status: "SENDING", clientId: input.clientId, sentById: userId, receivedAt: now() }],
+        skipDuplicates: true,
+      });
+      if (created.count === 0) return view(await prisma.whatsAppChatMessage.findUniqueOrThrow({ where: same }));
+
+      try {
+        const { providerMessageId } = await provider.send({ kind: "CHAT_REPLY", to: phone, text: input.text }, input.clientId);
+        return view(await prisma.whatsAppChatMessage.update({ where: same, data: { providerMessageId, status: "SENT" } }));
+      } catch (err) {
+        const known = err instanceof WhatsAppSendError ? err : null;
+        if (known?.code === "PROVIDER_AUTH_FAILED") await options.senders?.authFailed?.(messId);
+        const uncertain = known === null || known.uncertain;
+        return view(await prisma.whatsAppChatMessage.update({ where: same, data: { status: uncertain ? "UNKNOWN" : "FAILED", errorCode: known?.code ?? "PROVIDER_UNAVAILABLE" } }));
+      }
+    },
+
+    /** Whether a delivery receipt is about one of these replies. */
+    async knows(providerMessageId: string): Promise<boolean> {
+      return (await prisma.whatsAppChatMessage.count({ where: { providerMessageId, direction: "OUT" } })) > 0;
+    },
+
+    /** Meta's delivery, read and failure receipts for replies. */
+    async recordStatus(input: { providerMessageId: string; status: DeliveryStatus; errorCode?: string }): Promise<boolean> {
+      const { count } = await prisma.whatsAppChatMessage.updateMany({
+        where: { providerMessageId: input.providerMessageId, direction: "OUT", status: { in: RECEIPT_FROM[input.status] } },
+        data: { status: input.status, errorCode: input.status === "FAILED" ? (input.errorCode ?? "PROVIDER_FAILED") : null },
+      });
+      return count > 0;
     },
 
     /** Deletes messages past the retention period. */

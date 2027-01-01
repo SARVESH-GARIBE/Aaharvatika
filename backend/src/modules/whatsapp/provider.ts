@@ -36,7 +36,9 @@ export type OutboundMessage =
   /** A messwala-confirmed fee reminder. `sentence` carries the amounts, built from the live ledger at send time. */
   | { kind: "FEE_REMINDER"; to: string; messName: string; studentName: string; month: string; sentence: string }
   /** A reply to a linked messwala's own question (Phase 2A): the text is built at send time and is never stored. */
-  | { kind: "OWNER_INFO"; to: string; text: string };
+  | { kind: "OWNER_INFO"; to: string; text: string }
+  /** What the messwala typed in the inbox, sent exactly as written. */
+  | { kind: "CHAT_REPLY"; to: string; text: string };
 
 export interface WhatsAppProvider {
   readonly name: "disabled" | "mock" | "meta";
