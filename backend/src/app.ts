@@ -243,14 +243,15 @@ export function createApp(deps: AppDependencies): Express {
   // Order matters: logging first so every request (even rejected ones) gets an ID.
   app.use(requestLogger(deps.logger));
   app.use(helmet());
-  const inboxService = createInboxService(prisma);
+  // Replies go out from the mess's own connected number; without one the inbox is read-only.
+  const inboxService = createInboxService(prisma, config.whatsappSignup ? { senders: connections.senders() } : {});
   // The Meta webhook reads its RAW body (signature) and is not JSON-gated or session-authenticated, so it comes first.
   if (config.whatsappWebhook) {
     const receipts = combineReceipts(
       createWhatsAppDispatcher(prisma, createDisabledProvider(), mealsService),
       createOwnerDispatcher(prisma, createDisabledProvider()),
     );
-    const allReceipts = combineReceipts(receipts, agentQueue);
+    const allReceipts = combineReceipts(combineReceipts(receipts, inboxService), agentQueue);
     app.use(
       "/api/v1/whatsapp/webhook",
       whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService, joinService, agentQueue), inbox: inboxService, receipts: allReceipts,logger: deps.logger }),

@@ -1,5 +1,6 @@
+import type { SendWhatsAppReplyInput } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createWhatsAppInvite, getStudentWhatsApp, getWhatsAppChat, listWhatsAppChats, listWhatsAppMessages, recordWhatsAppOptOut, revokeWhatsAppInvite } from "./whatsapp.api";
+import { createWhatsAppInvite, getStudentWhatsApp, getWhatsAppChat, listWhatsAppChats, listWhatsAppMessages, recordWhatsAppOptOut, revokeWhatsAppInvite, sendWhatsAppReply } from "./whatsapp.api";
 
 /** Every key starts with the mess id (one mess's data is never served for another). */
 export const whatsappKeys = {
@@ -27,6 +28,12 @@ export const useWhatsAppChats = (messId: string) =>
 
 export const useWhatsAppChat = (messId: string, messageId: string | null) =>
   useQuery({ queryKey: whatsappKeys.chat(messId, messageId ?? ""), queryFn: ({ signal }) => getWhatsAppChat(messId, messageId!, signal), refetchInterval: INBOX_REFRESH_MS, enabled: messageId !== null });
+
+export function useWhatsAppReply(messId: string, messageId: string) {
+  const qc = useQueryClient();
+  // Refreshed after a failure too: the reply may have been saved even though the answer was lost.
+  return useMutation({ mutationFn: (body: SendWhatsAppReplyInput) => sendWhatsAppReply(messId, messageId, body), onSettled: () => qc.invalidateQueries({ queryKey: whatsappKeys.chats(messId) }) });
+}
 
 export function useWhatsAppActions(messId: string, studentId: string) {
   const qc = useQueryClient();

@@ -47,7 +47,9 @@ export type OutboundMessage =
       choices?: readonly string[];
       /** The confirmation code of a change: shown as a Confirm and a Cancel button. */
       confirm?: string;
-    };
+    }
+  /** What the messwala typed in the inbox, sent exactly as written. */
+  | { kind: "CHAT_REPLY"; to: string; text: string };
 
 /** Starts the id of a button we made; the rest is what tapping it says. */
 export const SAY = "say:";

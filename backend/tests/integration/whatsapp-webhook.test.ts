@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { createTokenCipher } from "../../src/modules/whatsapp/connection-cipher.js";
 import { createMealsService } from "../../src/modules/meals/meals.service.js";
 import { createWhatsAppDispatcher } from "../../src/modules/whatsapp/dispatcher.js";
 import { createInboxService } from "../../src/modules/whatsapp/inbox.service.js";
@@ -10,7 +11,7 @@ import { createWhatsAppService } from "../../src/modules/whatsapp/whatsapp.servi
 import { buildTestApp } from "../helpers/app.js";
 import { as, at, buildWorld, day, publishRange, type World } from "../helpers/billing-engine.js";
 import { createTestPrisma } from "../helpers/db.js";
-import { connectNumber } from "../helpers/whatsapp-connection.js";
+import { connectNumber, TEST_TOKEN_KEYS } from "../helpers/whatsapp-connection.js";
 import { accepted, fakeFetch, json, metaError, text, type FetchCall } from "../helpers/fake-fetch.js";
 
 /**
@@ -163,6 +164,63 @@ describe("the inbox", () => {
     expect(thread.body.messages.map((m: { body: string }) => m.body)).toEqual(["is lunch ready?", "JOIN ••••"]);
     expect((await as(w.server, w.kitchen).get(`${base()}/whatsapp/chats`)).status).toBe(403);
     expect((await boss().get(`${base()}/whatsapp/chats/00000000-0000-7000-8000-000000000000`)).status).toBe(404);
+  });
+
+  /** The app with the numbers' tokens readable, so it can send, and Meta faked. */
+  const owner = () => as(hook.app, w.boss);
+  const replying = async (...responders: Parameters<typeof fakeFetch>) => {
+    const meta = fakeFetch(...responders);
+    hook = buildTestApp({
+      prisma,
+      config: {
+        whatsappWebhook: { appSecret: APP_SECRET, verifyToken: VERIFY_TOKEN },
+        whatsappSignup: { appId: "999999", appSecret: APP_SECRET, configId: "888888", graphVersion: "v23.0", cipher: createTokenCipher(TEST_TOKEN_KEYS), fetch: meta.fetch },
+      },
+    });
+    await send(from(ASHA, "is lunch ready?", "wamid.Q-1", "ash"));
+    const id = (await owner().get(`${base()}/whatsapp/chats`)).body.items[0].id as string;
+    return { meta, id, url: `${base()}/whatsapp/chats/${id}/replies` };
+  };
+  const words = (text: string, clientId = "11111111-1111-4111-8111-111111111111") => ({ clientId, text });
+
+  it("sends the messwala's words from the mess's number, once, and follows the receipts", async () => {
+    await enroll("Asha", ASHA);
+    const { meta, id, url } = await replying(accepted("wamid.R-1"));
+    const res = await owner().post(url, words("  Yes, till 2 pm  "));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ direction: "OUT", status: "SENT", body: "Yes, till 2 pm" });
+    expect((await owner().post(url, words("Yes, till 2 pm"))).body.id).toBe(res.body.id);
+    expect(meta.calls).toHaveLength(1);
+    expect(meta.calls[0]!.url).toContain(`/${PHONE_ID}/messages`);
+    expect(JSON.parse(meta.calls[0]!.init.body as string)).toMatchObject({ to: digits(ASHA), type: "text", text: { body: "Yes, till 2 pm" } });
+
+    const now = Math.floor(Date.now() / 1000);
+    expect((await send(payload({ statuses: [status("wamid.R-1", "read", now)] }))).status).toBe(200);
+    expect((await send(payload({ statuses: [status("wamid.R-1", "delivered", now)] }))).status).toBe(200);
+    const thread = (await owner().get(`${base()}/whatsapp/chats/${id}`)).body;
+    expect(thread.messages.map((m: { direction: string; status: string | null }) => [m.direction, m.status])).toEqual([["IN", null], ["OUT", "READ"]]);
+    expect(thread.reply).toEqual({ blocked: null, until: expect.any(String) });
+    expect((await owner().get(`${base()}/whatsapp/chats`)).body.items).toMatchObject([{ name: "Asha", lastBody: "Yes, till 2 pm", lastDirection: "OUT" }]);
+  });
+
+  it("keeps a refused reply as not sent, and an unanswered one as unknown", async () => {
+    const { url } = await replying(metaError(131030), text("down", 502));
+    expect((await owner().post(url, words("hello"))).body).toMatchObject({ status: "FAILED", errorCode: "INVALID_RECIPIENT" });
+    expect((await owner().get(`${base()}/whatsapp/chats`)).body.items[0]).toMatchObject({ lastBody: "is lunch ready?" });
+    expect((await owner().post(url, words("hello", "22222222-2222-4222-8222-222222222222"))).body).toMatchObject({ status: "UNKNOWN" });
+  });
+
+  it("sends nothing after 24 hours, for someone else, or for an empty message", async () => {
+    const { meta, id, url } = await replying(accepted("wamid.R-2"));
+    expect((await as(hook.app, w.kitchen).post(url, words("hi"))).status).toBe(403);
+    expect((await owner().post(url, words("   "))).status).toBe(400);
+    expect((await owner().post(`${base()}/whatsapp/chats/00000000-0000-7000-8000-000000000000/replies`, words("hi"))).status).toBe(404);
+    await prisma.whatsAppChatMessage.updateMany({ data: { receivedAt: new Date(Date.now() - 25 * 3_600_000) } });
+    const late = await owner().post(url, words("hi"));
+    expect(late.status).toBe(409);
+    expect(late.body.error.code).toBe("WHATSAPP_WINDOW_CLOSED");
+    expect((await owner().get(`${base()}/whatsapp/chats/${id}`)).body.reply).toEqual({ blocked: "WINDOW_CLOSED", until: null });
+    expect(meta.calls).toHaveLength(0);
   });
 
   it("keeps a message for 90 days, then deletes it", async () => {

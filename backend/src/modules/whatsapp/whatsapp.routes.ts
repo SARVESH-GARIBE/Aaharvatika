@@ -1,4 +1,4 @@
-import { listWhatsAppMessagesQuerySchema, PERMISSIONS, recordWhatsAppOptOutSchema, studentParamsSchema } from "@aaharvatika/shared";
+import { listWhatsAppMessagesQuerySchema, PERMISSIONS, recordWhatsAppOptOutSchema, sendWhatsAppReplySchema, studentParamsSchema } from "@aaharvatika/shared";
 import { Router, type Request } from "express";
 import { z } from "zod";
 import type { PrismaClient } from "../../config/database.js";
@@ -28,6 +28,7 @@ const actorOf = (req: Request) => ({ userId: authOf(req).userId, ipAddress: req.
  * GET  /:messId/whatsapp/messages?status=&limit=             delivery list and 7-day summary          [view]   → 200
  * GET  /:messId/whatsapp/chats                              inbox: latest message of each person      [view]   → 200
  * GET  /:messId/whatsapp/chats/:messageId                   that person's conversation                [view]   → 200
+ * POST /:messId/whatsapp/chats/:messageId/replies           { clientId, text } send a typed reply       [manage] → 200
  *
  * Incoming messages arrive through webhook.ts.
  */
@@ -51,6 +52,12 @@ export function whatsappRouter(prisma: PrismaClient, service: WhatsAppService, i
     if (!id.success) throw AppError.notFound("Chat not found");
     res.set("Cache-Control", "no-store");
     res.json(await inbox.thread(tenantOf(req), id.data));
+  });
+
+  router.post("/:messId/whatsapp/chats/:messageId/replies", manage, async (req, res) => {
+    const id = z.uuid().safeParse(req.params["messageId"]);
+    if (!id.success) throw AppError.notFound("Chat not found");
+    res.json(await inbox.reply(tenantOf(req), authOf(req).userId, id.data, validate(sendWhatsAppReplySchema, req.body)));
   });
 
   router.get("/:messId/students/:studentId/whatsapp", view,async (req, res) => {
