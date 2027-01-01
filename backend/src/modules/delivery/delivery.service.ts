@@ -18,6 +18,7 @@ import type { PrismaClient } from "../../config/database.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import type { TenantContext } from "../../shared/http/request-context.js";
+import { canReceiveWhatsApp } from "../students/eligibility.js";
 import { recordAudit } from "../audit/audit.service.js";
 import type { Actor } from "../mess/mess.service.js";
 
@@ -369,6 +370,11 @@ export function createDeliveryService(prisma: PrismaClient, options: { clock?: (
           const s = await tx.deliveryStop.findFirst({ where: { id: stopId, tripId, messId: tenant.messId }, select: { id: true } });
           if (!s) throw NOT_FOUND("Stop");
           throw STATE("This stop is already delivered or cancelled");
+        }
+        // "Your tiffin has arrived", once per delivery, to a student who takes WhatsApp messages. Checked again when sent.
+        const stop = await tx.deliveryStop.findUniqueOrThrow({ where: { id: stopId }, select: { memberId: true, member: { select: { role: true, deactivatedAt: true, wrongNumberAt: true, whatsappConfirmedAt: true, whatsappOptedOutAt: true } } } });
+        if (canReceiveWhatsApp(stop.member)) {
+          await tx.whatsAppMessage.createMany({ data: [{ messId: tenant.messId, memberId: stop.memberId, kind: "TIFFIN_ARRIVED", deliveryStopId: stopId, dedupeKey: `tiffin:${stopId}` }], skipDuplicates: true });
         }
         await recordAudit(tx, { action: "delivery_stop.delivered", actorUserId: actor.userId, messId: tenant.messId, targetType: "delivery_stop", targetId: stopId, ipAddress: actor.ipAddress });
       });

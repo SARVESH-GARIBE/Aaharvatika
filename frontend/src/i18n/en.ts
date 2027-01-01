@@ -20,6 +20,7 @@ export const en = {
   "nav.menuTemplates": "Menu templates",
   "nav.closures": "Closures and holidays",
   "nav.collections": "Meal collections",
+  "nav.studentPage": "Student page",
   "nav.join": "Student joining",
   "nav.announcements": "Notify students",
   "nav.mealRequests": "Meal requests",

@@ -11,7 +11,7 @@ import type { LedgerEntryView } from "./ledger.contract.js";
 export const MEAL_ADJUSTMENT_KINDS = ["SKIP", "EXTRA_ITEM", "ITEM_REDUCTION", "EXTRA_MEAL", "GUEST_MEAL"] as const;
 export type MealAdjustmentKind = (typeof MEAL_ADJUSTMENT_KINDS)[number];
 /** How the request reached the messwala (informational). `WHATSAPP_FLOW` arrives with track W. */
-export const ADJUSTMENT_REQUEST_CHANNELS = ["IN_PERSON", "PHONE", "WHATSAPP_MESSAGE", "MESSWALA_INITIATED"] as const;
+export const ADJUSTMENT_REQUEST_CHANNELS = ["IN_PERSON", "PHONE", "WHATSAPP_MESSAGE", "MESSWALA_INITIATED", "STUDENT_PAGE"] as const;
 export type AdjustmentRequestChannel = (typeof ADJUSTMENT_REQUEST_CHANNELS)[number];
 export type AdjustmentTimeliness = "ON_TIME" | "LATE_OVERRIDE" | "AFTER_SERVICE";
 export const MAX_ADJUSTMENT_QUANTITY = 20;

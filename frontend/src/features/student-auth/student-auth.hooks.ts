@@ -1,6 +1,6 @@
 import type { StudentLoginRequest } from "@aaharvatika/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchStudentMe, studentLogin } from "./student-auth.api";
+import { fetchStudentMe, openStudentLink, studentLogin } from "./student-auth.api";
 
 export const STUDENT_ME_KEY = ["student", "me"] as const;
 
@@ -14,6 +14,18 @@ export function useStudentLogin() {
     onSuccess: (session) => {
       client.clear();
       client.setQueryData(STUDENT_ME_KEY, session);
+    },
+  });
+}
+
+/** The private link of an arrival message signs in like a code does: from an empty cache, and it is stored nowhere. */
+export function useStudentLink() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (token: string) => openStudentLink(token),
+    onSuccess: ({ memberships }) => {
+      client.clear();
+      client.setQueryData(STUDENT_ME_KEY, { memberships });
     },
   });
 }

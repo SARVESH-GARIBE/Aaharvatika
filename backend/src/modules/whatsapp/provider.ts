@@ -35,10 +35,24 @@ export type OutboundMessage =
   | { kind: "STUDENT_INFO"; to: string; messName: string; text: string }
   /** A messwala-confirmed fee reminder. `sentence` carries the amounts, built from the live ledger at send time. */
   | { kind: "FEE_REMINDER"; to: string; messName: string; studentName: string; month: string; sentence: string }
+  /** The student's tiffin was delivered. `link` opens that student's own page: never stored or logged. */
+  | { kind: "TIFFIN_ARRIVED"; to: string; messName: string; mealName: string | null; link: string | null }
   /** A reply to a linked messwala's own question (Phase 2A): the text is built at send time and is never stored. */
-  | { kind: "OWNER_INFO"; to: string; text: string }
+  | {
+      kind: "OWNER_INFO";
+      to: string;
+      /** Complete on its own: whatever a button offers can also be typed. */
+      text: string;
+      /** Possible answers, shown as buttons or a list when WhatsApp can (at most ten, short). */
+      choices?: readonly string[];
+      /** The confirmation code of a change: shown as a Confirm and a Cancel button. */
+      confirm?: string;
+    }
   /** What the messwala typed in the inbox, sent exactly as written. */
   | { kind: "CHAT_REPLY"; to: string; text: string };
+
+/** Starts the id of a button we made; the rest is what tapping it says. */
+export const SAY = "say:";
 
 export interface WhatsAppProvider {
   readonly name: "disabled" | "mock" | "meta";
@@ -48,6 +62,8 @@ export interface WhatsAppProvider {
   needsOpenWindow?(message: OutboundMessage): boolean;
   /** `idempotencyKey` is stable per message attempt. */
   send(message: OutboundMessage, idempotencyKey: string): Promise<{ providerMessageId: string }>;
+  /** Downloads a picture someone sent to this number. */
+  media?(id: string): Promise<{ mimeType: string; data: Buffer }>;
 }
 
 /**
@@ -82,16 +98,24 @@ export interface MockWhatsAppProvider extends WhatsAppProvider {
   needsOpenWindow?: (message: OutboundMessage) => boolean;
   /** Make the next sends fail with these errors, one per send. */
   failNext(...errors: WhatsAppSendError[]): void;
+  /** Pictures `media` answers with, by id. */
+  readonly pictures: Map<string, { mimeType: string; data: Buffer }>;
 }
 
 export function createMockProvider(): MockWhatsAppProvider {
   if (process.env["NODE_ENV"] === "production") throw new Error("The mock WhatsApp provider cannot be used in production");
   const failures: WhatsAppSendError[] = [];
   const sent: MockWhatsAppProvider["sent"] = [];
+  const pictures: MockWhatsAppProvider["pictures"] = new Map();
   return {
     name: "mock",
     enabled: true,
     sent,
+    pictures,
+    media: (id) => {
+      const found = pictures.get(id);
+      return found ? Promise.resolve(found) : Promise.reject(new WhatsAppSendError("MEDIA_UNAVAILABLE", false));
+    },
     failNext: (...errors) => void failures.push(...errors),
     send: (message, idempotencyKey) => {
       const failure = failures.shift();

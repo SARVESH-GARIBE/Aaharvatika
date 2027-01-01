@@ -15,13 +15,14 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { createShortageReportService } from "../shortage-reports/shortage-report.service.js";
 import { createOwnerOperations } from "../agents/owner-operations.js";
+import type { OwnerToolOptions } from "../agents/owner-tools/context.js";
 import { recordAudit } from "../audit/audit.service.js";
 import { addDays } from "../menus/domain/calendar.js";
 import { toDbDate } from "../menus/menu-read.js";
 import { recordSelfCheckout, recordSelfPresent } from "../attendance/attendance.service.js";
 import { readMessToday } from "../billing/billing-tx.js";
 import { whatsAppEligibleWhere } from "../students/eligibility.js";
-import { assertClockSeamAllowed, isLockTimeout, readClock, type MenuTxOptions } from "../menus/menu-tx.js";
+import { assertClockSeamAllowed, isLockTimeout, readClock } from "../menus/menu-tx.js";
 import { formatInviteCode, hashSender, newInviteCode, normalizeInviteCode, normalizeSender, WHATSAPP_JOIN_FAILURES_PER_HOUR } from "./domain.js";
 import { createInventoryService } from "../inventory/inventory.service.js";
 import { createShortageService } from "../shortages/shortage.service.js";
@@ -29,7 +30,7 @@ import { actionParam, loadOwnerAccesses, WHATSAPP_OWNER_ACTION_TTL_MINUTES, load
 import { isStudentOnlyCommand, parseOwnerCommand, parsePartnerCommand, parseReportBody, parseStaffCommand, type OwnerCommand, type PartnerCommand, type StaffCommand } from "./owner-intents.js";
 import { createDeliveryService } from "../delivery/delivery.service.js";
 import type { OwnerIntentResolver } from "./intent-model.js";
-import { resolveDelivery, type DeliveryFlag, type InboundMessage } from "./whatsapp.service.js";
+import { resolveDelivery, type InboundMessage } from "./whatsapp.service.js";
 
 /**
  * The messwala's WhatsApp assistant, LINKING a number to a messwala account, questions (Phase 2A) and confirmed changes (Phase 2B).
@@ -131,7 +132,7 @@ async function scopedAccesses(db: Parameters<typeof loadOwnerAccesses>[0], userI
   return scope ? all.filter((a) => a.messId === scope) : all;
 }
 
-export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions & { deliveryEnabled?: DeliveryFlag; intentResolver?: OwnerIntentResolver } = {}) {
+export function createOwnerService(prisma: PrismaClient, options: OwnerToolOptions & { intentResolver?: OwnerIntentResolver } = {}) {
   assertClockSeamAllowed(options);
   const shortages = createShortageService(prisma, options);
   const inventory = createInventoryService(prisma, options);
@@ -690,7 +691,7 @@ export function createOwnerService(prisma: PrismaClient, options: MenuTxOptions 
     } catch (err) {
       const code = err instanceof AppError ? err.code : "FAILED";
       result = /^[A-Z_]{3,40}$/.test(code) ? code : "FAILED";
-      if (result === "NOT_FOUND") result = e.kind === "STOCK_USAGE" ? "ITEM_NOT_FOUND" : "SHORTAGE_NOT_FOUND";
+      if (result === "NOT_FOUND") result = e.kind === "STOCK_USAGE" ? "ITEM_NOT_FOUND" : e.kind.startsWith("SHORTAGE_") ? "SHORTAGE_NOT_FOUND" : result;
       if (result === "INSUFFICIENT_STOCK" || result === "STOCK_INSUFFICIENT") result = "INSUFFICIENT_STOCK";
     }
     await inTx(async (tx, now) => {

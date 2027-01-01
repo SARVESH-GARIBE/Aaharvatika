@@ -1,10 +1,12 @@
 import { studentLoginRequestSchema } from "@aaharvatika/shared";
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { Alert } from "../../components/ui/Alert";
 import { Button } from "../../components/ui/Button";
 import { LogoMark } from "../../components/ui/icons";
-import { fieldErrorClass, hintClass, inputClass, labelClass } from "../../components/ui/styles";
+import { buttonClass, fieldErrorClass, hintClass, inputClass, labelClass } from "../../components/ui/styles";
+import { getStudentPageInfo } from "../../features/student-page/student-page.api";
 import { useStudentLogin, useStudentMe } from "../../features/student-auth/student-auth.hooks";
 import { describeError } from "../../lib/errors";
 
@@ -17,7 +19,13 @@ export function StudentSignInPage() {
   const [code, setCode] = useState("");
   const [errors, setErrors] = useState<{ phone?: string; code?: string }>({});
 
-  if (me.data) return <Navigate to="/student" replace />;
+  // Scanned from the wall of a mess: it is named here, and its page opens after signing in.
+  const [params] = useSearchParams();
+  const messId = params.get("mess");
+  const home = messId ? `/student?mess=${encodeURIComponent(messId)}` : "/student";
+  const mess = useQuery({ queryKey: ["public", "student-page", messId], queryFn: ({ signal }) => getStudentPageInfo(messId!, signal), enabled: messId !== null, retry: false });
+
+  if (me.data) return <Navigate to={home} replace />;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -36,7 +44,7 @@ export function StudentSignInPage() {
     }
     setErrors({});
     login.mutate(parsed.data, {
-      onSuccess: () => void navigate("/student", { replace: true }),
+      onSuccess: () => void navigate(home, { replace: true }),
       onError: () => setCode(""),
     });
   }
@@ -57,6 +65,7 @@ export function StudentSignInPage() {
         <form onSubmit={submit} noValidate className="mt-8 space-y-5 rounded-2xl border border-[#efe6da] bg-white p-5 shadow-card" aria-label="Student sign in">
           <div>
             <h1 className="text-xl font-semibold">Student sign in</h1>
+            {mess.data ? <p className="mt-1 font-medium">{mess.data.messName}</p> : null}
             <p className="mt-1 text-sm text-stone-600">No password needed. Get a one-time code on WhatsApp.</p>
           </div>
 
@@ -65,6 +74,7 @@ export function StudentSignInPage() {
             <li><strong>2.</strong> Send the word <strong>LOGIN</strong>.</li>
             <li><strong>3.</strong> The reply has a 6-digit code. Enter it below. It works once, for 10 minutes.</li>
           </ol>
+          {mess.data?.whatsappUrl ? <a href={mess.data.whatsappUrl} target="_blank" rel="noreferrer" className={`${buttonClass("secondary", "md")} w-full justify-center`}>Get the code on WhatsApp</a> : null}
 
           {failure ? (
             <Alert tone="error">

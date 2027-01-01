@@ -52,7 +52,7 @@ export function MealRequestsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Meal requests" description="Changes students ask for over WhatsApp. Approving does not charge anything." />
+      <PageHeader title="Meal requests" description="Changes students ask for on WhatsApp or their own page. Approving does not charge anything; extra items they add are charged at your price." />
       {failed ? <Alert tone="error">{describeError(failed).message}</Alert> : null}
 
       <section aria-label="Student requests" className="space-y-3">
@@ -62,6 +62,7 @@ export function MealRequestsPage() {
             <li key={r.id} aria-label={`${r.studentName}: ${r.request ?? ""}`} className="rounded-xl border border-line bg-white p-4 shadow-card">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="flex-1 font-medium text-charcoal">{`${r.studentName}: ${r.request ?? ""}`}</p>
+                {r.kind === "ADD_ON" ? <Badge tone="neutral">Extra item</Badge> : null}
                 {r.kind === "ALTERNATIVE" ? <Badge tone="neutral">Pre-approved option</Badge> : null}
                 <Badge tone={STATUS[r.status as keyof typeof STATUS].tone}>{STATUS[r.status as keyof typeof STATUS].label}</Badge>
               </div>

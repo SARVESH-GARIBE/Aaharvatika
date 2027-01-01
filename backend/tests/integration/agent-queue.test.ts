@@ -366,7 +366,8 @@ describe("limits", () => {
   it("limits a whole mess, holds under simultaneous messages, and leaves other messes alone", async () => {
     const { say } = setup(sensible, { limits: { perMessPerDay: 2 } });
     const results = await Promise.all([say(RAVI, "money a"), say(PRIYA, "money b"), say(BOSS, "how are we doing"), say(RAVI, "money c")]);
-    expect(results.filter((r) => r.outcome === "AGENT_QUEUED")).toHaveLength(2);
+    expect(results[2]!.outcome).toBe("AGENT_QUEUED"); // the messwala has limits of their own
+    expect(results.filter((_, i) => i !== 2).filter((r) => r.outcome === "AGENT_QUEUED")).toHaveLength(2);
     expect((await say(BINA, "money", w.messB)).outcome).toBe("AGENT_QUEUED");
   });
 
@@ -376,7 +377,12 @@ describe("limits", () => {
     await run();
     expect(await prisma.assistantUsage.findMany()).toMatchObject([{ messId: w.messA, requests: 1, inputTokens: 10, outputTokens: 5 }]);
     expect((await say(PRIYA, "money two")).outcome).toBe("HELP_FALLBACK");
-    expect((await say(BOSS, "how are we doing")).outcome).not.toBe("AGENT_QUEUED");
+    // Students using up the mess's budget never locks the messwala out; the messwala's own budget does.
+    expect((await say(BOSS, "how are we doing")).outcome).toBe("AGENT_QUEUED");
+    const tight = setup(sensible, { limits: { messwalaTokensPerDay: 0 } });
+    await tight.say(BOSS, "how are we doing now");
+    await tight.run();
+    expect(texts(tight.mock)).toContain(OWNER_AGENT.replies.limit);
   });
 
   it("answers an owner's unsupported request with the fixed reply", async () => {

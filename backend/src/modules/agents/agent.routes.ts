@@ -7,7 +7,7 @@ import { requireMessAccess } from "../../middleware/require-mess-access.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { authOf, tenantOf, validate } from "../../shared/http/validate.js";
 import { recordAudit } from "../audit/audit.service.js";
-import { AGENT_LIMITS } from "./agent-queue.js";
+import { AGENT_LIMITS, notMesswala } from "./agent-queue.js";
 
 const body = z.strictObject({ enabled: z.boolean() });
 
@@ -26,8 +26,8 @@ export function agentRouter(prisma: PrismaClient, available: boolean, connected:
     const day = new Date(new Date().toISOString().slice(0, 10));
     const [mess, messages, tokens, isConnected] = await Promise.all([
       prisma.mess.findUniqueOrThrow({ where: { id: messId }, select: { assistantEnabled: true } }),
-      prisma.agentJob.count({ where: { messId, createdAt: { gte: day } } }),
-      prisma.assistantUsage.aggregate({ where: { messId, day }, _sum: { inputTokens: true, outputTokens: true } }),
+      prisma.agentJob.count({ where: { messId, role: { not: "MESSWALA" }, createdAt: { gte: day } } }),
+      prisma.assistantUsage.aggregate({ where: { messId, day, ...notMesswala(messId) }, _sum: { inputTokens: true, outputTokens: true } }),
       connected(messId),
     ]);
     return { enabled: mess.assistantEnabled, available, connected: isConnected, limits: AGENT_LIMITS, today: { messages, tokens: (tokens._sum.inputTokens ?? 0) + (tokens._sum.outputTokens ?? 0) } };

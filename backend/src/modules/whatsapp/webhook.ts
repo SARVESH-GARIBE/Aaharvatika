@@ -3,6 +3,7 @@ import express, { Router } from "express";
 import type { Logger } from "pino";
 import type { DeliveryStatus } from "./dispatcher.js";
 import { mapMetaError } from "./meta-provider.js";
+import { SAY } from "./provider.js";
 import type { InboundMessage } from "./whatsapp.service.js";
 
 /**
@@ -47,6 +48,14 @@ export function verifySignature(raw: Buffer, header: string | undefined, appSecr
 const asArray = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null) : []);
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
+/** A button or list row we made ourselves carries what it stands for in its id; any other counts by its title. */
+function tapped(interactive: unknown): string | undefined {
+  const i = interactive as Record<string, unknown> | undefined;
+  const reply = (i?.["button_reply"] ?? i?.["list_reply"]) as Record<string, unknown> | undefined;
+  const id = str(reply?.["id"]);
+  return id?.startsWith(SAY) ? id.slice(SAY.length) : str(reply?.["title"]);
+}
+
 const REMOVAL_EVENTS = new Set(["PARTNER_REMOVED", "ACCOUNT_OFFBOARDED"]);
 
 /** The events of one webhook payload, each tagged with the business number it belongs to. */
@@ -81,10 +90,18 @@ export function parseWebhook(payload: unknown): WebhookEvents {
         const text =
           str((m["text"] as Record<string, unknown> | undefined)?.["body"]) ??
           str((m["button"] as Record<string, unknown> | undefined)?.["text"]) ??
-          str(((m["interactive"] as Record<string, unknown> | undefined)?.["button_reply"] as Record<string, unknown> | undefined)?.["title"]) ??
-          ""; // images, voice notes…: recorded once and ignored
-        out.messages.push({ providerMessageId: id, from, text: text.slice(0, 1000), phoneNumberId });
+          tapped(m["interactive"]) ??
+          ""; // voice notes, stickers…: recorded once and ignored
         const type = str(m["type"]) ?? "text";
+        const file = type === "image" || type === "document" ? (m[type] as Record<string, unknown> | undefined) : undefined;
+        const mediaId = str(file?.["id"]);
+        out.messages.push({
+          providerMessageId: id,
+          from,
+          text: text.slice(0, 1000),
+          phoneNumberId,
+          ...(mediaId && mediaId.length <= 128 ? { media: { id: mediaId, caption: str(file?.["caption"])?.slice(0, 500) ?? null } } : {}),
+        });
         const caption = str((m[type] as Record<string, unknown> | undefined)?.["caption"]);
         const contact = asArray(value["contacts"]).find((c) => str(c["wa_id"]) === from);
         const name = str((contact?.["profile"] as Record<string, unknown> | undefined)?.["name"]) ?? null;
@@ -165,15 +182,29 @@ export function whatsappWebhookRouter(o: WebhookOptions): Router {
       const events = parseWebhook(payload);
       for (const waba of events.removedAccounts) await o.numbers.accessRemoved(waba);
       for (const t of events.templateUpdates) await o.numbers.templateUpdate?.(t.wabaId, t.name, t.event, t.reason);
-      // Kept first, so a failure in the automatic replies cannot lose what was written.
+      // Kept first, so a failure in the automatic replies cannot lose what was written. And the other way round: the
+      // inbox is only a copy to read, so when it cannot be written the sender must still get their answer.
       for (const { phoneNumberId, from, ...c } of events.chats) {
         const messId = await o.numbers.messForNumber(phoneNumberId);
-        if (messId) await o.inbox?.record({ ...c, from, messId });
+        if (!messId) continue;
+        try {
+          await o.inbox?.record({ ...c, from, messId });
+        } catch (err) {
+          o.logger.error({ err }, "WhatsApp inbox: a message could not be kept; replies continue");
+        }
       }
+      let failure: unknown = null;
       for (const { phoneNumberId, ...m } of events.messages) {
         // The tenant comes from OUR registration of the number, never from anything else in the payload.
         const messId = await o.numbers.messForNumber(phoneNumberId);
-        if (messId) await o.inbound.handleInbound({ ...m, messId });
+        if (messId) {
+          try {
+            await o.inbound.handleInbound({ ...m, messId });
+          } catch (err) {
+            // The other messages and receipts of this delivery are still handled; Meta then sends this one again.
+            failure ??= err;
+          }
+        }
         // A message for a number we have not registered changes nothing; say so, or it looks like Meta sent nothing.
         else o.logger.warn({ phoneNumberIdEnd: phoneNumberId.slice(-4) }, "WhatsApp webhook: a message arrived for a number that is not connected to any mess");
       }
@@ -184,6 +215,7 @@ export function whatsappWebhookRouter(o: WebhookOptions): Router {
         if (await o.receipts.recordStatus(s)) continue;
         if (clock().getTime() - s.at.getTime() < FRESH_RECEIPT_MS && !(await o.receipts.knows(s.providerMessageId))) redeliver = true;
       }
+      if (failure) throw failure;
       res.sendStatus(redeliver ? 503 : 200);
     } catch (err) {
       next(err);

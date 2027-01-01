@@ -90,6 +90,8 @@ export interface InboundMessage {
   text: string;
   /** The mess whose connected number received it (set by the webhook from our own registration). */
   messId?: string;
+  /** A picture or file sent instead of text. Only its id at Meta is known here. */
+  media?: { id: string; caption: string | null };
 }
 
 export type InboundOutcome =

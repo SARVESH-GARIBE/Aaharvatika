@@ -40,6 +40,10 @@ export function mockApi(initial: Route[] = []) {
       respond: (call) => ok({ id: call.path.split("/")[2], name: "Mess", status: "ACTIVE", timeZone: "Asia/Kolkata", city: null, createdAt: "2026-12-01T00:00:00.000Z" }),
     },
     { method: "GET", path: /^\/(messes\/[^/]+|kitchen)\/assistant$/, respond: () => ok({ enabled: false }) },
+    // The signed-in student's own page (an empty day, nothing due); tests about it override these.
+    { method: "GET", path: /^\/student\/messes\/[^/]+\/meals$/, respond: () => ok({ messName: "Mess", timeZone: "Asia/Kolkata", businessDate: "2027-01-05", meals: [] }) },
+    { method: "GET", path: /^\/student\/messes\/[^/]+\/delivery$/, respond: () => ok({ delivery: null }) },
+    { method: "GET", path: /^\/student\/messes\/[^/]+\/bill$/, respond: () => ok({ messName: "Mess", studentName: "Student", duePaise: 0, recentPayments: [], payment: null }) },
     ...initial,
   ];
   const calls: RecordedCall[] = [];

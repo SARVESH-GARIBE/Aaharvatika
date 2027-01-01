@@ -20,6 +20,7 @@ const CHANNEL_LABEL: Record<AdjustmentRequestChannel, string> = {
   PHONE: "Phone call",
   WHATSAPP_MESSAGE: "WhatsApp message",
   MESSWALA_INITIATED: "Messwala's own entry",
+  STUDENT_PAGE: "Student's own page",
 };
 
 const firstIssue = (r: { success: boolean; error?: { issues: Array<{ message: string; path: PropertyKey[] }> } }, field: string) =>
@@ -122,7 +123,7 @@ export function RecordAdjustmentDialog({
         />
       ) : null}
       {!qtyFixed ? <TextInput label={kind === "GUEST_MEAL" ? "Guests" : "Units"} type="number" value={quantity} onChange={setQuantity} error={errors["quantity"]} hint="1–20." /> : null}
-      <Select label="Asked by" value={requestedVia} onChange={(v) => setRequestedVia(v as AdjustmentRequestChannel)} options={ADJUSTMENT_REQUEST_CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABEL[c] }))} />
+      <Select label="Asked by" value={requestedVia} onChange={(v) => setRequestedVia(v as AdjustmentRequestChannel)} options={ADJUSTMENT_REQUEST_CHANNELS.filter((c) => c !== "STUDENT_PAGE").map((c) => ({ value: c, label: CHANNEL_LABEL[c] }))} />
       {needsOverride ? (
         <>
           <Alert tone="warning" title="The cutoff for this meal has passed">

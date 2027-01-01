@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { PrismaClient } from "../../config/database.js";
 import { whatsAppEligibleWhere } from "../students/eligibility.js";
 import { loadOwnerAccesses, loadStaffAccess, type OwnerAccess, type StaffAccess } from "../whatsapp/owner-info.js";
+import type { Draft } from "./owner-tools/drafts.js";
 import type { Principal } from "./sender-context.js";
 
 /**
@@ -18,6 +19,23 @@ import type { Principal } from "./sender-context.js";
 export interface ToolCaller {
   userId: string;
   linkId: string;
+  /** The mobile number in this message, taken out by the server before the model saw it. */
+  contact?: string | null;
+  /** The picture this message brought. */
+  media?: () => Promise<MediaFile>;
+}
+
+export interface MediaFile {
+  mimeType: string;
+  data: Buffer;
+}
+
+/** What a tool answers. The text always says everything; `choices` and `confirm` only add buttons where WhatsApp can show them. */
+export interface ToolReply {
+  text: string;
+  choices?: readonly string[];
+  /** The code of the request waiting for a YES. */
+  confirm?: string;
 }
 
 export interface StudentContext {
@@ -36,17 +54,23 @@ interface ToolBase<S extends z.ZodObject> {
   input: S;
   /** Prepares a change (and asks for confirmation). Never performs one. */
   writes?: boolean;
+  /** Never offered to the model on its own: only while its own unfinished request is open, or by the server. */
+  hidden?: boolean;
+  /** Arguments that must be the message itself, not the model's wording of it. */
+  verbatim?: readonly string[];
+  /** The arguments a plain answer to the last question stands for; null when it is not one. */
+  answer?: (draft: Draft, text: string) => Record<string, unknown> | null;
 }
 
 export type AgentTool<S extends z.ZodObject = z.ZodObject> = ToolBase<S> &
   (
     | { role: "STUDENT"; run: (context: StudentContext, input: z.infer<S>) => Promise<string> }
     | { role: "KITCHEN_STAFF"; permission: Permission; run: (access: StaffAccess, input: z.infer<S>, caller: ToolCaller) => Promise<string> }
-    | { role: "MESSWALA"; permission: Permission; run: (access: OwnerAccess, input: z.infer<S>, caller: ToolCaller) => Promise<string> }
+    | { role: "MESSWALA"; permission: Permission; run: (access: OwnerAccess, input: z.infer<S>, caller: ToolCaller) => Promise<string | ToolReply> }
   );
 
 export type ToolResult =
-  | { ok: true; text: string }
+  | ({ ok: true } & ToolReply)
   | { ok: false; code: "TOOL_NOT_ALLOWED" | "INVALID_ARGUMENTS" | "ACCESS_ENDED" };
 
 /** Names that would let a caller say who or which mess a call is about. */
@@ -68,12 +92,18 @@ export function createToolGate(prisma: PrismaClient, tools: readonly AgentTool[]
     /** Whether this name prepares a change. */
     writes: (name: string): boolean => byName.get(name)?.writes === true,
 
-    /** What this caller may be offered. The model is never told about the other role's tools. */
-    toolsFor(principal: Principal): readonly AgentTool[] {
-      return tools.filter((tool) => allowed(tool, principal));
+    /** The tool of this name, if this caller may use it. */
+    toolFor: (principal: Principal, name: string): AgentTool | null => {
+      const tool = byName.get(name);
+      return tool && allowed(tool, principal) ? tool : null;
     },
 
-    async execute(principal: Principal, name: string, args: unknown): Promise<ToolResult> {
+    /** What this caller may be offered. The model is never told about the other role's tools. */
+    toolsFor(principal: Principal): readonly AgentTool[] {
+      return tools.filter((tool) => !tool.hidden && allowed(tool, principal));
+    },
+
+    async execute(principal: Principal, name: string, args: unknown, extra: Pick<ToolCaller, "contact" | "media"> = {}): Promise<ToolResult> {
       const tool = byName.get(name);
       // Unknown and not-yours look the same.
       if (!tool || !allowed(tool, principal)) return { ok: false, code: "TOOL_NOT_ALLOWED" };
@@ -102,7 +132,8 @@ export function createToolGate(prisma: PrismaClient, tools: readonly AgentTool[]
       const link = await prisma.whatsAppOwnerLink.findFirst({ where: { id: principal.linkId, userId: principal.userId, revokedAt: null }, select: { id: true } });
       const access = link ? (await loadOwnerAccesses(prisma, principal.userId)).find((a) => a.messId === principal.messId) : undefined;
       if (!access || access.membershipId !== principal.membershipId) return { ok: false, code: "ACCESS_ENDED" };
-      return { ok: true, text: await tool.run(access, input.data, { userId: principal.userId, linkId: principal.linkId }) };
+      const answer = await tool.run(access, input.data, { userId: principal.userId, linkId: principal.linkId, ...extra });
+      return { ok: true, ...(typeof answer === "string" ? { text: answer } : answer) };
     },
   };
 }

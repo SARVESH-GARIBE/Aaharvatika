@@ -77,6 +77,8 @@ const envSchema = z.object({
   WHATSAPP_TEMPLATE_ANNOUNCEMENT: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   /** The approved template for fee reminders (parameters: see meta-provider.ts). Without it reminders reach only students who wrote in the last 24 hours. */
   WHATSAPP_TEMPLATE_FEE_REMINDER: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
+  /** The approved template for "your tiffin has arrived". Without it that message reaches only students who wrote in the last 24 hours. */
+  WHATSAPP_TEMPLATE_TIFFIN_ARRIVED: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
   /**
    * Verification emails for sign-up. "disabled" (default): sign-up answers 503 until configured. "console":
    * development only, writes the message to the log (nothing is delivered; refused in production). "resend":

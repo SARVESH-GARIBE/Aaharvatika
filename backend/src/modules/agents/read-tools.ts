@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@aaharvatika/shared";
 import { z } from "zod";
 import type { PrismaClient } from "../../config/database.js";
-import { readMessToday, type BillingOptions } from "../billing/billing-tx.js";
+import { readMessToday } from "../billing/billing-tx.js";
 import { readOwnAttendance } from "../attendance/attendance.service.js";
 import { addDays } from "../menus/domain/calendar.js";
 import { staffMonthText } from "../whatsapp/owner-text.js";
@@ -10,6 +10,7 @@ import { createStudentInfoReader, type InfoTopic } from "../whatsapp/student-inf
 import { createStudentTools } from "./student-tools.js";
 import { createShortageTools } from "./shortage-tools.js";
 import { createOwnerOperations } from "./owner-operations.js";
+import type { OwnerToolOptions } from "./owner-tools/context.js";
 import type { AgentTool, StudentContext } from "./tool-gate.js";
 
 /**
@@ -17,7 +18,7 @@ import type { AgentTool, StudentContext } from "./tool-gate.js";
  * with more than MENU, DUES and the rest do today. The messwala's wider reads and confirmed changes are in
  * owner-operations.ts.
  */
-export function createReadTools(prisma: PrismaClient, options: BillingOptions = {}): AgentTool[] {
+export function createReadTools(prisma: PrismaClient, options: OwnerToolOptions = {}): AgentTool[] {
   const students = createStudentInfoReader(prisma, options);
   const owners = createOwnerInfoReader(prisma, options);
 

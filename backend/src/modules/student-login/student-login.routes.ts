@@ -1,5 +1,6 @@
-import { studentLoginRequestSchema, type StudentMembershipView } from "@aaharvatika/shared";
+import { openStudentLinkSchema, studentLoginRequestSchema, type StudentMembershipView } from "@aaharvatika/shared";
 import { Router, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { requireAuth } from "../../middleware/authenticate.js";
 import type { PrismaClient } from "../../config/database.js";
 import { AppError } from "../../shared/errors/app-error.js";
@@ -8,12 +9,14 @@ import type { AuthService, IssuedSession } from "../auth/auth.service.js";
 import { createAuthRateLimiters, type AuthRateLimits } from "../auth/rate-limits.js";
 import { readCookie, sessionCookieName, sessionCookieOptions } from "../auth/session-token.js";
 import { findStudentMemberships } from "../students/student-identity.service.js";
+import { createStudentLinkService } from "../student-page/student-link.service.js";
 import { consumeStudentLoginCode } from "./student-login-code.js";
 
 const INVALID = () => new AppError(401, "INVALID_CODE", "That code is not right or has expired. Send LOGIN to your mess on WhatsApp for a new one");
 
 /**
  * POST /auth/student/login  { phone, code }  → 200 { memberships } + session cookie (a student session: no dashboard permission)
+ * POST /auth/student/link   { token }        → 200 { memberships, messId } + the same session, from the private link in an arrival message
  * GET  /student/me          the signed-in student's own active memberships                                → 200
  * A student gets the code by texting LOGIN to their mess's own WhatsApp number; nothing is sent from here, so this
  * cannot be used to message anyone. Every failure gives the same answer (no hint whether the number is known).
@@ -22,6 +25,7 @@ export function studentAuthRouter(prisma: PrismaClient, authService: AuthService
   const router = Router();
   const cookieName = sessionCookieName(options.cookieSecure);
   const limits = createAuthRateLimiters(options.rateLimits);
+  const links = createStudentLinkService(prisma);
   const setCookie = (res: Response, session: IssuedSession) =>
     res.cookie(cookieName, session.token, sessionCookieOptions(options.cookieSecure, session.expiresAt.getTime() - Date.now()));
 
@@ -34,6 +38,15 @@ export function studentAuthRouter(prisma: PrismaClient, authService: AuthService
     const session = await authService.signInStudent(userId, readCookie(req.headers.cookie, cookieName), req.ip);
     setCookie(res, session);
     res.set("Cache-Control", "no-store").json({ memberships: await studentMemberships(prisma, userId) });
+  });
+
+  // The secret is 256 random bits, so guessing is hopeless; the limit only stops a flood, and a hostel shares one address.
+  const linkLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: "draft-8", legacyHeaders: false, handler: (_req, _res, next) => next(new AppError(429, "TOO_MANY_REQUESTS", "Too many attempts. Please wait and try again later.")) });
+  router.post("/auth/student/link", linkLimit, async (req, res) => {
+    const { userId, messId } = await links.resolve(validate(openStudentLinkSchema, req.body).token);
+    const session = await authService.signInStudent(userId, readCookie(req.headers.cookie, cookieName), req.ip);
+    setCookie(res, session);
+    res.set("Cache-Control", "no-store").json({ memberships: await studentMemberships(prisma, userId), messId });
   });
 
   router.get("/student/me", requireAuth, async (req, res) => {

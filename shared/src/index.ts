@@ -48,3 +48,4 @@ export * from "./contracts/student-import/student-import.contract.js";
 export * from "./contracts/student-attendance/student-attendance.contract.js";
 export * from "./contracts/whatsapp/whatsapp-inbox.contract.js";
 export * from "./contracts/fee-reminders/fee-reminders.contract.js";
+export * from "./contracts/student-page/student-page.contract.js";

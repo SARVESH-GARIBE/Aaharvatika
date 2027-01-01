@@ -89,6 +89,8 @@ const MealAdjustmentsPage = lazyPage(loadMealAdjustmentsPage, "MealAdjustmentsPa
 const SubscriptionsPage = lazyPage(loadMealAdjustmentsPage, "SubscriptionsPage");
 
 const StudentSignInPage = lazyPage(() => import("./pages/student/StudentSignInPage"), "StudentSignInPage");
+const StudentLinkPage = lazyPage(() => import("./pages/student/StudentLinkPage"), "StudentLinkPage");
+const StudentPagePage = lazyPage(() => import("./pages/messwala/StudentPagePage"), "StudentPagePage");
 const StudentHomePage = lazyPage(() => import("./pages/student/StudentHomePage"), "StudentHomePage");
 const DemoEntryPage = lazyPage(() => import("./pages/demo/DemoEntryPage"), "DemoEntryPage");
 const DemoStudentPage = lazyPage(() => import("./pages/demo/DemoStudentPage"), "DemoStudentPage");
@@ -112,6 +114,8 @@ export function AppRoutes() {
         {/* Students: sign in with a one-time code from their own mess on WhatsApp. A student session opens no staff screen. */}
         <Route path="/student/sign-in" element={<StudentSignInPage />} />
         <Route path="/student" element={<StudentHomePage />} />
+        {/* The private link in an arrival message; the secret is after the #. */}
+        <Route path="/student/open" element={<StudentLinkPage />} />
         <Route path="/student/*" element={<Navigate to="/student" replace />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}
         <Route path="/menu/:token" element={<PublicMenuPage />} />
@@ -149,6 +153,7 @@ export function AppRoutes() {
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="expenses/:expenseId" element={<ExpenseDetailPage />} />
               <Route path="join" element={<StudentJoiningPage />} />
+              <Route path="student-page" element={<StudentPagePage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="delivery" element={<DeliveryPage />} />
               <Route path="delivery/:tripId" element={<DeliveryTripPage />} />

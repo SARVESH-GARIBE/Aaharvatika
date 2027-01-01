@@ -14,7 +14,8 @@ import { createMealsService } from "./modules/meals/meals.service.js";
 import { createOsrmClient } from "./modules/delivery/osrm.js";
 import { createDeliveryService } from "./modules/delivery/delivery.service.js";
 import { createPgNotificationHub } from "./modules/notifications/hub.js";
-import { purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
+import { createExpenseService, purgeAbandonedReceipts } from "./modules/expenses/expense.service.js";
+import { createTesseractOcr } from "./modules/expenses/receipt-ocr.js";
 import { alertExpiringBatches } from "./modules/inventory/expiry.js";
 import { purgeOldJoinRequests } from "./modules/join/join.service.js";
 import { createRazorpayClient } from "./modules/razorpay/razorpay.client.js";
@@ -23,6 +24,7 @@ import { readPlatformPaymentConfig } from "./modules/platform-billing/platform-b
 import { createUpiCipher } from "./modules/upi/upi-cipher.js";
 import { createTokenCipher } from "./modules/whatsapp/connection-cipher.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
+import { createStudentLinkService } from "./modules/student-page/student-link.service.js";
 import { createInboxService } from "./modules/whatsapp/inbox.service.js";
 import { generateFeeNotifications } from "./modules/fee-reminders/fee-notifications.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
@@ -82,6 +84,7 @@ const signupConfig: ConnectionConfig | null =
           ...(env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE ? { SHORTAGE_NOTICE: env.WHATSAPP_TEMPLATE_SHORTAGE_NOTICE } : {}),
           ...(env.WHATSAPP_TEMPLATE_ANNOUNCEMENT ? { ANNOUNCEMENT: env.WHATSAPP_TEMPLATE_ANNOUNCEMENT } : {}),
           ...(env.WHATSAPP_TEMPLATE_FEE_REMINDER ? { FEE_REMINDER: env.WHATSAPP_TEMPLATE_FEE_REMINDER } : {}),
+          ...(env.WHATSAPP_TEMPLATE_TIFFIN_ARRIVED ? { TIFFIN_ARRIVED: env.WHATSAPP_TEMPLATE_TIFFIN_ARRIVED } : {}),
         },
       }
     : null;
@@ -95,7 +98,13 @@ const signupConfig: ConnectionConfig | null =
 
 const agentModel = env.AI_AGENT_ENABLED === "true" && env.GEMINI_API_KEY ? createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) : null;
 
+const receiptStructurer = env.EXPENSE_AI_STRUCTURING === "true" && env.GEMINI_API_KEY ? createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) : null;
+const receiptVision = env.EXPENSE_AI_VISION === "true" && env.GEMINI_API_KEY ? createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) : null;
+// One text reader for the whole process: the expense page and bills photographed on WhatsApp share it.
+const ocr = createTesseractOcr();
+
 const app = createApp({
+  ocr,
   ...(agentModel ? { agentModel } : {}),
   logger,
   prisma,
@@ -114,8 +123,8 @@ const app = createApp({
   ...(razorpayConfig.status === "on"
     ? { razorpay: { client: createRazorpayClient(razorpayConfig), messIds: razorpayConfig.messIds } }
     : {}),
-  ...(env.EXPENSE_AI_STRUCTURING === "true" && env.GEMINI_API_KEY ? { receiptStructurer: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
-  ...(env.EXPENSE_AI_VISION === "true" && env.GEMINI_API_KEY ? { receiptVision: createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) } : {}),
+  ...(receiptStructurer ? { receiptStructurer } : {}),
+  ...(receiptVision ? { receiptVision } : {}),
   config: {
     emailVerification: env.REQUIRE_EMAIL_VERIFICATION === "true",
     ...(env.APP_BASE_URL ? { appBaseUrl: env.APP_BASE_URL } : {}),
@@ -196,6 +205,7 @@ const connectionHealth = signupConfig ? createConnectionService(prisma, signupCo
 const HOUSEKEEPING_MS = 60 * 60_000;
 const inbox = createInboxService(prisma);
 function housekeeping(): void {
+  createStudentLinkService(prisma).purgeExpired().catch((err: unknown) => logger.error({ err }, "Student link cleanup failed"));
   inbox.purgeOld().catch((err: unknown) => logger.error({ err }, "Inbox cleanup failed"));
   alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
@@ -217,26 +227,42 @@ function createSenders(): WhatsAppSenders {
   if (!signupConfig) return singleSender(createDisabledProvider());
   if (!signupConfig.templates?.SHORTAGE_NOTICE) logger.warn("WhatsApp: no approved shortage template; notices reach only students who wrote in the last 24 hours");
   if (!signupConfig.templates?.ANNOUNCEMENT) logger.warn("WhatsApp: no announcement template; notifications reach only students who wrote in the last 24 hours");
+  if (!signupConfig.templates?.TIFFIN_ARRIVED) logger.warn("WhatsApp: no tiffin template; arrival messages reach only students who wrote in the last 24 hours");
+  if (!env.APP_BASE_URL) logger.warn("APP_BASE_URL is not set: arrival messages carry no link to the student's page");
   return createConnectionService(prisma, signupConfig).senders();
 }
 const whatsappSenders = createSenders();
-const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma));
+const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma), env.APP_BASE_URL ? { appBaseUrl: env.APP_BASE_URL } : {});
 const ownerDispatcher = createOwnerDispatcher(prisma, whatsappSenders);
 // The AI agents' queue, on a short interval so a reply does not keep someone waiting. It runs with the AI switched off
 // too, to cancel anything queued before.
-const agentQueue = createAgentQueue(prisma, { model: agentModel, logger });
-let answering = false;
+const agentQueue = createAgentQueue(prisma, {
+  model: agentModel,
+  logger,
+  billing: {
+    deliveryEnabled: signupConfig ? createConnectionService(prisma, signupConfig).deliverable : env.WHATSAPP_PROVIDER === "mock",
+    templates: { announcement: Boolean(signupConfig?.templates?.ANNOUNCEMENT), feeReminder: Boolean(signupConfig?.templates?.FEE_REMINDER) },
+    scanReceipt: createExpenseService(prisma, { ocr, structurer: receiptStructurer, vision: receiptVision, logger }).scan,
+    ...(env.APP_BASE_URL ? { appBaseUrl: env.APP_BASE_URL } : {}),
+    ...(upiCipher ? { upiCipher } : {}),
+    logger,
+  },
+});
 if (whatsappSenders.enabled) {
-  setInterval(() => {
-    if (answering) return;
-    answering = true;
-    agentQueue
-      .run(whatsappSenders)
-      .catch((err: unknown) => logger.error({ err }, "Agent queue sweep failed"))
-      .finally(() => {
-        answering = false;
-      });
-  }, 1_000).unref();
+  // Photos of bills take long to read; on their own lane they never keep a typed question waiting.
+  for (const lane of ["text", "media"] as const) {
+    let answering = false;
+    setInterval(() => {
+      if (answering) return;
+      answering = true;
+      agentQueue
+        .run(whatsappSenders, 20, lane)
+        .catch((err: unknown) => logger.error({ err }, "Agent queue sweep failed"))
+        .finally(() => {
+          answering = false;
+        });
+    }, 1_000).unref();
+  }
 }
 let dispatching = false;
 const whatsappSweep = whatsappSenders.enabled
