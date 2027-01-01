@@ -1,28 +1,27 @@
 import type { StudentMembershipView } from "@aaharvatika/shared";
 import { Router } from "express";
-import { requireAuth } from "../../middleware/authenticate.js";
 import type { PrismaClient } from "../../config/database.js";
-import { authOf } from "../../shared/http/validate.js";
+import { requireAuth } from "../../middleware/authenticate.js";
+import { AppError } from "../../shared/errors/app-error.js";
+import { studentMembershipWhere } from "../student-access/student-eligibility.js";
 
 /**
- * GET /student/me  the signed-in person's own active, confirmed STUDENT memberships → 200.
- * There is no student sign-in: the platform has three login roles (MESSWALA, KITCHEN_STAFF, DELIVERY_PARTNER). A student
- * remains a business record (meals, billing, passes); this read only answers for an existing session and never creates one.
+ * GET /student/me  the membership this STUDENT dashboard session is bound to → 200 (401 without one).
+ * Mounted behind `authenticateStudent`, so a staff cookie never reaches it. There is no student sign-in form: a student
+ * enters through the Kitchen QR or a personal WhatsApp link (modules/student-access). Only the session's own membership
+ * is returned, with the name that mess uses for them.
  */
 export function studentMeRouter(prisma: PrismaClient): Router {
   const router = Router();
   router.get("/student/me", requireAuth, async (req, res) => {
-    res.set("Cache-Control", "no-store").json({ memberships: await studentMemberships(prisma, authOf(req).userId) });
+    const bound = req.studentSession;
+    if (!req.auth || !bound) throw AppError.unauthenticated();
+    const row = await prisma.messMember.findFirst({
+      where: studentMembershipWhere(bound.messId, bound.memberId, req.auth.userId),
+      select: { id: true, displayName: true, mess: { select: { id: true, name: true, status: true } } },
+    });
+    const memberships: StudentMembershipView[] = row && row.mess.status !== "SUSPENDED" ? [{ membershipId: row.id, messId: row.mess.id, messName: row.mess.name, displayName: row.displayName ?? "" }] : [];
+    res.set("Cache-Control", "no-store").json({ memberships });
   });
   return router;
-}
-
-/** Only the caller's own, ACTIVE, confirmed student memberships; the name is the one each mess uses for them. */
-async function studentMemberships(prisma: PrismaClient, userId: string): Promise<StudentMembershipView[]> {
-  const rows = await prisma.messMember.findMany({
-    where: { userId, role: "STUDENT", deactivatedAt: null, wrongNumberAt: null, whatsappConfirmedAt: { not: null }, mess: { status: { not: "SUSPENDED" } } },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, displayName: true, mess: { select: { id: true, name: true } } },
-  });
-  return rows.map((r) => ({ membershipId: r.id, messId: r.mess.id, messName: r.mess.name, displayName: r.displayName ?? "" }));
 }

@@ -47,16 +47,16 @@ describe("who may use the student routes", () => {
     expect((await get("/bill", "00000000-0000-4000-8000-000000000000")).status).toBe(404);
     expect((await get("/bill", "not-an-id")).status).toBe(404);
   });
-  it("is not opened by a staff account", async () => {
+  it("is not opened by a staff account: the staff cookie is not a student session", async () => {
     const res = await as(w.server, w.boss).get(`${base()}/bill`);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401);
   });
-  it("is not opened to a deactivated student", async () => {
+  it("is not opened to a deactivated student: their session stops at once", async () => {
     await prisma.messMember.update({ where: { id: w.ravi }, data: { deactivatedAt: new Date() } });
-    expect((await get("/bill")).status).toBe(404);
+    expect((await get("/bill")).status).toBe(401);
   });
-  it("the student session still opens no messwala route", async () => {
-    expect((await request(w.server).get(`/api/v1/messes/${w.messA}/students`).set("Cookie", cookie)).status).toBe(403);
+  it("the student session opens no messwala route: staff routes do not read the student cookie", async () => {
+    expect((await request(w.server).get(`/api/v1/messes/${w.messA}/students`).set("Cookie", cookie)).status).toBe(401);
   });
 });
 

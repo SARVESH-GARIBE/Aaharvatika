@@ -26,6 +26,8 @@ declare global {
     interface Request {
       auth?: AuthContext;
       tenant?: TenantContext;
+      /** Set by `authenticateStudent` (student routes only): the ONE membership a student dashboard session is bound to. */
+      studentSession?: { messId: string; memberId: string };
     }
   }
 }

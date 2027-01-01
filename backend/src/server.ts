@@ -1,4 +1,7 @@
 import type { Server } from "node:http";
+import { createDashboardLinkService, purgeExpiredStudentAccess } from "./modules/student-access/dashboard-link.service.js";
+import { purgeExpiredStudentOtps } from "./modules/student-access/student-access.service.js";
+import { createStudentSessionService } from "./modules/student-access/student-session.service.js";
 import { purgeExpiredAuthData } from "./modules/auth/auth-cleanup.js";
 import { createApp } from "./app.js";
 import { createAgentQueue, purgeOldAgentData } from "./modules/agents/agent-queue.js";
@@ -201,6 +204,10 @@ function housekeeping(): void {
   alertExpiringBatches(prisma).catch((err: unknown) => logger.error({ err }, "Expiry alert check failed"));
   purgeAbandonedReceipts(prisma).catch((err: unknown) => logger.error({ err }, "Receipt cleanup failed"));
   purgeOldAgentData(prisma).catch((err: unknown) => logger.error({ err }, "Conversation cleanup failed"));
+  purgeExpiredStudentAccess(prisma).then((r) => {
+    if (r.links + r.sessions > 0) logger.info({ studentAccessCleanup: r }, "Expired student access data removed");
+  }).catch((err: unknown) => logger.error({ err }, "Student access cleanup failed"));
+  purgeExpiredStudentOtps(prisma).catch((err: unknown) => logger.error({ err }, "Student code cleanup failed"));
   purgeExpiredAuthData(prisma).then((r) => {
     if (r.sessions + r.resetTokens + r.emailVerifications + r.loginAttempts > 0) logger.info({ authCleanup: r }, "Expired sign-in data removed");
   }).catch((err: unknown) => logger.error({ err }, "Sign-in data cleanup failed"));
@@ -224,7 +231,9 @@ function createSenders(): WhatsAppSenders {
   return createConnectionService(prisma, signupConfig).senders();
 }
 const whatsappSenders = createSenders();
-const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma));
+// Personal dashboard links are made at send time, from the mess's own membership; without APP_BASE_URL there is no link.
+const studentLinks = createDashboardLinkService(prisma, { sessions: createStudentSessionService(prisma), appBaseUrl: env.APP_BASE_URL ?? null });
+const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma), {}, studentLinks);
 const ownerDispatcher = createOwnerDispatcher(prisma, whatsappSenders);
 // The AI agents' queue, on a short interval so a reply does not keep someone waiting. It runs with the AI switched off
 // too, to cancel anything queued before.

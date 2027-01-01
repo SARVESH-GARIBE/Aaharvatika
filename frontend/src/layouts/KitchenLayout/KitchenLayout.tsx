@@ -72,6 +72,10 @@ export function KitchenLayout() {
             <ScanIcon className="size-[1.15rem]" />
             Collect meals
           </NavLink>
+          <NavLink to="qr" className={({ isActive }) => kitchenTab(isActive)}>
+            <ScanIcon className="size-[1.15rem]" />
+            Kitchen QR
+          </NavLink>
           <NavLink to="menu" className={({ isActive }) => kitchenTab(isActive)}>
             <BookIcon className="size-[1.15rem]" />
             Published menus

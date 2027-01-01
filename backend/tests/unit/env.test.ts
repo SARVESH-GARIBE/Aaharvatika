@@ -18,6 +18,7 @@ describe("parseEnv", () => {
     expect(parseEnv({ DATABASE_URL: SECRET_URL })).toEqual({
       NODE_ENV: "development",
       OSRM_TIMEOUT_MS: 2500,
+      OTP_PROVIDER: "disabled",
       PLATFORM_BILLING_PAYMENTS: "false",
       PORT: 4000,
       LOG_LEVEL: "info",

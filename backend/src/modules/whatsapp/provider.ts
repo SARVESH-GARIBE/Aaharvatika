@@ -24,6 +24,8 @@ export type OutboundMessage =
       validFrom: Date;
       validUntil: Date;
       timeZone: string;
+      /** The student's personal dashboard link (made at send time, single use). Absent when links are off or not allowed. Never logged. */
+      dashboardUrl?: string;
     }
   | { kind: "PASS_UNAVAILABLE"; to: string; messName: string; reason: string }
   | { kind: "COLLECTION_CONFIRMED"; to: string; messName: string; mealName: string; date: string; collectedAt: Date; timeZone: string }

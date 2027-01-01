@@ -10,7 +10,8 @@ describe("the root address follows the role the SERVER reports", () => {
     const api = signedIn([]);
     api.on("GET", "/student/me", () => ok(STUDENT));
     renderApp("/");
-    expect(await screen.findByText("Welcome to Annapurna Mess")).toBeTruthy();
+    // The student dashboard (its own session) opens, showing the mess the server says this student belongs to.
+    expect(await screen.findByRole("heading", { name: "Annapurna Mess", level: 1 })).toBeTruthy();
     expect(currentUrl()).toBe("/student");
   });
 
