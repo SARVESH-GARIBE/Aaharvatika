@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { parseExtraApps } from "../modules/whatsapp/meta-apps.js";
 import { parseUpiKeys } from "../modules/upi/upi-cipher.js";
 
 /**
@@ -70,6 +71,11 @@ const envSchema = z.object({
   WHATSAPP_TOKEN_KEYS: z.string().optional(),
   WHATSAPP_APP_SECRET: z.string().min(16).optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().min(16, "must be at least 16 characters").optional(),
+  /**
+   * More Meta apps (each with its own secret and verify token), as JSON: [{"key":"test","appSecret":"…","verifyToken":"…"}].
+   * Each posts to /api/v1/whatsapp/webhook/apps/<key>. Unset: only the original app. Never logged.
+   */
+  WHATSAPP_EXTRA_APPS: z.string().optional(),
   WHATSAPP_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/, "must look like v23.0").default("v23.0"),
   /** Approved templates for business-initiated messages (optional; see meta-provider.ts for the parameters). */
   WHATSAPP_TEMPLATE_COLLECTION_CONFIRMED: z.string().regex(/^[a-z0-9_]{1,512}$/, "must be a template name").optional(),
@@ -146,6 +152,12 @@ const envSchema = z.object({
     for (const key of ["WHATSAPP_APP_SECRET", "WHATSAPP_WEBHOOK_VERIFY_TOKEN"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", message: "is required when WHATSAPP_PROVIDER=meta", path: [key] });
     }
+  }
+  if (env.WHATSAPP_EXTRA_APPS !== undefined && env.WHATSAPP_EXTRA_APPS.trim() !== "") {
+    if (env.WHATSAPP_PROVIDER !== "meta") ctx.addIssue({ code: "custom", message: "needs WHATSAPP_PROVIDER=meta", path: ["WHATSAPP_EXTRA_APPS"] });
+    const primary = env.WHATSAPP_APP_SECRET && env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ? { appSecret: env.WHATSAPP_APP_SECRET, verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN } : undefined;
+    const extra = parseExtraApps(env.WHATSAPP_EXTRA_APPS, primary);
+    if ("problem" in extra) ctx.addIssue({ code: "custom", message: extra.problem, path: ["WHATSAPP_EXTRA_APPS"] });
   }
 });
 

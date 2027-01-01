@@ -19,6 +19,20 @@ customer's WhatsApp Business account to the app is done by Aaharvatika itself wh
 The tenant of every message comes from our own record of the `phone_number_id` that received it, never from the
 payload. A number nobody connected changes nothing.
 
+### Several Meta apps (optional)
+
+One server can serve more than one Meta app, for example a test app under a separate Business Portfolio.
+
+- The original app keeps `/api/v1/whatsapp/webhook` and `WHATSAPP_APP_SECRET` / `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, unchanged.
+- Each further app is a row of `WHATSAPP_EXTRA_APPS` (JSON: `[{"key":"test-app","appSecret":"…","verifyToken":"…"}]`) and gets its own callback URL,
+  `https://<backend>/api/v1/whatsapp/webhook/apps/<key>`. Keys are 3-32 characters of `a-z 0-9 -`; `default` is reserved.
+- The URL alone decides which secret is used: one secret per path, nothing is read from headers or the payload, and several secrets are never tried.
+  An unknown app path answers 404. Secrets and verify tokens must differ between apps (the server refuses to start otherwise; it never prints them).
+- A number belongs to the app it was connected through (`whatsapp_connections.meta_app_key`, default `default`); an app's webhook cannot act on another
+  app's numbers. Connect a second app's number with the operator script and `WHATSAPP_CONNECT_APP_KEY=<key>`. Embedded Signup stays on the original app.
+- Sending is unchanged: every number is sent with its own stored token.
+- Migration `20270114100000_whatsapp_connection_meta_app` (additive) must be applied before deploying this code.
+
 ## 2. Render environment variables (names only)
 
 Required for live WhatsApp:
@@ -27,6 +41,7 @@ Required for live WhatsApp:
 - `WHATSAPP_APP_ID`, `WHATSAPP_ES_CONFIG_ID` (Embedded Signup button)
 - `WHATSAPP_APP_SECRET`
 - `WHATSAPP_WEBHOOK_VERIFY_TOKEN`
+- `WHATSAPP_EXTRA_APPS` (only when a second Meta app is used)
 - `WHATSAPP_TOKEN_KEYS` (encrypts each mess's token; `1:<base64 of 32 random bytes>`, add `,2:…` to rotate)
 
 Optional:

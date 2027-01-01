@@ -2,11 +2,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import express, { Router } from "express";
 import type { Logger } from "pino";
 import type { DeliveryStatus } from "./dispatcher.js";
+import { DEFAULT_APP_KEY, type WebhookApp } from "./meta-apps.js";
 import { mapMetaError } from "./meta-provider.js";
 import type { InboundMessage } from "./whatsapp.service.js";
 
 /**
  * The Meta WhatsApp webhook (W5), mounted at /api/v1/whatsapp/webhook only when WHATSAPP_PROVIDER=meta.
+ * More Meta apps post to /api/v1/whatsapp/webhook/apps/<appKey>: each path has its own secret and verify token, and the
+ * app of a path may only speak for the numbers connected through that same app (see meta-apps.ts).
  *
  * GET  verification handshake: echoes hub.challenge only for hub.mode=subscribe and the configured verify token.
  * POST events: the X-Hub-Signature-256 HMAC (app secret, RAW body) is checked before anything is parsed; unsigned or
@@ -110,10 +113,13 @@ export function parseWebhook(payload: unknown): WebhookEvents {
 }
 
 export interface WebhookOptions {
+  /** The original Meta app ("default"). */
   appSecret: string;
   verifyToken: string;
-  /** The connected numbers. A number that is not registered here is not ours: its events change nothing. */
-  numbers: { messForNumber(phoneNumberId: string): Promise<string | null>; accessRemoved(wabaId: string): Promise<void>; templateUpdate?(wabaId: string, name: string, event: string, reason?: string): Promise<void> };
+  /** Further Meta apps by key (WHATSAPP_EXTRA_APPS). Each is reached only on its own path. */
+  extraApps?: Record<string, WebhookApp>;
+  /** The connected numbers. A number that is not registered here, or belongs to another app, is not ours: its events change nothing. */
+  numbers: { messForNumber(phoneNumberId: string, appKey?: string): Promise<string | null>; accessRemoved(wabaId: string, appKey?: string): Promise<void>; templateUpdate?(wabaId: string, name: string, event: string, reason?: string, appKey?: string): Promise<void> };
   inbound: { handleInbound(m: InboundMessage): Promise<unknown> };
   /** Where messages are kept for the messwala to read. */
   inbox?: { record(chat: Omit<WebhookEvents["chats"][number], "phoneNumberId"> & { messId: string }): Promise<void> };
@@ -134,60 +140,74 @@ const sameSecret = (a: string, b: string) => {
 export function whatsappWebhookRouter(o: WebhookOptions): Router {
   const router = Router();
   const clock = o.clock ?? (() => new Date());
+  const extras = o.extraApps ?? {};
 
-  router.get("/", (req, res) => {
-    const mode = req.query["hub.mode"];
-    const token = req.query["hub.verify_token"];
-    const challenge = req.query["hub.challenge"];
-    if (mode === "subscribe" && typeof token === "string" && sameSecret(token, o.verifyToken) && typeof challenge === "string" && challenge.length <= 200) {
-      res.type("text/plain").send(challenge);
-      return;
-    }
-    res.sendStatus(403);
-  });
-
-  // Raw body: the signature covers the exact bytes Meta sent.
-  router.post("/", express.raw({ type: () => true, limit: "1mb" }), async (req, res, next) => {
-    try {
-      const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      if (!verifySignature(raw, req.get("x-hub-signature-256"), o.appSecret)) {
-        o.logger.warn("WhatsApp webhook: rejected a request with a missing or wrong signature");
-        res.sendStatus(401);
+  /** The handshake and the event handler of ONE app. Everything tenant-related is looked up with that app's key. */
+  function mount(path: string, appKey: string, app: WebhookApp): void {
+    // The original app's log lines stay exactly as they were; another app's lines name only its key.
+    const appTag = appKey === DEFAULT_APP_KEY ? {} : { metaApp: appKey };
+    router.get(path, (req, res) => {
+      const mode = req.query["hub.mode"];
+      const token = req.query["hub.verify_token"];
+      const challenge = req.query["hub.challenge"];
+      if (mode === "subscribe" && typeof token === "string" && sameSecret(token, app.verifyToken) && typeof challenge === "string" && challenge.length <= 200) {
+        res.type("text/plain").send(challenge);
         return;
       }
-      let payload: unknown;
+      res.sendStatus(403);
+    });
+
+    // Raw body: the signature covers the exact bytes Meta sent.
+    router.post(path, express.raw({ type: () => true, limit: "1mb" }), async (req, res, next) => {
       try {
-        payload = JSON.parse(raw.toString("utf8"));
-      } catch {
-        res.sendStatus(400);
-        return;
+        const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        // Only THIS path's secret is tried. The app is never chosen from the request's contents.
+        if (!verifySignature(raw, req.get("x-hub-signature-256"), app.appSecret)) {
+          o.logger.warn({ ...appTag }, "WhatsApp webhook: rejected a request with a missing or wrong signature");
+          res.sendStatus(401);
+          return;
+        }
+        let payload: unknown;
+        try {
+          payload = JSON.parse(raw.toString("utf8"));
+        } catch {
+          res.sendStatus(400);
+          return;
+        }
+        const events = parseWebhook(payload);
+        for (const waba of events.removedAccounts) await o.numbers.accessRemoved(waba, appKey);
+        for (const t of events.templateUpdates) await o.numbers.templateUpdate?.(t.wabaId, t.name, t.event, t.reason, appKey);
+        // Kept first, so a failure in the automatic replies cannot lose what was written.
+        for (const { phoneNumberId, from, ...c } of events.chats) {
+          const messId = await o.numbers.messForNumber(phoneNumberId, appKey);
+          if (messId) await o.inbox?.record({ ...c, from, messId });
+        }
+        for (const { phoneNumberId, ...m } of events.messages) {
+          // The tenant comes from OUR registration of the number under THIS app, never from anything else in the payload.
+          const messId = await o.numbers.messForNumber(phoneNumberId, appKey);
+          if (messId) await o.inbound.handleInbound({ ...m, messId });
+          // A message for a number we have not registered changes nothing; say so, or it looks like Meta sent nothing.
+          else o.logger.warn({ ...appTag, phoneNumberIdEnd: phoneNumberId.slice(-4) }, "WhatsApp webhook: a message arrived for a number that is not connected to any mess through this app");
+        }
+        if (events.messages.length > 0 || events.statuses.length > 0) o.logger.info({ ...appTag, messages: events.messages.length, statuses: events.statuses.length }, "WhatsApp webhook: events received");
+        let redeliver = false;
+        for (const { phoneNumberId, ...s } of events.statuses) {
+          if (!(await o.numbers.messForNumber(phoneNumberId, appKey))) continue;
+          if (await o.receipts.recordStatus(s)) continue;
+          if (clock().getTime() - s.at.getTime() < FRESH_RECEIPT_MS && !(await o.receipts.knows(s.providerMessageId))) redeliver = true;
+        }
+        res.sendStatus(redeliver ? 503 : 200);
+      } catch (err) {
+        next(err);
       }
-      const events = parseWebhook(payload);
-      for (const waba of events.removedAccounts) await o.numbers.accessRemoved(waba);
-      for (const t of events.templateUpdates) await o.numbers.templateUpdate?.(t.wabaId, t.name, t.event, t.reason);
-      // Kept first, so a failure in the automatic replies cannot lose what was written.
-      for (const { phoneNumberId, from, ...c } of events.chats) {
-        const messId = await o.numbers.messForNumber(phoneNumberId);
-        if (messId) await o.inbox?.record({ ...c, from, messId });
-      }
-      for (const { phoneNumberId, ...m } of events.messages) {
-        // The tenant comes from OUR registration of the number, never from anything else in the payload.
-        const messId = await o.numbers.messForNumber(phoneNumberId);
-        if (messId) await o.inbound.handleInbound({ ...m, messId });
-        // A message for a number we have not registered changes nothing; say so, or it looks like Meta sent nothing.
-        else o.logger.warn({ phoneNumberIdEnd: phoneNumberId.slice(-4) }, "WhatsApp webhook: a message arrived for a number that is not connected to any mess");
-      }
-      if (events.messages.length > 0 || events.statuses.length > 0) o.logger.info({ messages: events.messages.length, statuses: events.statuses.length }, "WhatsApp webhook: events received");
-      let redeliver = false;
-      for (const { phoneNumberId, ...s } of events.statuses) {
-        if (!(await o.numbers.messForNumber(phoneNumberId))) continue;
-        if (await o.receipts.recordStatus(s)) continue;
-        if (clock().getTime() - s.at.getTime() < FRESH_RECEIPT_MS && !(await o.receipts.knows(s.providerMessageId))) redeliver = true;
-      }
-      res.sendStatus(redeliver ? 503 : 200);
-    } catch (err) {
-      next(err);
-    }
+    });
+  }
+
+  mount("/", DEFAULT_APP_KEY, { appSecret: o.appSecret, verifyToken: o.verifyToken });
+  for (const [key, app] of Object.entries(extras)) mount(`/apps/${key}`, key, app);
+  // Any other /apps/<key> is not an app of ours: nothing is read, checked or changed.
+  router.all("/apps/:appKey", (_req, res) => {
+    res.sendStatus(404);
   });
 
   return router;
