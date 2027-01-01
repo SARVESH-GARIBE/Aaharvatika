@@ -88,7 +88,10 @@ const loadMealAdjustmentsPage = () => import("./pages/messwala/billing/Operation
 const MealAdjustmentsPage = lazyPage(loadMealAdjustmentsPage, "MealAdjustmentsPage");
 const SubscriptionsPage = lazyPage(loadMealAdjustmentsPage, "SubscriptionsPage");
 
-const StudentSignInPage = lazyPage(() => import("./pages/student/StudentSignInPage"), "StudentSignInPage");
+const KitchenQrEntryPage = lazyPage(() => import("./pages/public/KitchenQrEntryPage"), "KitchenQrEntryPage");
+const StudentLinkPage = lazyPage(() => import("./pages/student/StudentLinkPage"), "StudentLinkPage");
+const KitchenQrPage = lazyPage(() => import("./pages/messwala/KitchenQrPage"), "KitchenQrPage");
+const KitchenStaffQrPage = lazyPage(() => import("./pages/kitchen/KitchenQrPage"), "KitchenQrPage");
 const StudentHomePage = lazyPage(() => import("./pages/student/StudentHomePage"), "StudentHomePage");
 const DemoEntryPage = lazyPage(() => import("./pages/demo/DemoEntryPage"), "DemoEntryPage");
 const DemoStudentPage = lazyPage(() => import("./pages/demo/DemoStudentPage"), "DemoStudentPage");
@@ -109,8 +112,11 @@ export function AppRoutes() {
           <Route path="/demo" element={<DemoEntryPage />} />
         </Route>
         <Route path="/demo/student" element={<DemoStudentPage />} />
-        {/* Students: sign in with a one-time code from their own mess on WhatsApp. A student session opens no staff screen. */}
-        <Route path="/student/sign-in" element={<StudentSignInPage />} />
+        {/* Students have no password and no sign-in form (three login roles). They arrive by the mess's Kitchen QR (/k/:token, a
+            one-time code) or by the personal link on WhatsApp (/s#…). A student session opens no staff screen. An old bookmark goes to /login. */}
+        <Route path="/k/:token" element={<KitchenQrEntryPage />} />
+        <Route path="/s" element={<StudentLinkPage />} />
+        <Route path="/student/sign-in" element={<Navigate to="/login" replace />} />
         <Route path="/student" element={<StudentHomePage />} />
         <Route path="/student/*" element={<Navigate to="/student" replace />} />
         {/* Students: published menus by the mess's shared link; no account or sign-in. */}
@@ -132,6 +138,7 @@ export function AppRoutes() {
             <Route index element={<Navigate to="menu" replace />} />
             <Route path="menu" element={<KitchenMenuPage />} />
             <Route path="collect" element={<KitchenCollectPage />} />
+            <Route path="qr" element={<KitchenStaffQrPage />} />
             <Route path="today" element={<KitchenTodayPage />} />
             <Route path="notifications" element={<KitchenNotificationsPage />} />
             <Route path="*" element={<NotFound />} />
@@ -149,6 +156,7 @@ export function AppRoutes() {
               <Route path="expenses" element={<ExpensesPage />} />
               <Route path="expenses/:expenseId" element={<ExpenseDetailPage />} />
               <Route path="join" element={<StudentJoiningPage />} />
+              <Route path="kitchen-qr" element={<KitchenQrPage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="delivery" element={<DeliveryPage />} />
               <Route path="delivery/:tripId" element={<DeliveryTripPage />} />

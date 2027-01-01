@@ -84,6 +84,11 @@ const envSchema = z.object({
    */
   EMAIL_PROVIDER: z.enum(["disabled", "console", "resend"]).default("disabled"),
   /**
+   * How one-time codes reach students who scan the Kitchen QR (never WhatsApp). "disabled" is the only value: no SMS
+   * provider is wired up, asking for a code answers 503 and students use their personal WhatsApp link instead.
+   */
+  OTP_PROVIDER: z.enum(["disabled"]).default("disabled"),
+  /**
    * "true": sign-up needs the emailed 6-digit code (needs a working EMAIL_PROVIDER; the server refuses to start
    * otherwise, because nobody could register). "false" (default): accounts are created directly with email and
    * password. Turn it on once an email provider is configured.

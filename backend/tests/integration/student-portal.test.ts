@@ -4,12 +4,13 @@ import { createMealsService } from "../../src/modules/meals/meals.service.js";
 import { createWhatsAppDispatcher } from "../../src/modules/whatsapp/dispatcher.js";
 import { createMockProvider, type MockWhatsAppProvider } from "../../src/modules/whatsapp/provider.js";
 import { createWhatsAppService } from "../../src/modules/whatsapp/whatsapp.service.js";
+import { sessionCookieForPhone } from "../helpers/student-session.js";
 import { as, buildWorld, person, type Person, type World } from "../helpers/billing-engine.js";
 import { createTestPrisma } from "../helpers/db.js";
 
 /**
- * The signed-in student's own app routes (/api/v1/student/messes/:messId/...). A student signs in with the WhatsApp
- * code (mock provider), then reads only their own menu, plan, bill, pass options and delivery. The mess in the URL is a
+ * The signed-in student's own app routes (/api/v1/student/messes/:messId/...). A student has no login; these tests give them a session
+ * directly (helpers/student-session.ts) and check that the routes still authorize by membership. They read only their own menu, plan, bill, pass options and delivery. The mess in the URL is a
  * choice among the caller's own memberships: another mess, another student's stop and every staff account are refused.
  */
 const prisma = createTestPrisma();
@@ -24,17 +25,8 @@ let cookie = "";
 let partner: Person;
 let partnerMember: string;
 
-const wa = () => createWhatsAppService(prisma, { clock: () => T });
-const dispatcher = () => createWhatsAppDispatcher(prisma, mock, createMealsService(prisma, { clock: () => T }), { clock: () => T });
 async function studentCookie(from: string): Promise<string> {
-  const before = mock.sent.length;
-  await wa().handleInbound({ providerMessageId: `wamid.portal.${++seq}`, from, text: "login" });
-  await dispatcher().run();
-  const sent = mock.sent.slice(before).find((m) => m.kind === "STUDENT_INFO");
-  const code = sent && sent.kind === "STUDENT_INFO" ? /\b(\d{6})\b/.exec(sent.text)?.[1] : undefined;
-  const res = await request(w.server).post("/api/v1/auth/student/login").send({ phone: from, code });
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
-  return ((res.headers["set-cookie"] as unknown as string[])[0] ?? "").split(";")[0] ?? "";
+  return sessionCookieForPhone(prisma, from);
 }
 const base = (messId = w.messA) => `/api/v1/student/messes/${messId}`;
 const get = (path: string, messId?: string) => request(w.server).get(`${base(messId)}${path}`).set("Cookie", cookie);
@@ -55,16 +47,16 @@ describe("who may use the student routes", () => {
     expect((await get("/bill", "00000000-0000-4000-8000-000000000000")).status).toBe(404);
     expect((await get("/bill", "not-an-id")).status).toBe(404);
   });
-  it("is not opened by a staff account", async () => {
+  it("is not opened by a staff account: the staff cookie is not a student session", async () => {
     const res = await as(w.server, w.boss).get(`${base()}/bill`);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401);
   });
-  it("is not opened to a deactivated student", async () => {
+  it("is not opened to a deactivated student: their session stops at once", async () => {
     await prisma.messMember.update({ where: { id: w.ravi }, data: { deactivatedAt: new Date() } });
-    expect((await get("/bill")).status).toBe(404);
+    expect((await get("/bill")).status).toBe(401);
   });
-  it("the student session still opens no messwala route", async () => {
-    expect((await request(w.server).get(`/api/v1/messes/${w.messA}/students`).set("Cookie", cookie)).status).toBe(403);
+  it("the student session opens no messwala route: staff routes do not read the student cookie", async () => {
+    expect((await request(w.server).get(`/api/v1/messes/${w.messA}/students`).set("Cookie", cookie)).status).toBe(401);
   });
 });
 

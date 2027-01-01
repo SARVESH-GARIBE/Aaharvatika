@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 import type { AuthService } from "../modules/auth/auth.service.js";
-import { readCookie } from "../modules/auth/session-token.js";
+import { readCookie, sessionCookieOptions } from "../modules/auth/session-token.js";
 import { AppError } from "../shared/errors/app-error.js";
 
 /**
@@ -10,9 +10,16 @@ import { AppError } from "../shared/errors/app-error.js";
  * expiry and disabled accounts take effect immediately.
  */
 export function authenticate(authService: AuthService, cookieName: string): RequestHandler {
-  return async (req, _res, next) => {
-    const auth = await authService.resolveSession(readCookie(req.headers.cookie, cookieName));
-    if (auth) req.auth = auth;
+  const secure = cookieName.startsWith("__Host-");
+  return async (req, res, next) => {
+    const token = readCookie(req.headers.cookie, cookieName);
+    const resolved = await authService.resolveSession(token);
+    if (resolved) {
+      const { renewedUntil, ...auth } = resolved;
+      req.auth = auth;
+      // A renewed session: the same token, a fresh cookie lifetime, so the phone or browser keeps it as long as the server does.
+      if (renewedUntil && token) res.cookie(cookieName, token, sessionCookieOptions(secure, renewedUntil.getTime() - Date.now()));
+    }
     next();
   };
 }

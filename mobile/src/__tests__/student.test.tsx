@@ -31,52 +31,6 @@ describe("student", () => {
     await waitFor(() => expect(screen).toHavePathname("/unsupported"));
     await screen.findByText("No access in this app");
   });
-
-  it("signs in with phone and WhatsApp code, then checks the session", async () => {
-    let signedIn = false;
-    const { calls } = installFakeApi({
-      "GET /auth/me": () => (signedIn ? { body: studentUser } : NO_SESSION),
-      "GET /student/me": () => (signedIn ? { body: studentMe } : NO_SESSION),
-      "POST /auth/student/login": () => ((signedIn = true), { body: studentMe }),
-    });
-    await renderRouter(tree, { initialUrl: "/login" });
-    await fireEvent.press(await screen.findByText("I am a student"));
-    await screen.findByText("Student sign-in");
-    await fireEvent.changeText(screen.getByLabelText("Phone number"), "98765 43210");
-    await fireEvent.changeText(screen.getByLabelText("6-digit code"), "12");
-    await fireEvent.press(screen.getByText("Sign in"));
-    expect(calls.some((c) => c.key === "POST /auth/student/login")).toBe(false);
-    await fireEvent.changeText(screen.getByLabelText("6-digit code"), "123456");
-    await fireEvent.press(screen.getByText("Sign in"));
-    await waitFor(() => expect(screen).toHavePathname("/student-home"));
-    const body = JSON.parse(String(calls.find((c) => c.key === "POST /auth/student/login")?.init.body));
-    expect(body.code).toBe("123456");
-    expect(body.phone).toMatch(/^\+91/);
-  });
-
-  it("explains a wrong or expired code with the server's message", async () => {
-    installFakeApi({
-      "GET /auth/me": NO_SESSION,
-      "GET /student/me": NO_SESSION,
-      "POST /auth/student/login": { status: 401, body: { error: { code: "INVALID_CODE", message: "That code is not right or has expired. Send LOGIN to your mess on WhatsApp for a new one", requestId: "req-s" } } },
-    });
-    await renderRouter(tree, { initialUrl: "/student-login" });
-    await fireEvent.changeText(await screen.findByLabelText("Phone number"), "9876543210");
-    await fireEvent.changeText(screen.getByLabelText("6-digit code"), "123456");
-    await fireEvent.press(screen.getByText("Sign in"));
-    await screen.findByText(/That code is not right or has expired/);
-    await screen.findByText("Reference: req-s");
-  });
-
-  it("reports a session the phone did not keep, instead of a silent bounce", async () => {
-    installFakeApi({ "GET /auth/me": NO_SESSION, "GET /student/me": NO_SESSION, "POST /auth/student/login": { body: studentMe } });
-    await renderRouter(tree, { initialUrl: "/student-login" });
-    await fireEvent.changeText(await screen.findByLabelText("Phone number"), "9876543210");
-    await fireEvent.changeText(screen.getByLabelText("6-digit code"), "123456");
-    await fireEvent.press(screen.getByText("Sign in"));
-    await screen.findByText(/did not keep the sign-in/);
-    expect(screen).toHavePathname("/student-login");
-  });
 });
 
 describe("phone entry", () => {

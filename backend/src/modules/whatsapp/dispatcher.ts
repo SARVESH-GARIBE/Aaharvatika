@@ -72,7 +72,12 @@ export interface DispatchResult {
 
 export type DeliveryStatus = "DELIVERED" | "READ" | "FAILED";
 
-export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppProvider | WhatsAppSenders, meals: MealsService, options: MenuTxOptions = {}) {
+/** Makes a student's personal dashboard link at send time (provider-independent: any channel may reuse it). */
+export interface DashboardLinkIssuer {
+  issueUrl(messId: string, memberId: string): Promise<string | null>;
+}
+
+export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppProvider | WhatsAppSenders, meals: MealsService, options: MenuTxOptions = {}, links: DashboardLinkIssuer | null = null) {
   assertClockSeamAllowed(options);
   const senders = asSenders(sender);
   const nowOf = async () => (await readClock(prisma, "UTC", options)).now;
@@ -129,7 +134,9 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
         const pass = await meals.issuePass({ messId: row.mess_id, memberId: row.member_id, date, mealTypeId, channel: "WHATSAPP" });
         const type = await prisma.mealType.findFirstOrThrow({ where: { messId: row.mess_id, id: mealTypeId }, select: { name: true } });
         passId = pass.passId;
-        message = { kind: "MEAL_PASS", to, messName: member.mess.name, mealName: type.name, date, token: pass.token, validFrom: pass.validFrom, validUntil: pass.validUntil, timeZone: member.mess.timeZone };
+        // The link is made here, just before sending, through THIS student's own membership and mess: the queue row holds no token.
+        const dashboardUrl = links ? await links.issueUrl(row.mess_id, row.member_id).catch(() => null) : null;
+        message = { kind: "MEAL_PASS", to, messName: member.mess.name, mealName: type.name, date, token: pass.token, validFrom: pass.validFrom, validUntil: pass.validUntil, timeZone: member.mess.timeZone, ...(dashboardUrl ? { dashboardUrl } : {}) };
       } catch (err) {
         if (!(err instanceof PassRefusedError)) throw err;
         await finish(row.id, { status: "CANCELLED", cancelledAt: now, detail: err.refusal });

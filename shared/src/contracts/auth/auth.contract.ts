@@ -31,17 +31,46 @@ export const phoneSchema = z
 
 /**
  * Passwords are never trimmed or otherwise altered.
- * Length rules follow NIST SP 800-63B: a minimum length, a generous maximum, no composition rules.
+ * Length rules follow NIST SP 800-63B: a minimum length and a generous maximum. Composition rules (capitals, symbols) are
+ * not required; instead the passwords everybody tries first are refused: a short list of the most common ones, one
+ * character repeated, a plain run of digits or letters, and anything built from the product's own name.
  */
+const COMMON_PASSWORDS: ReadonlySet<string> = new Set([
+  "password", "password1", "password12", "password123", "passw0rd123", "qwertyuiop", "qwerty12345", "qwerty123456", "1234567890", "12345678910",
+  "0123456789", "1q2w3e4r5t", "1qaz2wsx3edc", "iloveyou12", "iloveyou123", "letmein1234", "welcome123", "welcome1234", "admin12345", "administrator",
+  "abc1234567", "abcd123456", "abcdefghij", "changeme123", "trustno1234", "monkey1234", "dragon1234", "football123", "baseball123", "sunshine123",
+  "princess123", "superman123", "master12345", "login12345", "india12345", "india123456", "krishna123", "ganesh1234", "shivaji123", "mumbai12345",
+]);
+
+/** The weakness, in words, or null when the password is acceptable. Exported so both the forms and the server say the same thing. */
+export function passwordWeakness(password: string): string | null {
+  const lower = password.toLowerCase();
+  const letters = lower.replace(/[^a-z0-9]/g, "");
+  if (COMMON_PASSWORDS.has(lower) || COMMON_PASSWORDS.has(letters)) return "That password is too common. Choose something harder to guess";
+  if (new Set(lower).size < 4) return "Use more different characters";
+  if (/^\d+$/.test(password)) return "Use more than digits";
+  if (letters.includes("aaharvatika")) return "Do not build the password from the product's name";
+  const sequence = "abcdefghijklmnopqrstuvwxyz0123456789";
+  if (letters.length >= 10 && (sequence.includes(letters) || sequence.split("").reverse().join("").includes(letters))) return "Do not use a plain run of letters or digits";
+  return null;
+}
+
 export const passwordSchema = z
   .string()
   .min(10, "Password must be at least 10 characters")
-  .max(128, "Password must be at most 128 characters");
+  .max(128, "Password must be at most 128 characters")
+  .superRefine((value, ctx) => {
+    const weakness = passwordWeakness(value);
+    if (weakness) ctx.addIssue({ code: "custom", message: weakness });
+  });
 
 export const registerRequestSchema = z.object({
   email: emailSchema,
   name: z.string().trim().min(1, "Name is required").max(100),
   password: passwordSchema,
+}).superRefine((value, ctx) => {
+  const local = value.email.split("@")[0] ?? "";
+  if (local.length >= 4 && value.password.toLowerCase().includes(local.toLowerCase())) ctx.addIssue({ code: "custom", path: ["password"], message: "Do not build the password from your email address" });
 });
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 

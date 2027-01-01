@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { LoginRequest, StudentLoginRequest } from "@aaharvatika/shared";
-import { fetchMe, login, logout, studentLogin } from "./auth.api";
+import type { LoginRequest } from "@aaharvatika/shared";
+import { fetchMe, login, logout } from "./auth.api";
 
 export const ME_KEY = ["auth", "me"] as const;
 export const STUDENT_ME_KEY = ["auth", "student-me"] as const;
@@ -17,18 +17,6 @@ export function useLogin() {
     onSuccess: (me) => {
       dropCachedData(qc);
       qc.setQueryData(ME_KEY, me);
-    },
-  });
-}
-
-export function useStudentLogin() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: StudentLoginRequest) => studentLogin(body),
-    onSuccess: async (me) => {
-      dropCachedData(qc);
-      qc.setQueryData(STUDENT_ME_KEY, me);
-      await qc.invalidateQueries({ queryKey: ME_KEY });
     },
   });
 }

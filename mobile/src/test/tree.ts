@@ -23,7 +23,7 @@ import KitchenToday from "../../app/(kitchen)/kitchen-today";
 import KitchenCollect from "../../app/(kitchen)/kitchen-collect";
 import KitchenMenu from "../../app/(kitchen)/kitchen-menu";
 import KitchenMe from "../../app/(kitchen)/kitchen-me";
-import StudentLogin from "../../app/(auth)/student-login";
+import ForgotPassword from "../../app/(auth)/forgot-password";
 import StudentLayout from "../../app/(student)/_layout";
 import StudentHome from "../../app/(student)/student-home";
 import StudentMenu from "../../app/(student)/student-menu";
@@ -69,7 +69,7 @@ export const tree = {
   unsupported: Unsupported,
   "(auth)/_layout": AuthLayout,
   "(auth)/login": Login,
-  "(auth)/student-login": StudentLogin,
+  "(auth)/forgot-password": ForgotPassword,
   "(student)/_layout": StudentLayout,
   "(student)/student-home": StudentHome,
   "(student)/student-menu": StudentMenu,

@@ -6,7 +6,6 @@ import { createSubscriptionService } from "../billing/subscription.service.js";
 import { createClosureLookup } from "../closures/closure-lookup.js";
 import { getPublishedMenus, singleDay } from "../menus/published-menu.service.js";
 import { toDbDate } from "../menus/menu-read.js";
-import { issueStudentLoginCode, loginCodeText } from "../student-login/student-login-code.js";
 import { addDays } from "../menus/domain/calendar.js";
 import { closuresText, collectedText, duesText, helpText, menuText, paymentsText, planText, timingsText, weekText, type ClosureFact, type PlanFact } from "./info-text.js";
 import type { Lang } from "./lang.js";
@@ -14,13 +13,13 @@ import type { Lang } from "./lang.js";
 /**
  * The read side of a student's WhatsApp questions (Phase 1). It answers from the SAME services the panel uses
  * (published menus, ledger, subscriptions), for ONE membership whose id and mess came from the sender's verified
- * number and the queue row, never from the message text. Read-only, except LOGIN, which makes a one-time sign-in code.
+ * number and the queue row, never from the message text. Read-only.
  *
  * Only a narrow projection leaves this file: the ledger's entry list is dropped here, and the subscriptions' prices
  * and item changes are not used (see info-text.ts).
  */
 
-export const INFO_TOPICS = ["MENU", "TIMINGS", "DUES", "PLAN", "COLLECTED", "CLOSURES", "WEEK", "HELP", "PAYMENTS", "LOGIN"] as const;
+export const INFO_TOPICS = ["MENU", "TIMINGS", "DUES", "PLAN", "COLLECTED", "CLOSURES", "WEEK", "HELP", "PAYMENTS"] as const;
 export type InfoTopic = (typeof INFO_TOPICS)[number];
 export const isInfoTopic = (v: unknown): v is InfoTopic => typeof v === "string" && (INFO_TOPICS as readonly string[]).includes(v);
 
@@ -64,12 +63,6 @@ export function createStudentInfoReader(prisma: PrismaClient, options: BillingOp
       switch (r.topic) {
         case "HELP":
           return helpText(r.messName, lang);
-        case "LOGIN": {
-          // The code is made now and exists in plain text only in this reply; a retry makes a fresh one.
-          const member = await prisma.messMember.findFirst({ where: { messId: r.messId, id: r.memberId }, select: { userId: true } });
-          if (!member) throw new Error("Membership not found");
-          return loginCodeText(r.messName, await issueStudentLoginCode(prisma, member.userId));
-        }
         case "COLLECTED": {
           // The student's own collections today (voided ones do not count), against today's published meals.
           const { businessDate } = await readMessToday(prisma, r.messId, options);

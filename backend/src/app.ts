@@ -1,5 +1,12 @@
 import { studentPortalRouter } from "./modules/student-portal/student-portal.routes.js";
-import { studentAuthRouter } from "./modules/student-login/student-login.routes.js";
+import { studentMeRouter } from "./modules/students/student-me.routes.js";
+import { authenticateStudent } from "./middleware/authenticate-student.js";
+import { createKitchenQrService } from "./modules/dine-in/kitchen-qr.service.js";
+import { disabledOtpSender, type OtpSender } from "./modules/otp/otp-sender.js";
+import { createDashboardLinkService } from "./modules/student-access/dashboard-link.service.js";
+import { createStudentAccessService } from "./modules/student-access/student-access.service.js";
+import { kitchenQrAdminRouter, kitchenQrKitchenRouter, publicKitchenQrRouter, studentAccessRouter } from "./modules/student-access/student-access.routes.js";
+import { createStudentSessionService, studentCookieName } from "./modules/student-access/student-session.service.js";
 import express, { type Express } from "express";
 import helmet from "helmet";
 import type { Logger } from "pino";
@@ -146,6 +153,8 @@ export interface AppConfig {
 }
 
 export interface AppDependencies {
+  /** Delivers one-time codes to students (never over WhatsApp). Absent: no provider is configured and asking for a code answers 503. */
+  otpSender?: OtpSender;
   logger: Logger;
   prisma: PrismaClient;
   checkDatabase: DatabaseHealthCheck;
@@ -280,6 +289,17 @@ export function createApp(deps: AppDependencies): Express {
   const upiService = createUpiService(prisma, ledgerService, { cipher: deps.upiCipher ?? null, logger: deps.logger });
   app.use("/api/v1/public/bills", publicBillRouter(upiService));
 
+  // Passwordless student access. The Kitchen QR names the mess only; each student still proves their own phone (one-time
+  // code) or opens their personal WhatsApp link. Both start a STUDENT session: its own cookie and table, never a staff session.
+  const studentSessions = createStudentSessionService(prisma);
+  const kitchenQr = createKitchenQrService(prisma, { appBaseUrl: config.appBaseUrl ?? null });
+  const otpSender = deps.otpSender ?? disabledOtpSender;
+  const dashboardLinks = createDashboardLinkService(prisma, { sessions: studentSessions, appBaseUrl: config.appBaseUrl ?? null });
+  const studentAccess = createStudentAccessService(prisma, { qr: kitchenQr, otp: otpSender, sessions: studentSessions });
+  const studentCookie = studentCookieName(config.cookieSecure);
+  app.use("/api/v1/public/kitchen-qr", publicKitchenQrRouter(kitchenQr, otpSender));
+  app.use("/api/v1/student-access", studentAccessRouter(studentAccess, dashboardLinks, studentSessions, { cookieName: studentCookie, cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
+
   // Everything below knows who is calling (if anyone).
   app.use("/api/v1", authenticate(authService, sessionCookieName(config.cookieSecure)));
   app.use("/api/v1", demoReadOnly);
@@ -288,9 +308,13 @@ export function createApp(deps: AppDependencies): Express {
       ? null
       : createEmailVerificationService(prisma, authService, deps.emailSender ?? null, { passwordHashing: config.passwordHashing });
   const passwordReset = createPasswordResetService(prisma, deps.emailSender ?? null, { appBaseUrl: config.appBaseUrl ?? null, passwordHashing: config.passwordHashing });
-  app.use("/api/v1", studentAuthRouter(prisma, authService, { cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits }));
+  // Student routes read ONLY the student cookie (a staff cookie is ignored here).
+  app.use("/api/v1/student", authenticateStudent(studentSessions, studentCookie));
+  app.use("/api/v1", studentMeRouter(prisma));
   app.use("/api/v1/auth", authRouter(authService, { passwordReset, cookieSecure: config.cookieSecure, rateLimits: config.authRateLimits, verification, demoPassword: config.demoPassword ?? null }));
   app.use("/api/v1/messes", messRouter(prisma, messService));
+  app.use("/api/v1/messes", kitchenQrAdminRouter(prisma, kitchenQr, dashboardLinks));
+  app.use("/api/v1/kitchen", kitchenQrKitchenRouter(prisma, kitchenQr));
   app.use("/api/v1/messes", studentRouter(prisma, studentService));
   // Kitchen Staff Interface: no mess in the URL; the mess comes from the caller's kitchen membership.
   app.use("/api/v1/kitchen/guest-meals", guestMealsKitchenRouter(prisma, guestMealService));

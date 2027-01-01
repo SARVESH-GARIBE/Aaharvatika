@@ -136,10 +136,10 @@ describe("other screens do not inherit a Messwala's language", () => {
     expect(DEVANAGARI.test(document.body.textContent ?? "")).toBe(false);
   });
 
-  it("the student sign-in page is English whatever any account chose", async () => {
+  it("the old student sign-in address goes to the one sign-in page, in English", async () => {
     server({ u1: "hi" });
     renderApp("/student/sign-in");
-    expect(await screen.findByRole("heading", { name: "Student sign in" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Welcome Back!" })).toBeTruthy();
     expect(DEVANAGARI.test(document.body.textContent ?? "")).toBe(false);
   });
 });

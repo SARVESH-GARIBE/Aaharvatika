@@ -45,6 +45,7 @@ export interface TestAppOptions {
   assistantModel?: AssistantModel;
   agentModel?: ToolModel;
   emailSender?: EmailSender;
+  otpSender?: import("../../src/modules/otp/otp-sender.js").OtpSender;
   ocr?: OcrEngine;
   receiptVision?: import("../../src/modules/assistant/gemini.client.js").AssistantModel;
   upiCipher?: UpiCipher;
@@ -65,6 +66,7 @@ export function buildTestApp(options: TestAppOptions = {}): { app: Express; line
     ...(options.assistantModel ? { assistantModel: options.assistantModel } : {}),
     ...(options.agentModel ? { agentModel: options.agentModel } : {}),
     ...(options.emailSender ? { emailSender: options.emailSender } : {}),
+    ...(options.otpSender ? { otpSender: options.otpSender } : {}),
     ...(options.ocr ? { ocr: options.ocr } : {}),
     ...(options.receiptVision ? { receiptVision: options.receiptVision } : {}),
     ...(options.upiCipher ? { upiCipher: options.upiCipher } : {}),

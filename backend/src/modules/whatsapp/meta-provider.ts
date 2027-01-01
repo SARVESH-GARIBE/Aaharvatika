@@ -100,7 +100,7 @@ export function sessionText(m: Exclude<OutboundMessage, { kind: "MEAL_PASS" }>):
 
 /** The pass image caption: the meal and its window. The code is repeated for typing if a scan fails. */
 export function passCaption(m: Extract<OutboundMessage, { kind: "MEAL_PASS" }>): string {
-  return `${m.messName} · ${m.mealName} · ${day(m.date)}\nShow this QR code at the counter between ${time(m.validFrom, m.timeZone)} and ${time(m.validUntil, m.timeZone)}. It works once. Do not share it.\nCode: ${m.token}`;
+  return `${m.messName} · ${m.mealName} · ${day(m.date)}\nShow this QR code at the counter between ${time(m.validFrom, m.timeZone)} and ${time(m.validUntil, m.timeZone)}. It works once. Do not share it.\nCode: ${m.token}${m.dashboardUrl ? `\n\nYour personal dashboard (opens once): ${m.dashboardUrl}` : ""}`;
 }
 
 /** Meta error → our code and whether the queue should try again. Exported for tests. */

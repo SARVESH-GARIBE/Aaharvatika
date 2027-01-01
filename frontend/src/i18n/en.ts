@@ -21,6 +21,7 @@ export const en = {
   "nav.closures": "Closures and holidays",
   "nav.collections": "Meal collections",
   "nav.join": "Student joining",
+  "nav.kitchenQr": "Kitchen QR",
   "nav.announcements": "Notify students",
   "nav.mealRequests": "Meal requests",
   "nav.billing": "Billing",
