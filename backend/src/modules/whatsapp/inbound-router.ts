@@ -37,3 +37,15 @@ export function combineReceipts(first: ReceiptSink, second: ReceiptSink): Receip
     recordStatus: async (input) => (await first.recordStatus(input)) || (await second.recordStatus(input)),
   };
 }
+
+/** A receipt for a queued message also updates its copy in the inbox. */
+export function mirrorReceipts(queues: ReceiptSink, inbox: ReceiptSink): ReceiptSink {
+  return {
+    knows: async (id) => (await queues.knows(id)) || (await inbox.knows(id)),
+    recordStatus: async (input) => {
+      const queued = await queues.recordStatus(input);
+      const copied = await inbox.recordStatus(input);
+      return queued || copied;
+    },
+  };
+}

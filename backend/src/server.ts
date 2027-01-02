@@ -27,6 +27,7 @@ import { createTokenCipher } from "./modules/whatsapp/connection-cipher.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createInboxService } from "./modules/whatsapp/inbox.service.js";
 import { generateFeeNotifications } from "./modules/fee-reminders/fee-notifications.js";
+import { recordingSenders } from "./modules/whatsapp/sent-log.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { singleSender, type WhatsAppSenders } from "./modules/whatsapp/senders.js";
 import { createOwnerDispatcher } from "./modules/whatsapp/owner-dispatcher.js";
@@ -226,7 +227,8 @@ function createSenders(): WhatsAppSenders {
   if (!signupConfig.templates?.ANNOUNCEMENT) logger.warn("WhatsApp: no announcement template; notifications reach only students who wrote in the last 24 hours");
   return createConnectionService(prisma, signupConfig).senders();
 }
-const whatsappSenders = createSenders();
+// Everything sent to a student also appears in the mess's inbox.
+const whatsappSenders = recordingSenders(createSenders(), prisma, (err) => logger.error({ err }, "Could not add a sent message to the inbox"));
 const whatsappDispatcher = createWhatsAppDispatcher(prisma, whatsappSenders, createMealsService(prisma));
 const ownerDispatcher = createOwnerDispatcher(prisma, whatsappSenders);
 // The AI agents' queue, on a short interval so a reply does not keep someone waiting. It runs with the AI switched off

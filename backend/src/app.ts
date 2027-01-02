@@ -33,7 +33,7 @@ import { createInboxService } from "./modules/whatsapp/inbox.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
 import { autoMessagesRouter } from "./modules/whatsapp/auto-messages.routes.js";
 import { createAutoMessageService } from "./modules/whatsapp/auto-messages.service.js";
-import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
+import { combineReceipts, createInboundRouter, mirrorReceipts } from "./modules/whatsapp/inbound-router.js";
 import { createDeliveryService } from "./modules/delivery/delivery.service.js";
 import type { RoadDistance } from "./modules/delivery/osrm.js";
 import { createDeliveryLinksService } from "./modules/delivery/delivery-links.service.js";
@@ -243,7 +243,7 @@ export function createApp(deps: AppDependencies): Express {
       createWhatsAppDispatcher(prisma, createDisabledProvider(), mealsService),
       createOwnerDispatcher(prisma, createDisabledProvider()),
     );
-    const allReceipts = combineReceipts(combineReceipts(receipts, inboxService), agentQueue);
+    const allReceipts = mirrorReceipts(combineReceipts(receipts, agentQueue), inboxService);
     app.use(
       "/api/v1/whatsapp/webhook",
       whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService, joinService, agentQueue, autoMessageService.confirmSender), inbox: inboxService, receipts: allReceipts,logger: deps.logger }),
