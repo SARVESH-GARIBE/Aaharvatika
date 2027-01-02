@@ -101,6 +101,11 @@ const envSchema = z.object({
   EMAIL_FROM: z.string().min(3).max(200).optional(),
   /** Assistant (optional). Without a key the chat button is hidden. The key never leaves the server. */
   GEMINI_API_KEY: z.string().min(20).optional(),
+  /**
+   * Google Cloud Vision (optional). When set, receipts, payment proofs and register photos are read by Google Vision
+   * first (the PHOTO is sent to Google), with the built-in reader as the automatic fallback. Unset: photos never leave the server.
+   */
+  GOOGLE_VISION_API_KEY: z.string().min(20).optional(),
   GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]{3,64}$/, "must be a Gemini model id").default("gemini-3.5-flash-lite"),
   /** "true" lets the WhatsApp AI agents answer free-form messages, in messes that also switch them on. Needs GEMINI_API_KEY. */
   AI_AGENT_ENABLED: z.enum(["true", "false"]).default("false"),
