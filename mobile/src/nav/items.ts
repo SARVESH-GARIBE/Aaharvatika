@@ -33,6 +33,7 @@ export const DRAWER_SECTIONS: DrawerSection[] = [
     title: "Mess",
     items: [
       { key: "today", label: "Today", hint: "Meals, counts and alerts", icon: "today", href: "/today", permission: PERMISSIONS.MEALS_VIEW, matches: (p) => under(p, "/today") },
+      { key: "notifications", label: "Notifications", hint: "Payments, shortages and alerts", icon: "info", href: "/notifications", matches: (p) => under(p, "/notifications") },
       { key: "students", label: "Students", hint: "Search and view students", icon: "students", href: "/students", permission: PERMISSIONS.STUDENTS_VIEW, matches: (p) => under(p, "/students") },
     ],
   },
@@ -40,6 +41,8 @@ export const DRAWER_SECTIONS: DrawerSection[] = [
     title: "Kitchen & stock",
     items: [
       { key: "shortages", label: "Shortages", hint: "Kitchen reports, tell students", icon: "info", href: "/shortages", permission: PERMISSIONS.SHORTAGES_AUTHORIZE, matches: (p) => under(p, "/shortages") },
+      { key: "meal-requests", label: "Meal requests", hint: "Approve changes students ask for", icon: "check", href: "/meal-requests", permission: PERMISSIONS.BILLING_MANAGE, matches: (p) => under(p, "/meal-requests") },
+      { key: "closures", label: "Closures and holidays", hint: "Close a day, meal or weekday", icon: "calendar", href: "/closures", permission: PERMISSIONS.MENUS_MANAGE, matches: (p) => under(p, "/closures") },
       { key: "collections", label: "Meal collections", hint: "Who collected, void mistakes", icon: "check", href: "/collections", permission: PERMISSIONS.MEALS_VIEW, matches: (p) => under(p, "/collections") },
       { key: "guests", label: "Guests", hint: "Walk-ins, guest bills and prices", icon: "user", href: "/guests", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/guests") },
       { key: "menu", label: "Published menu", hint: "What students see now", icon: "calendar", href: "/menu", permission: PERMISSIONS.MENUS_VIEW, matches: (p) => under(p, "/menu") },
@@ -52,12 +55,16 @@ export const DRAWER_SECTIONS: DrawerSection[] = [
     title: "Billing & payments",
     items: [
       { key: "billing", label: "Billing & payments", hint: "Balances and recording payments", icon: "billing", href: "/billing", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => p === "/billing" || under(p, "/billing/account") },
+      { key: "fees", label: "Fee reminders", hint: "Who owes, remind them", icon: "billing", href: "/fees", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/fees") },
+      { key: "expenses", label: "Expenses", hint: "What the mess spends", icon: "billing", href: "/expenses", permission: PERMISSIONS.EXPENSES_MANAGE, matches: (p) => under(p, "/expenses") },
       { key: "months", label: "Billing months", hint: "Months and statements", icon: "calendar", href: "/billing/cycles", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/billing/cycles") || under(p, "/billing/statement") },
     ],
   },
   {
     title: "Messages",
     items: [
+      { key: "notify", label: "Notify students", hint: "Send a WhatsApp announcement", icon: "info", href: "/notify", permission: PERMISSIONS.SHORTAGES_AUTHORIZE, matches: (p) => under(p, "/notify") },
+      { key: "inbox", label: "Inbox", hint: "Read and reply to students", icon: "info", href: "/inbox", permission: PERMISSIONS.STUDENTS_VIEW, matches: (p) => under(p, "/inbox") },
       { key: "whatsapp", label: "WhatsApp", hint: "Mess number and your assistant", icon: "info", href: "/whatsapp", permission: PERMISSIONS.STUDENTS_MANAGE, matches: (p) => under(p, "/whatsapp") },
     ],
   },

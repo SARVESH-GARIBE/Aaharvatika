@@ -38,6 +38,13 @@ export default function MesswalaLayout() {
           <Tabs.Screen name="collections" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="menu" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="deliveries" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="notifications" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="meal-requests" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="closures" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="notify" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="fees" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="expenses" options={{ href: null, headerShown: false }} />
+          <Tabs.Screen name="inbox" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="whatsapp" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="attendance" options={{ href: null, headerShown: false }} />
           <Tabs.Screen name="guests" options={{ href: null, headerShown: false }} />

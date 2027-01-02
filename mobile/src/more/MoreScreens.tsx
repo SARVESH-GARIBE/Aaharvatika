@@ -1,3 +1,4 @@
+import { UpiSettings } from "../upi/UpiSettings";
 import { useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
@@ -120,10 +121,11 @@ export function AccountScreen() {
             <Row label="City" value={dash(mess.data.city)} />
             <Row label="Created" value={formatDay(mess.data.createdAt)} />
             {canCity ? <Button label="Change city" variant="secondary" onPress={() => setSheet("city")} /> : null}
-            <Text style={s.hint}>The time zone is fixed. UPI accounts are under Billing.</Text>
+            <Text style={s.hint}>The time zone is fixed.</Text>
           </>
         ) : null}
       </Card>
+      {can(active.role, PERMISSIONS.BILLING_MANAGE) ? <UpiSettings key={active.messId} messId={active.messId} /> : null}
       {sheet === "name" && profile.data ? <EditNameSheet current={profile.data.name} onClose={() => setSheet(null)} /> : null}
       {sheet === "password" ? <ChangePasswordSheet onClose={() => setSheet(null)} /> : null}
       {sheet === "city" && mess.data ? <CitySheet mess={mess.data} onClose={() => setSheet(null)} /> : null}
