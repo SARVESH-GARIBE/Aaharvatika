@@ -25,7 +25,8 @@ export async function readPdfRows(data: Buffer): Promise<Row[]> {
   if (data.length < 8 || data.subarray(0, 5).toString("latin1") !== "%PDF-") throw new AppError(400, "NOT_A_PDF", "This file is not a PDF");
   const require = createRequire(import.meta.url);
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const fonts = path.join(path.dirname(require.resolve("pdfjs-dist/package.json")), "standard_fonts") + path.sep;
+  // pdf.js wants a "/" at the end, also on Windows.
+  const fonts = `${path.join(path.dirname(require.resolve("pdfjs-dist/package.json")), "standard_fonts").replaceAll("\\", "/")}/`;
   const task = getDocument({ data: new Uint8Array(data), standardFontDataUrl: fonts, disableFontFace: true, verbosity: 0 });
   let doc;
   try {

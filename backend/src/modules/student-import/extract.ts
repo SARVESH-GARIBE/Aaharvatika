@@ -162,7 +162,8 @@ async function renderPdfPages(data: Buffer): Promise<{ pages: Buffer[]; total: n
   const require = createRequire(import.meta.url);
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const { createCanvas } = (await import("@napi-rs/canvas")) as typeof import("@napi-rs/canvas");
-  const fonts = path.join(path.dirname(require.resolve("pdfjs-dist/package.json")), "standard_fonts") + path.sep;
+  // pdf.js wants a "/" at the end, also on Windows.
+  const fonts = `${path.join(path.dirname(require.resolve("pdfjs-dist/package.json")), "standard_fonts").replaceAll("\\", "/")}/`;
   const task = getDocument({ data: new Uint8Array(data), standardFontDataUrl: fonts, disableFontFace: true, verbosity: 0 });
   const doc = await task.promise;
   try {
