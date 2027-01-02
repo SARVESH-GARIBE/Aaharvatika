@@ -2,15 +2,17 @@ import type { AccountDetailResponse, StudentDetailResponse, StudentListResponse 
 import { api } from "../api/client";
 
 export const STUDENT_PAGE_SIZE = 25;
+/** The website's two extra quick filters, applied to active students. */
+export type OnlyFilter = "unconfirmed" | "noplan" | null;
 export type StatusFilter = "active" | "inactive" | "wrong_number" | "all";
 
 const base = (messId: string) => `/messes/${encodeURIComponent(messId)}`;
 const sig = (signal?: AbortSignal) => (signal ? { signal } : {});
 
 /** The mess is only ever in the URL path, taken from the signed-in user's own membership. */
-export const listStudents = (messId: string, params: { q: string; status: StatusFilter; offset: number }, signal?: AbortSignal) =>
+export const listStudents = (messId: string, params: { q: string; status: StatusFilter; offset: number; only?: OnlyFilter }, signal?: AbortSignal) =>
   api<StudentListResponse>(`${base(messId)}/students`, {
-    query: { ...(params.q ? { q: params.q } : {}), status: params.status, sort: "name", order: "asc", limit: STUDENT_PAGE_SIZE, offset: params.offset },
+    query: { ...(params.q ? { q: params.q } : {}), status: params.status, sort: "name", order: "asc", limit: STUDENT_PAGE_SIZE, offset: params.offset, ...(params.only === "unconfirmed" ? { whatsapp: "unconfirmed" } : {}), ...(params.only === "noplan" ? { subscription: "none" } : {}) },
     ...sig(signal),
   });
 

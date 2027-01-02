@@ -3,7 +3,7 @@ import type { AttentionItem, TodayMealView, TodayResponse } from "@aaharvatika/s
 import { useActiveMess } from "../mess/ActiveMess";
 import { describeError } from "../lib/errors";
 import { formatBusinessDate, formatTimeIn } from "../lib/time";
-import { useIsFocused } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { Body, Button, Illustration, MessChips, Pill, Splash, StaleBanner, TONE } from "../ui/components";
 import { mealArt } from "../ui/Illustration";
 import { colors, radius, shadow, space, tabular } from "../ui/theme";
@@ -122,6 +122,7 @@ export function TodayContent({ data }: { data: TodayResponse }) {
 export default function TodayScreen() {
   const { active, messes, setActiveId } = useActiveMess();
   const focused = useIsFocused();
+  const router = useRouter();
   const q = useMessToday(active.messId, focused);
 
   return (
@@ -132,6 +133,8 @@ export default function TodayScreen() {
       </View>
 
       <MessChips messes={messes} activeId={active.messId} onPick={setActiveId} label="Choose mess" />
+
+      <Button label="Notifications" variant="secondary" onPress={() => router.push("/notifications")} />
 
       {q.isPending ? <Splash /> : null}
       {q.isError && !q.data ? (

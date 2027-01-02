@@ -1,3 +1,4 @@
+import { AccountManage } from "./Subscriptions";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
@@ -72,6 +73,8 @@ export default function AccountScreen() {
             ) : null}
             <Button label="Show UPI QR" variant="secondary" onPress={() => setOpen({ kind: "qr" })} />
           </Card>
+
+          <AccountManage messId={messId} account={d} onDone={done} />
 
           <Card title="Payments">
             {d.payments.length === 0 ? (

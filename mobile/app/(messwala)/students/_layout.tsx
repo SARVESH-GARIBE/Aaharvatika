@@ -7,6 +7,8 @@ export default function StudentsLayout() {
     <Stack screenOptions={stackOptions}>
       <Stack.Screen name="index" options={{ title: "Students", headerLeft: () => <MenuButton /> }} />
       <Stack.Screen name="[studentId]" options={{ title: "Student" }} />
+      <Stack.Screen name="joining" options={{ title: "Student joining" }} />
+      <Stack.Screen name="import" options={{ title: "Import students" }} />
     </Stack>
   );
 }

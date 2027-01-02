@@ -37,6 +37,29 @@ import MenuIndex from "../../app/(messwala)/menu/index";
 import DeliveriesLayout from "../../app/(messwala)/deliveries/_layout";
 import DeliveriesIndex from "../../app/(messwala)/deliveries/index";
 import DeliveryTrip from "../../app/(messwala)/deliveries/[tripId]";
+import NotifyLayout from "../../app/(messwala)/notify/_layout";
+import NotifyIndex from "../../app/(messwala)/notify/index";
+import MealRequestsLayout from "../../app/(messwala)/meal-requests/_layout";
+import MealRequestsIndex from "../../app/(messwala)/meal-requests/index";
+import ClosuresLayout from "../../app/(messwala)/closures/_layout";
+import ClosuresIndex from "../../app/(messwala)/closures/index";
+import NotificationsLayout from "../../app/(messwala)/notifications/_layout";
+import NotificationsIndex from "../../app/(messwala)/notifications/index";
+import KitchenNotifications from "../../app/(kitchen)/kitchen-notifications";
+import ExpensesLayout from "../../app/(messwala)/expenses/_layout";
+import ExpensesIndex from "../../app/(messwala)/expenses/index";
+import ExpenseDetail from "../../app/(messwala)/expenses/[expenseId]";
+import FeesLayout from "../../app/(messwala)/fees/_layout";
+import FeesIndex from "../../app/(messwala)/fees/index";
+import BillingPlans from "../../app/(messwala)/billing/plans";
+import BillingPlanDetail from "../../app/(messwala)/billing/plan/[planId]";
+import BillingItems from "../../app/(messwala)/billing/items";
+import BillingPolicy from "../../app/(messwala)/billing/policy";
+import BillingSubscriptions from "../../app/(messwala)/billing/subscriptions";
+import BillingAdjustments from "../../app/(messwala)/billing/adjustments";
+import BillingPlatformFee from "../../app/(messwala)/billing/aaharvatika-fee";
+import InboxLayout from "../../app/(messwala)/inbox/_layout";
+import InboxIndex from "../../app/(messwala)/inbox/index";
 import WhatsAppLayout from "../../app/(messwala)/whatsapp/_layout";
 import WhatsAppIndex from "../../app/(messwala)/whatsapp/index";
 import GuestsLayout from "../../app/(messwala)/guests/_layout";
@@ -62,10 +85,53 @@ import Cycles from "../../app/(messwala)/billing/cycles/index";
 import Cycle from "../../app/(messwala)/billing/cycles/[cycleId]";
 import Statement from "../../app/(messwala)/billing/statement/[statementId]";
 
+import StudentsJoining from "../../app/(messwala)/students/joining";
+import StudentsImport from "../../app/(messwala)/students/import";
+import MenuShare from "../../app/(messwala)/menu/share";
+import MenuWithdraw from "../../app/(messwala)/menu/withdraw";
+import MenuPublications from "../../app/(messwala)/menu/publications";
+import MenuPublication from "../../app/(messwala)/menu/publication";
+import MenuHistory from "../../app/(messwala)/menu/history";
+import KitchenAssistant from "../../app/(kitchen)/kitchen-assistant";
+import SignUp from "../../app/(auth)/sign-up";
+import ForgotPassword from "../../app/(auth)/forgot-password";
+import NewMess from "../../app/new-mess";
+import StaffRouteLayout from "../../app/(messwala)/staff/_layout";
+import StaffRoute from "../../app/(messwala)/staff/index";
+import ReportsRouteLayout from "../../app/(messwala)/reports/_layout";
+import ReportsRoute from "../../app/(messwala)/reports/index";
+import AnalyticsRouteLayout from "../../app/(messwala)/analytics/_layout";
+import AnalyticsRoute from "../../app/(messwala)/analytics/index";
+import ActivityRouteLayout from "../../app/(messwala)/activity/_layout";
+import ActivityRoute from "../../app/(messwala)/activity/index";
+import AssistantRouteLayout from "../../app/(messwala)/assistant/_layout";
+import AssistantRoute from "../../app/(messwala)/assistant/index";
+
 /** Every route of the app, for expo-router's renderRouter. */
 export const tree = {
   _layout: RootLayout,
   index: Index,
+  "(messwala)/students/joining": StudentsJoining,
+  "(messwala)/students/import": StudentsImport,
+  "(messwala)/menu/share": MenuShare,
+  "(messwala)/menu/withdraw": MenuWithdraw,
+  "(messwala)/menu/publications": MenuPublications,
+  "(messwala)/menu/publication": MenuPublication,
+  "(messwala)/menu/history": MenuHistory,
+  "(kitchen)/kitchen-assistant": KitchenAssistant,
+  "(auth)/sign-up": SignUp,
+  "(auth)/forgot-password": ForgotPassword,
+  "new-mess": NewMess,
+  "(messwala)/staff/_layout": StaffRouteLayout,
+  "(messwala)/staff/index": StaffRoute,
+  "(messwala)/reports/_layout": ReportsRouteLayout,
+  "(messwala)/reports/index": ReportsRoute,
+  "(messwala)/analytics/_layout": AnalyticsRouteLayout,
+  "(messwala)/analytics/index": AnalyticsRoute,
+  "(messwala)/activity/_layout": ActivityRouteLayout,
+  "(messwala)/activity/index": ActivityRoute,
+  "(messwala)/assistant/_layout": AssistantRouteLayout,
+  "(messwala)/assistant/index": AssistantRoute,
   unsupported: Unsupported,
   "(auth)/_layout": AuthLayout,
   "(auth)/login": Login,
@@ -83,6 +149,7 @@ export const tree = {
   "(partner)/trip/[tripId]": PartnerTrip,
   "(kitchen)/_layout": KitchenLayout,
   "(kitchen)/kitchen-today": KitchenToday,
+  "(kitchen)/kitchen-notifications": KitchenNotifications,
   "(kitchen)/kitchen-collect": KitchenCollect,
   "(kitchen)/kitchen-shortage": KitchenShortage,
   "(messwala)/shortages/_layout": ShortagesLayout,
@@ -114,6 +181,28 @@ export const tree = {
   "(messwala)/deliveries/_layout": DeliveriesLayout,
   "(messwala)/deliveries/index": DeliveriesIndex,
   "(messwala)/deliveries/[tripId]": DeliveryTrip,
+  "(messwala)/notify/_layout": NotifyLayout,
+  "(messwala)/notify/index": NotifyIndex,
+  "(messwala)/meal-requests/_layout": MealRequestsLayout,
+  "(messwala)/meal-requests/index": MealRequestsIndex,
+  "(messwala)/closures/_layout": ClosuresLayout,
+  "(messwala)/closures/index": ClosuresIndex,
+  "(messwala)/notifications/_layout": NotificationsLayout,
+  "(messwala)/notifications/index": NotificationsIndex,
+  "(messwala)/expenses/_layout": ExpensesLayout,
+  "(messwala)/expenses/index": ExpensesIndex,
+  "(messwala)/expenses/[expenseId]": ExpenseDetail,
+  "(messwala)/fees/_layout": FeesLayout,
+  "(messwala)/fees/index": FeesIndex,
+  "(messwala)/billing/plans": BillingPlans,
+  "(messwala)/billing/plan/[planId]": BillingPlanDetail,
+  "(messwala)/billing/items": BillingItems,
+  "(messwala)/billing/policy": BillingPolicy,
+  "(messwala)/billing/subscriptions": BillingSubscriptions,
+  "(messwala)/billing/adjustments": BillingAdjustments,
+  "(messwala)/billing/aaharvatika-fee": BillingPlatformFee,
+  "(messwala)/inbox/_layout": InboxLayout,
+  "(messwala)/inbox/index": InboxIndex,
   "(messwala)/whatsapp/_layout": WhatsAppLayout,
   "(messwala)/whatsapp/index": WhatsAppIndex,
   "(messwala)/attendance/_layout": AttendanceLayout,

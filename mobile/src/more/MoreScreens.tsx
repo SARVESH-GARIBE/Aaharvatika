@@ -1,3 +1,4 @@
+import { UpiSettings } from "../upi/UpiSettings";
 import { useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
@@ -9,7 +10,9 @@ import { formatPhone, formatDay } from "../lib/format";
 import { can } from "../auth/gate";
 import { PERMISSIONS } from "@aaharvatika/shared";
 import { useActiveMess } from "../mess/ActiveMess";
-import { Avatar, Button, Card, ErrorState, ListRow, Pill, SectionTitle } from "../ui/components";
+import { ChipRow } from "../ui/layout";
+import { LANGUAGE_NAMES, LANGUAGES, useLanguage, useNavText, useSetLanguage } from "../i18n";
+import { Avatar, Chip, Button, Card, ErrorState, ListRow, Pill, SectionTitle } from "../ui/components";
 import { Icon } from "../ui/Icon";
 import { colors, space } from "../ui/theme";
 import { useMessDetails, useProfile } from "./more.queries";
@@ -84,6 +87,23 @@ export function MoreScreen() {
   );
 }
 
+function LanguageCard() {
+  const language = useLanguage();
+  const save = useSetLanguage();
+  const text = useNavText();
+  return (
+    <Card title={text("language.title", "Language")}>
+      <ChipRow>
+        {LANGUAGES.map((code) => (
+          <Chip key={code} label={LANGUAGE_NAMES[code]} on={language === code} onPress={() => save.mutate(code)} />
+        ))}
+      </ChipRow>
+      <Text style={s.hint}>Menus are translated. Most screens are in English, as on the website.</Text>
+      {save.isError ? <Text style={s.hint}>{text("language.saveFailed", "Could not save the language on the server.")}</Text> : null}
+    </Card>
+  );
+}
+
 export function AccountScreen() {
   const { active } = useActiveMess();
   const profile = useProfile();
@@ -120,10 +140,12 @@ export function AccountScreen() {
             <Row label="City" value={dash(mess.data.city)} />
             <Row label="Created" value={formatDay(mess.data.createdAt)} />
             {canCity ? <Button label="Change city" variant="secondary" onPress={() => setSheet("city")} /> : null}
-            <Text style={s.hint}>The time zone is fixed. UPI accounts are under Billing.</Text>
+            <Text style={s.hint}>The time zone is fixed.</Text>
           </>
         ) : null}
       </Card>
+      <LanguageCard />
+      {can(active.role, PERMISSIONS.BILLING_MANAGE) ? <UpiSettings key={active.messId} messId={active.messId} /> : null}
       {sheet === "name" && profile.data ? <EditNameSheet current={profile.data.name} onClose={() => setSheet(null)} /> : null}
       {sheet === "password" ? <ChangePasswordSheet onClose={() => setSheet(null)} /> : null}
       {sheet === "city" && mess.data ? <CitySheet mess={mess.data} onClose={() => setSheet(null)} /> : null}

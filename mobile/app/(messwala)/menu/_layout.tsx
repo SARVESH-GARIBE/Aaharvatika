@@ -12,6 +12,11 @@ export default function MenuLayout() {
       <Stack.Screen name="meal-types" options={{ title: "Meals and times" }} />
       <Stack.Screen name="templates" options={{ title: "Weekly templates" }} />
       <Stack.Screen name="template" options={{ title: "Edit week" }} />
+      <Stack.Screen name="share" options={{ title: "Student menu link" }} />
+      <Stack.Screen name="withdraw" options={{ title: "Withdraw menus" }} />
+      <Stack.Screen name="publications" options={{ title: "Publication history" }} />
+      <Stack.Screen name="publication" options={{ title: "Publication" }} />
+      <Stack.Screen name="history" options={{ title: "Meal history" }} />
     </Stack>
   );
 }

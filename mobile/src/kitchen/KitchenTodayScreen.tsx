@@ -3,15 +3,18 @@ import { COOKING_STATUSES, type TodayMealView } from "@aaharvatika/shared";
 import { describeError } from "../lib/errors";
 import { formatBusinessDate } from "../lib/time";
 import KitchenGuests from "../guests/KitchenGuests";
+import { useRouter } from "expo-router";
+import { KitchenMealChanges } from "../meal-requests/KitchenMealChanges";
 import { MealCard } from "../today/TodayScreen";
 import { COOKING } from "../today/view";
-import { Body, Chip, EmptyState, ErrorState, Splash } from "../ui/components";
+import { Body, Button, Chip, EmptyState, ErrorState, Splash } from "../ui/components";
 import { colors, space } from "../ui/theme";
 import { useKitchenToday, useSetCooking } from "./kitchen.queries";
 
 export default function KitchenTodayScreen() {
   const today = useKitchenToday();
   const cooking = useSetCooking();
+  const router = useRouter();
   if (today.isPending) return <Splash />;
   if (today.isError && !today.data) return <ErrorState title="Could not load today" message={describeError(today.error).message} requestId={describeError(today.error).requestId} onRetry={() => void today.refetch()} />;
   const data = today.data!;
@@ -23,6 +26,8 @@ export default function KitchenTodayScreen() {
     >
       <Text style={{ fontSize: 20, fontWeight: "800", color: colors.charcoal }}>{data.mess.name}</Text>
       <Text style={{ color: colors.muted }}>{formatBusinessDate(data.date)}</Text>
+      <Button label="Notifications" variant="secondary" onPress={() => router.push("/kitchen-notifications")} />
+      <KitchenMealChanges />
       {cooking.isError ? <Body tone="error">{describeError(cooking.error).message}</Body> : null}
       {data.meals.length === 0 ? <EmptyState art="emptyPlate" text="No meals are set up for today." /> : null}
       {data.meals.map((meal) => (

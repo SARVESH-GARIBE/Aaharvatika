@@ -29,6 +29,8 @@ export interface RequestOptions {
   /** Undefined values are left out. */
   query?: Record<string, string | number | boolean | undefined>;
   signal?: AbortSignal;
+  /** For the few requests that are slow by nature (reading a scanned file). */
+  timeoutMs?: number;
   /** Extra headers (e.g. an Idempotency-Key for billing writes). */
   headers?: Record<string, string>;
 }
@@ -57,7 +59,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, REQUEST_TIMEOUT_MS);
+  }, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
   const forward = () => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();

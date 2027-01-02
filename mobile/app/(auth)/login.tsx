@@ -41,6 +41,8 @@ export default function LoginScreen() {
           {serverProblem?.requestId ? <Text style={s.ref}>Reference: {serverProblem.requestId}</Text> : null}
           <Button label="Sign in" onPress={submit} busy={login.isPending} />
         </Card>
+        <Button label="Create an account" variant="secondary" onPress={() => router.push("/sign-up")} />
+        <Button label="Forgot password?" variant="secondary" onPress={() => router.push("/forgot-password")} />
         <Button label="I am a student" variant="secondary" onPress={() => router.push("/student-login")} />
       </ScrollView>
     </KeyboardAvoidingView>

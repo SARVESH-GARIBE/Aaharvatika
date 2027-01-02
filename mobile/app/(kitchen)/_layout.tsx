@@ -32,6 +32,8 @@ export default function KitchenLayout() {
       <Tabs.Screen name="kitchen-shortage" options={{ title: "Shortage", tabBarIcon: icon("info") }} />
       <Tabs.Screen name="kitchen-menu" options={{ title: "Menu", tabBarIcon: icon("calendar") }} />
       <Tabs.Screen name="kitchen-me" options={{ title: "Me", tabBarIcon: icon("user") }} />
+      <Tabs.Screen name="kitchen-notifications" options={{ title: "Notifications", href: null }} />
+      <Tabs.Screen name="kitchen-assistant" options={{ title: "Assistant", href: null }} />
     </Tabs>
   );
 }
