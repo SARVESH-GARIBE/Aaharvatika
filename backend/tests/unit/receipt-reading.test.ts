@@ -62,51 +62,42 @@ describe("the model's reading", () => {
 });
 
 describe("putting the two readings together", () => {
-  const text = "LOVE'S\n05/25/2025\nGrill sponge 120.00\nTax 5.50\nTotal 125.50";
   const local = { ...emptyDraft(), vendor: "LOWES", spentOn: "2025-05-25", currency: "USD" as const, totalPaise: 12550, taxPaise: 550, lines: [{ name: "Grill", quantity: null, unitPricePaise: null, amountPaise: 12000 }] };
   const model = () => draftFromReply(JSON.stringify(reply))!;
   it("prefers the model's spelling when both readings agree, which is what makes the vendor trusted", () => {
-    const d = mergeDrafts(local, model(), 90, text);
+    const d = mergeDrafts(local, model(), 90);
     expect(d.vendor).toBe("LOWE'S");
     expect(d.check).toEqual([]);
     expect(d.unread).toEqual([]);
   });
-  it("leaves blank, and says so, what the two readings disagree on", () => {
-    const d = mergeDrafts({ ...local, vendor: "LOVE'S", spentOn: "2025-06-25" }, model(), 90, text);
-    expect(d).toMatchObject({ vendor: null, spentOn: null, totalPaise: 12550 });
-    expect(d.unread).toEqual(["vendor", "spentOn"]);
+  it("fills in the model's value and asks for a check where the two readings disagree", () => {
+    const d = mergeDrafts({ ...local, vendor: "LOVE'S", spentOn: "2025-06-25" }, model(), 90);
+    expect(d).toMatchObject({ vendor: "LOWE'S", spentOn: "2025-05-25", totalPaise: 12550 });
+    expect(d.check).toEqual(["vendor", "spentOn"]);
+    expect(d.unread).toEqual([]);
   });
-  it("never takes who, when or which invoice from the model alone", () => {
-    const d = mergeDrafts({ ...emptyDraft(), totalPaise: 12550, lines: local.lines }, model(), 90, text);
-    expect(d).toMatchObject({ vendor: null, spentOn: null, totalPaise: 12550 });
-    expect(d.unread).toEqual(["vendor", "spentOn"]);
+  it("fills the form from the model when the local reading is useless, marking what cannot be checked", () => {
+    const d = mergeDrafts(emptyDraft(), model(), 20);
+    expect(d).toMatchObject({ vendor: "LOWE'S", spentOn: "2025-05-25", totalPaise: 12550, taxPaise: 550 });
+    expect(d.lines).toHaveLength(1);
+    expect(d.check).toEqual(["vendor", "spentOn", "currency"]);
   });
-  it("drops model figures that are not printed in the local text, keeping the rest", () => {
-    const invented = { ...model(), totalPaise: 99900, lines: [...model().lines, { name: "Hammer", quantity: null, unitPricePaise: null, amountPaise: 77700 }] };
-    const d = mergeDrafts(local, invented, 90, text);
-    expect(d.totalPaise).toBe(12550); // the local one, since 999.00 is nowhere on the page
-    expect(d.lines.map((l) => l.name)).toEqual(["Grill sponge"]);
-  });
-  it("with nothing local to check against, keeps only figures that add up", () => {
-    const adds = mergeDrafts(emptyDraft(), model(), 90, "");
-    expect(adds).toMatchObject({ totalPaise: 12550, taxPaise: 550, vendor: null, spentOn: null });
-    expect(adds.lines).toHaveLength(1);
-    expect(adds.unread).toEqual(["vendor", "spentOn"]);
-    const guessed = mergeDrafts(emptyDraft(), { ...model(), totalPaise: 99900 }, 90, "");
-    expect(guessed).toMatchObject({ totalPaise: null, taxPaise: null, lines: [] });
-    expect(guessed.unread).toEqual(expect.arrayContaining(["totalPaise", "lines"]));
+  it("asks for a check of a total that nothing bears out", () => {
+    const d = mergeDrafts(emptyDraft(), { ...model(), totalPaise: 99900 }, 20);
+    expect(d.totalPaise).toBe(99900);
+    expect(d.check).toEqual(expect.arrayContaining(["totalPaise", "lines"]));
   });
   it("on the local reading alone, is never sure of the vendor", () => {
-    expect(mergeDrafts(local, null, 92, text).check).toEqual(["vendor"]);
-    expect(mergeDrafts({ ...local, totalPaise: 99999 }, null, 60, text).check).toEqual(["vendor", "spentOn", "totalPaise", "taxPaise", "lines"]);
+    expect(mergeDrafts(local, null, 92).check).toEqual(["vendor"]);
+    expect(mergeDrafts({ ...local, totalPaise: 99999 }, null, 60).check).toEqual(["vendor", "spentOn", "totalPaise", "taxPaise", "lines"]);
   });
   it("takes the local figures when only they add up, and ignores a garbled local reading", () => {
     const wrong = { ...model(), totalPaise: 99900 };
-    expect(mergeDrafts(local, wrong, 90, text).totalPaise).toBe(12550);
-    expect(mergeDrafts({ ...emptyDraft(), invoiceNumber: "Zz9" }, wrong, 20, text).invoiceNumber).toBeNull();
+    expect(mergeDrafts(local, wrong, 90).totalPaise).toBe(12550);
+    expect(mergeDrafts({ ...emptyDraft(), invoiceNumber: "Zz9" }, wrong, 20).invoiceNumber).toBeNull();
   });
   it("leaves missing values empty and unflagged", () => {
-    expect(mergeDrafts(emptyDraft(), null, 90, "")).toEqual(emptyDraft());
+    expect(mergeDrafts(emptyDraft(), null, 90)).toEqual(emptyDraft());
   });
 });
 

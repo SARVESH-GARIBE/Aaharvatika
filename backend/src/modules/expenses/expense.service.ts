@@ -286,7 +286,7 @@ export function createExpenseService(
         const laidOut = await structureWithModel(deps.structurer, reliable.text);
         if (laidOut) parsed = fillGaps(parsed, laidOut);
       }
-      const draft = mergeDrafts(parsed, model, confidence, reliable.text);
+      const draft = mergeDrafts(parsed, model, confidence);
 
       // Without a model to cross-check, a reading is kept only if it adds up: the items and tax make the total, or
       // (a bill with no item lines) a total read cleanly on a clearly legible photo. Anything else is blank.
@@ -304,7 +304,8 @@ export function createExpenseService(
         const hint = UNREAD_HINTS.find(([, re]) => re.test(line));
         if (hint && isBlank(draft, hint[0])) unread.add(hint[0]);
         // A tax line that was lost may have been half of the tax (CGST without SGST): a partial figure is not kept.
-        if (UNREAD_HINTS[1]![1].test(line) && draft.taxPaise !== null) {
+        // The model adds up the tax lines itself, so this applies to the local reading alone.
+        if (!model && UNREAD_HINTS[1]![1].test(line) && draft.taxPaise !== null) {
           draft.taxPaise = null;
           unread.add("taxPaise");
         }
