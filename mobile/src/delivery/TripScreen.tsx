@@ -9,6 +9,7 @@ import { useEndTrip, useMarkDelivered, useMyTrip, useReportDelay, useStartTrip }
 import { describeMode, isStaleFix, openPhoneSettings, requestTrackingPermissions } from "./tracking";
 import { TripMap } from "./TripMap";
 import { useTracking } from "./useTracking";
+import { describeLocationError } from "./location-error";
 import { DELAY_LABEL, isPending, nextStop, orderedStops, plural, progress, STOP_STATUS, TRIP_STATUS } from "./view";
 
 /** One trip: where to go, what to do at each stop, and whether the phone is sharing its position. */
@@ -37,14 +38,28 @@ export function TripScreen({ messId, tripId }: { messId: string; tripId: string 
 
   const onStart = async () => {
     setActionError(null);
+    // Three separate steps, so the partner is told which one failed. Location never stops the trip from starting:
+    // a trip that cannot be seen is better started knowingly than not at all, and the partner is told plainly.
+    let locationProblem: string | null = null;
     try {
-      // Ask for location first: a trip that cannot be seen is better started knowingly than silently.
       await requestTrackingPermissions();
-      await start.mutateAsync();
-      await tracking.turnOn();
     } catch (e) {
-      fail(e);
+      locationProblem = describeLocationError(e);
     }
+    try {
+      await start.mutateAsync();
+    } catch (e) {
+      fail(e); // The server's own reason (another trip is running, the trip was cancelled, no connection...).
+      return;
+    }
+    try {
+      const mode = await tracking.turnOn();
+      if (mode === "denied") locationProblem ??= "Location permission is blocked. Open the phone's Settings, find Aaharvatika, and allow location.";
+      if (mode === "services-off") locationProblem ??= "Location is switched off on this phone. Turn it on in the quick settings, then tap Share my location.";
+    } catch (e) {
+      locationProblem ??= describeLocationError(e);
+    }
+    if (locationProblem) setActionError(`The trip has started, but your location is not being shared. ${locationProblem}`);
   };
   const onEnd = async () => {
     setActionError(null);
