@@ -74,7 +74,7 @@ export function JoinStaffPage() {
           <p className="text-sm text-slate-700">
             <strong>{info.data.messName}</strong> has invited you to join as <strong>{partner ? "a delivery partner" : "kitchen staff"}</strong>.{" "}
             {partner
-              ? "You will see only the trips assigned to you, and each student's address on your own trip. Your phone shares its location only while a trip is on the road. You will not see money, other trips or settings."
+              ? "You will see only the trips assigned to you, and each student's address on your own trip. Your location is shared only while a trip is on the road. You will not see money, other trips or settings."
               : "You will see what to prepare and report shortages. You will not see money, students' details or settings."}
           </p>
           <p className="text-xs text-slate-600">This link works once, until {formatDateTime(info.data.expiresAt)}.</p>

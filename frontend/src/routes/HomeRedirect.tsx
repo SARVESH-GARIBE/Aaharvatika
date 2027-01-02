@@ -7,7 +7,7 @@ import { ListSkeleton } from "../components/ui/Skeleton";
 
 /**
  * "/" → a messwala's first mess (its dashboard); kitchen staff go to the Kitchen Staff
- * Interface; a delivery partner is pointed to the app; a student (a session with no staff role but a student membership
+ * Interface; a delivery partner goes to their trips; a student (a session with no staff role but a student membership
  * the SERVER confirms) goes to /student; an account with nothing yet can create a mess.
  */
 export function HomeRedirect() {
@@ -17,15 +17,7 @@ export function HomeRedirect() {
   const messwala = memberships.find((m) => m.role === "MESSWALA");
   if (messwala) return <Navigate to={`/m/${encodeURIComponent(messwala.messId)}/students`} replace />;
   if (memberships.some((m) => m.role === "KITCHEN_STAFF")) return <Navigate to="/kitchen/menu" replace />;
-  if (memberships.some((m) => m.role === "DELIVERY_PARTNER")) {
-    return (
-      <div className="mx-auto max-w-md p-6">
-        <Alert tone="info" title="You are a delivery partner">
-          <p>Your trips and live location sharing are in the Aaharvatika delivery app on your phone. Sign in there with this account. Your messwala plans your trips from this website.</p>
-        </Alert>
-      </div>
-    );
-  }
+  if (memberships.some((m) => m.role === "DELIVERY_PARTNER")) return <Navigate to="/deliveries" replace />;
   if (memberships.length === 0 && student.isPending) return <div className="mx-auto max-w-md p-6"><ListSkeleton label="Loading your account" rows={2} /></div>;
   if (student.data && student.data.memberships.length > 0) return <Navigate to="/student" replace />;
   return (

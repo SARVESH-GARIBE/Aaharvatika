@@ -52,7 +52,7 @@ export function InviteKitchenStaffDialog({ messId, onClose, role = "KITCHEN_STAF
               Send on WhatsApp
             </a>
           </div>
-          <p className="text-xs text-slate-600">Anyone who has the link can use it, so send it only to them. {partner ? "Once they accept, they sign in to the Aaharvatika delivery app on their phone." : "Once they accept, they open Today and can link their own WhatsApp."}</p>
+          <p className="text-xs text-slate-600">Anyone who has the link can use it, so send it only to them. {partner ? "Once they accept, they sign in on their phone, in the Aaharvatika app or on this website." : "Once they accept, they open Today and can link their own WhatsApp."}</p>
         </div>
         <div className="mt-6 flex justify-end">
           <Button onClick={onClose}>Done</Button>

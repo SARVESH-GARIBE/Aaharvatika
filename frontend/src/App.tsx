@@ -47,6 +47,7 @@ const PublicMenuPage = lazyPage(() => import("./pages/public/PublicMenuPage"), "
 const TrackPage = lazyPage(() => import("./pages/public/TrackPage"), "TrackPage");
 const DeliveryAddressPage = lazyPage(() => import("./pages/public/DeliveryAddressPage"), "DeliveryAddressPage");
 const DeliveryPage = lazyPage(() => import("./pages/messwala/DeliveryPage"), "DeliveryPage");
+const PartnerTripsPage = lazyPage(() => import("./pages/partner/PartnerTripsPage"), "PartnerTripsPage");
 const DeliveryTripPage = lazyPage(() => import("./pages/messwala/DeliveryTripPage"), "DeliveryTripPage");
 const BillPage = lazyPage(() => import("./pages/public/BillPage"), "BillPage");
 const KitchenCollectPage = lazyPage(() => import("./pages/kitchen/KitchenCollectPage"), "KitchenCollectPage");
@@ -127,6 +128,8 @@ export function AppRoutes() {
         <Route element={<RequireAuth />}>
           <Route index element={<HomeRedirect />} />
           <Route path="new-mess" element={<NewMessPage />} />
+          {/* Delivery partners: their own trips; the server scopes every call to their membership. */}
+          <Route path="deliveries" element={<PartnerTripsPage />} />
           {/* Kitchen Staff Interface: no mess in the URL (the server derives it from the kitchen membership). */}
           <Route path="kitchen" element={<KitchenLayout />}>
             <Route index element={<Navigate to="menu" replace />} />

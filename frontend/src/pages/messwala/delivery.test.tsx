@@ -314,15 +314,16 @@ describe("a student's delivery address, on their page", () => {
 describe("delivery partners on the web", () => {
   const INVITE = "P".repeat(43);
 
-  it("the invitation page speaks to a delivery partner and sends them to the phone app after joining", async () => {
+  it("the invitation page speaks to a delivery partner and sends them to their trips after joining", async () => {
     const api = signedIn([membership({ role: "DELIVERY_PARTNER" })]);
     api.on("GET", `/public/staff-invitations/${INVITE}`, ok({ messName: "Annapurna Mess", role: "DELIVERY_PARTNER", inviteeName: "Sunil", expiresAt: "2026-12-30T05:00:00.000Z" }));
     api.on("POST", `/staff-invitations/${INVITE}/accept`, ok({ messId: MESS_A, messName: "Annapurna Mess", role: "DELIVERY_PARTNER" }));
+    api.on("GET", `/messes/${MESS_A}/delivery/my/trips`, ok({ items: [] }));
     const { user } = renderApp(`/join-staff/${INVITE}`);
     expect(await screen.findByText("Delivery partner invitation")).toBeTruthy();
     expect(screen.getByText(/only the trips assigned to you/)).toBeTruthy();
     await user.click(await screen.findByRole("button", { name: "Join Annapurna Mess" }));
-    expect(await screen.findByText("You are a delivery partner")).toBeTruthy();
+    expect(await screen.findByText("No trips yet")).toBeTruthy();
   });
 
   it("the messwala's sidebar links to Delivery", async () => {

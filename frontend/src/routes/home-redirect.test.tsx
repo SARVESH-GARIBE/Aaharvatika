@@ -36,11 +36,12 @@ describe("the root address follows the role the SERVER reports", () => {
     expect(api.callsTo("GET", "/student/me")).toHaveLength(0);
   });
 
-  it("a delivery partner is pointed to the delivery app, and is not sent to student or mess screens", async () => {
+  it("a delivery partner goes to their own trips, not to student or mess screens", async () => {
     const api = signedIn([membership({ role: "DELIVERY_PARTNER" })]);
+    api.on("GET", `/messes/${MESS_A}/delivery/my/trips`, ok({ items: [] }));
     renderApp("/");
-    expect(await screen.findByText("You are a delivery partner")).toBeTruthy();
-    expect(currentUrl()).toBe("/");
+    expect(await screen.findByText("No trips yet")).toBeTruthy();
+    expect(currentUrl()).toBe("/deliveries");
     expect(api.callsTo("GET", "/student/me")).toHaveLength(0);
   });
 
