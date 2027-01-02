@@ -85,10 +85,53 @@ import Cycles from "../../app/(messwala)/billing/cycles/index";
 import Cycle from "../../app/(messwala)/billing/cycles/[cycleId]";
 import Statement from "../../app/(messwala)/billing/statement/[statementId]";
 
+import StudentsJoining from "../../app/(messwala)/students/joining";
+import StudentsImport from "../../app/(messwala)/students/import";
+import MenuShare from "../../app/(messwala)/menu/share";
+import MenuWithdraw from "../../app/(messwala)/menu/withdraw";
+import MenuPublications from "../../app/(messwala)/menu/publications";
+import MenuPublication from "../../app/(messwala)/menu/publication";
+import MenuHistory from "../../app/(messwala)/menu/history";
+import KitchenAssistant from "../../app/(kitchen)/kitchen-assistant";
+import SignUp from "../../app/(auth)/sign-up";
+import ForgotPassword from "../../app/(auth)/forgot-password";
+import NewMess from "../../app/new-mess";
+import StaffRouteLayout from "../../app/(messwala)/staff/_layout";
+import StaffRoute from "../../app/(messwala)/staff/index";
+import ReportsRouteLayout from "../../app/(messwala)/reports/_layout";
+import ReportsRoute from "../../app/(messwala)/reports/index";
+import AnalyticsRouteLayout from "../../app/(messwala)/analytics/_layout";
+import AnalyticsRoute from "../../app/(messwala)/analytics/index";
+import ActivityRouteLayout from "../../app/(messwala)/activity/_layout";
+import ActivityRoute from "../../app/(messwala)/activity/index";
+import AssistantRouteLayout from "../../app/(messwala)/assistant/_layout";
+import AssistantRoute from "../../app/(messwala)/assistant/index";
+
 /** Every route of the app, for expo-router's renderRouter. */
 export const tree = {
   _layout: RootLayout,
   index: Index,
+  "(messwala)/students/joining": StudentsJoining,
+  "(messwala)/students/import": StudentsImport,
+  "(messwala)/menu/share": MenuShare,
+  "(messwala)/menu/withdraw": MenuWithdraw,
+  "(messwala)/menu/publications": MenuPublications,
+  "(messwala)/menu/publication": MenuPublication,
+  "(messwala)/menu/history": MenuHistory,
+  "(kitchen)/kitchen-assistant": KitchenAssistant,
+  "(auth)/sign-up": SignUp,
+  "(auth)/forgot-password": ForgotPassword,
+  "new-mess": NewMess,
+  "(messwala)/staff/_layout": StaffRouteLayout,
+  "(messwala)/staff/index": StaffRoute,
+  "(messwala)/reports/_layout": ReportsRouteLayout,
+  "(messwala)/reports/index": ReportsRoute,
+  "(messwala)/analytics/_layout": AnalyticsRouteLayout,
+  "(messwala)/analytics/index": AnalyticsRoute,
+  "(messwala)/activity/_layout": ActivityRouteLayout,
+  "(messwala)/activity/index": ActivityRoute,
+  "(messwala)/assistant/_layout": AssistantRouteLayout,
+  "(messwala)/assistant/index": AssistantRoute,
   unsupported: Unsupported,
   "(auth)/_layout": AuthLayout,
   "(auth)/login": Login,

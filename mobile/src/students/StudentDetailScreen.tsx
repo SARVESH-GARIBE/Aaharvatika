@@ -7,6 +7,7 @@ import { can } from "../auth/gate";
 import { describeError } from "../lib/errors";
 import { formatDay, formatPaise, formatPhone } from "../lib/format";
 import { AddressSheet } from "./AddressSheet";
+import { StudentActions, StudentWhatsApp } from "./ManageStudent";
 import { MealPassSheet } from "../collections/MealPassSheet";
 import { useActiveMess } from "../mess/ActiveMess";
 import { Avatar, Body, Button, Card, ErrorState, Pill } from "../ui/components";
@@ -134,7 +135,9 @@ export default function StudentDetailScreen() {
             </View>
           </View>
           <MembershipCard student={d} messName={active.messName} />
+          {canIssuePass ? <StudentActions messId={active.messId} student={d} /> : null}
           <WhatsAppCard student={d} />
+          <StudentWhatsApp messId={active.messId} studentId={studentId} studentName={d.name} canManage={canIssuePass && d.status !== "WRONG_NUMBER"} />
           {showBilling ? (
             account.isPending ? (
               <ActivityIndicator color={colors.brand600} />

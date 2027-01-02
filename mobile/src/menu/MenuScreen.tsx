@@ -41,6 +41,9 @@ export default function MenuScreen() {
       {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Edit and publish menus" onPress={() => router.push("/menu/edit")} /> : null}
       {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Weekly templates" variant="secondary" onPress={() => router.push("/menu/templates")} /> : null}
       {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Meals and service times" variant="secondary" onPress={() => router.push("/menu/meal-types")} /> : null}
+      {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Student menu link" variant="secondary" onPress={() => router.push("/menu/share")} /> : null}
+      {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Publication history" variant="secondary" onPress={() => router.push("/menu/publications")} /> : null}
+      {can(active.role, PERMISSIONS.MENUS_MANAGE) ? <Button label="Withdraw menus" variant="secondary" onPress={() => router.push("/menu/withdraw")} /> : null}
       {menus.data ? <PublishedMenus data={menus.data} /> : null}
     </ScrollView>
   );

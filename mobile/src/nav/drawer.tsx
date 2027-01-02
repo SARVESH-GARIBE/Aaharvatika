@@ -1,3 +1,4 @@
+import { useNavText } from "../i18n";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter, usePathname } from "expo-router";
@@ -101,6 +102,7 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
   const logout = useLogout();
   const { active, messes, setActiveId } = useActiveMess();
   const current = activeKey(path);
+  const text = useNavText();
   const sections = visibleSections(active.role);
 
   const go = (item: { href: Parameters<typeof router.navigate>[0] }) => {
@@ -131,14 +133,14 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space.md }}>
         {sections.map((section) => (
           <View key={section.title} style={{ gap: 2, marginBottom: space.sm }}>
-            <Text style={s.section} accessibilityRole="header">{section.title}</Text>
+            <Text style={s.section} accessibilityRole="header">{text(section.i18n, section.title)}</Text>
             {section.items.map((item) => {
               const on = item.key === current;
               return (
                 <Pressable
                   key={item.key}
                   accessibilityRole="button"
-                  accessibilityLabel={item.label}
+                  accessibilityLabel={text(item.i18n, item.label)}
                   accessibilityHint={item.hint}
                   accessibilityState={{ selected: on }}
                   onPress={() => go(item)}
@@ -149,7 +151,7 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
                     <Icon name={item.icon} size={22} color={on ? colors.brand600 : colors.muted} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={[s.itemLabel, on && { color: colors.brand700 }]}>{item.label}</Text>
+                    <Text style={[s.itemLabel, on && { color: colors.brand700 }]}>{text(item.i18n, item.label)}</Text>
                     <Text style={s.itemHint} numberOfLines={1}>{item.hint}</Text>
                   </View>
                   {on ? <View style={s.activeBar} /> : null}

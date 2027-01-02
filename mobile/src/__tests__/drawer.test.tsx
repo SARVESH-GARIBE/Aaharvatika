@@ -21,7 +21,7 @@ describe("drawer items", () => {
     }
     const labels = items.map((i) => i.label.toLowerCase()).join("|");
     // Remove a word here only when its screen has landed (docs/ANDROID_SCOPE.md).
-    for (const notYet of ["menu management", "invitation", "analytics"]) expect(labels).not.toContain(notYet);
+    for (const notYet of ["menu management"]) expect(labels).not.toContain(notYet);
   });
 
   it("owns every address exactly once and highlights the right item", () => {

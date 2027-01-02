@@ -1,4 +1,5 @@
 import { RefreshControl, ScrollView, Text } from "react-native";
+import { useRouter } from "expo-router";
 import { useLogout, useMe } from "../auth/auth.hooks";
 import { describeError } from "../lib/errors";
 import { formatBusinessDate, formatTimeIn } from "../lib/time";
@@ -12,6 +13,7 @@ export default function KitchenMeScreen() {
   const att = useOwnAttendance();
   const action = useAttendanceAction();
   const logout = useLogout();
+  const router = useRouter();
   if (att.isPending) return <Splash />;
   if (att.isError && !att.data) return <ErrorState title="Could not load your attendance" message={describeError(att.error).message} requestId={describeError(att.error).requestId} onRetry={() => void att.refetch()} />;
   const a = att.data!;
@@ -31,6 +33,7 @@ export default function KitchenMeScreen() {
         {checkedIn && !out ? <Button label="Check out" variant="secondary" onPress={() => action.mutate("out")} busy={action.isPending} /> : null}
         <Text style={{ color: colors.muted }}>{`This month: ${a.month.present} present · ${a.month.absent} absent · ${a.month.onLeave} on leave`}</Text>
       </Card>
+      <Button label="Ask the assistant" variant="secondary" onPress={() => router.push("/kitchen-assistant")} />
       <Button label="Sign out" variant="secondary" onPress={() => logout.mutate()} busy={logout.isPending} />
     </ScrollView>
   );
