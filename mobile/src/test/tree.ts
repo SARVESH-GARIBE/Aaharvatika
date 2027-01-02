@@ -51,6 +51,13 @@ import ExpensesIndex from "../../app/(messwala)/expenses/index";
 import ExpenseDetail from "../../app/(messwala)/expenses/[expenseId]";
 import FeesLayout from "../../app/(messwala)/fees/_layout";
 import FeesIndex from "../../app/(messwala)/fees/index";
+import BillingPlans from "../../app/(messwala)/billing/plans";
+import BillingPlanDetail from "../../app/(messwala)/billing/plan/[planId]";
+import BillingItems from "../../app/(messwala)/billing/items";
+import BillingPolicy from "../../app/(messwala)/billing/policy";
+import BillingSubscriptions from "../../app/(messwala)/billing/subscriptions";
+import BillingAdjustments from "../../app/(messwala)/billing/adjustments";
+import BillingPlatformFee from "../../app/(messwala)/billing/aaharvatika-fee";
 import InboxLayout from "../../app/(messwala)/inbox/_layout";
 import InboxIndex from "../../app/(messwala)/inbox/index";
 import WhatsAppLayout from "../../app/(messwala)/whatsapp/_layout";
@@ -144,6 +151,13 @@ export const tree = {
   "(messwala)/expenses/[expenseId]": ExpenseDetail,
   "(messwala)/fees/_layout": FeesLayout,
   "(messwala)/fees/index": FeesIndex,
+  "(messwala)/billing/plans": BillingPlans,
+  "(messwala)/billing/plan/[planId]": BillingPlanDetail,
+  "(messwala)/billing/items": BillingItems,
+  "(messwala)/billing/policy": BillingPolicy,
+  "(messwala)/billing/subscriptions": BillingSubscriptions,
+  "(messwala)/billing/adjustments": BillingAdjustments,
+  "(messwala)/billing/aaharvatika-fee": BillingPlatformFee,
   "(messwala)/inbox/_layout": InboxLayout,
   "(messwala)/inbox/index": InboxIndex,
   "(messwala)/whatsapp/_layout": WhatsAppLayout,

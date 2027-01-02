@@ -4,6 +4,7 @@ import { formatDay, formatPaise } from "../lib/format";
 import { useActiveMess } from "../mess/ActiveMess";
 import { Body, Card, Illustration, ListRow, Pill } from "../ui/components";
 import { colors } from "../ui/theme";
+import { CycleClose, OpenCycle } from "./CycleActions";
 import { useCycles, useCycleSummary, useStatement } from "./billing.queries";
 import { EntryRow, ErrorCard, p, refreshControl, Row, TotalsRows } from "./parts";
 import { formatMonth } from "./view";
@@ -17,10 +18,11 @@ export function CyclesScreen() {
     <ScrollView style={s.screen} contentContainerStyle={s.content} refreshControl={refreshControl(q.isRefetching, () => void q.refetch())}>
       {q.isPending ? <ActivityIndicator style={{ marginTop: 32 }} color={colors.brand600} /> : null}
       {q.isError && !q.data ? <ErrorCard title="Could not load billing months" error={q.error} onRetry={() => void q.refetch()} /> : null}
+      {q.data?.nextMonthToOpen ? <OpenCycle messId={active.messId} month={q.data.nextMonthToOpen} /> : null}
       {q.data && q.data.cycles.length === 0 ? (
         <Card title="No billing months yet">
           <Illustration name="emptyPlate" width={140} />
-          <Body tone="muted">Billing months are opened on the website once a billing policy is set.</Body>
+          <Body tone="muted">A billing month can be opened once a billing policy is set.</Body>
         </Card>
       ) : null}
       {q.data?.cycles.map((c) => (
@@ -54,6 +56,7 @@ export function CycleScreen() {
             <Text style={p.muted}>{d.basis === "FROZEN" ? "Final: taken from the closed statements." : "Live: the ledger so far. Not final until the month is closed."}</Text>
             <TotalsRows t={d.totals} />
           </Card>
+          <CycleClose messId={active.messId} cycleId={cycleId} month={d.cycle.month} isOpen={d.cycle.state === "OPEN"} />
           <Card title="Students">
             {d.accounts.length === 0 ? <Text style={p.muted}>No accounts in this month.</Text> : null}
             {d.accounts.map((a) => (

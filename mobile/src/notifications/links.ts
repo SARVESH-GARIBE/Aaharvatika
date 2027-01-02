@@ -17,6 +17,7 @@ export function appHref(link: string | null): Href | null {
   if (page === "delivery") return a ? { pathname: "/deliveries/[tripId]", params: { tripId: a, messId } } : "/deliveries";
   if (page === "billing" && a === "accounts" && b) return { pathname: "/billing/account/[memberId]", params: { memberId: b, messId } };
   if (page === "billing" && a === "cycles" && b) return { pathname: "/billing/cycles/[cycleId]", params: { cycleId: b, messId } };
+  if (page === "billing" && a === "platform") return "/billing/aaharvatika-fee";
   if (page === "billing") return "/billing";
   return null;
 }

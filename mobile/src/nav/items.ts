@@ -55,6 +55,11 @@ export const DRAWER_SECTIONS: DrawerSection[] = [
     title: "Billing & payments",
     items: [
       { key: "billing", label: "Billing & payments", hint: "Balances and recording payments", icon: "billing", href: "/billing", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => p === "/billing" || under(p, "/billing/account") },
+      { key: "plans", label: "Plans & items", hint: "What students pay for", icon: "billing", href: "/billing/plans", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/billing/plans") || under(p, "/billing/plan") || under(p, "/billing/items") },
+      { key: "subscriptions", label: "Subscriptions", hint: "Who is on which plan", icon: "billing", href: "/billing/subscriptions", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/billing/subscriptions") },
+      { key: "adjustments", label: "Meal adjustments", hint: "Skips, extras and guests", icon: "billing", href: "/billing/adjustments", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/billing/adjustments") },
+      { key: "policy", label: "Billing policy", hint: "Credits and cutoffs", icon: "billing", href: "/billing/policy", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/billing/policy") },
+      { key: "platform-fee", label: "Aaharvatika fee", hint: "What the mess pays", icon: "billing", href: "/billing/aaharvatika-fee", permission: PERMISSIONS.PLATFORM_BILLING_MANAGE, matches: (p) => under(p, "/billing/aaharvatika-fee") },
       { key: "fees", label: "Fee reminders", hint: "Who owes, remind them", icon: "billing", href: "/fees", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/fees") },
       { key: "expenses", label: "Expenses", hint: "What the mess spends", icon: "billing", href: "/expenses", permission: PERMISSIONS.EXPENSES_MANAGE, matches: (p) => under(p, "/expenses") },
       { key: "months", label: "Billing months", hint: "Months and statements", icon: "calendar", href: "/billing/cycles", permission: PERMISSIONS.BILLING_VIEW, matches: (p) => under(p, "/billing/cycles") || under(p, "/billing/statement") },

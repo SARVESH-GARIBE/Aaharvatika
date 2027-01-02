@@ -63,3 +63,42 @@ describe("UPI settings", () => {
     await waitFor(() => expect(calls.some((c) => c.key === "POST /messes/m1/billing/upi/accounts")).toBe(true));
   });
 });
+
+describe("billing setup", () => {
+  const types = { "GET /messes/m1/meal-types": { body: { businessDate: "2026-12-25", items: [{ id: ID, name: "Lunch", archived: false }] } } };
+
+  it("creates a plan with its price and meal rate in paise", async () => {
+    const { calls } = installFakeApi({ ...me, ...types, "GET /messes/m1/billing/plans": { body: { plans: [] } }, "POST /messes/m1/billing/plans": { status: 201, body: {} } });
+    await renderRouter(tree, { initialUrl: "/billing/plans" });
+    await fireEvent.press(await screen.findByText("New plan"));
+    await fireEvent.changeText(screen.getByLabelText("Plan name"), "Full month");
+    await fireEvent.changeText(screen.getByLabelText("Monthly price (₹)"), "3000");
+    await fireEvent.press(await screen.findByText("Include Lunch"));
+    await fireEvent.changeText(screen.getByLabelText("Lunch rate per meal (₹)"), "60");
+    await fireEvent.press(screen.getByText("Create plan"));
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /messes/m1/billing/plans")).toBe(true));
+    expect(sent(calls, "POST /messes/m1/billing/plans")).toEqual({ name: "Full month", pricePaise: 300000, meals: [{ mealTypeId: ID, ratePaise: 6000, weekdays: [1, 2, 3, 4, 5, 6, 7] }] });
+  });
+
+  it("opens a month only from a preview", async () => {
+    const { calls } = installFakeApi({
+      ...me,
+      "GET /messes/m1/billing/cycles": { body: { cycles: [], nextMonthToOpen: "2027-01" } },
+      "POST /messes/m1/billing/cycles/preview-open": { body: { fees: [], totalFeesPaise: 0, previewHash: "h1" } },
+      "POST /messes/m1/billing/cycles/open": { status: 201, body: { fees: [], totalFeesPaise: 0 } },
+    });
+    await renderRouter(tree, { initialUrl: "/billing/cycles" });
+    await fireEvent.press(await screen.findByText(/^Open /));
+    await screen.findByText(/no fee will be posted/);
+    expect(calls.some((c) => c.key.endsWith("/cycles/open"))).toBe(false);
+    await fireEvent.press(screen.getByText("Post fees and open"));
+    await waitFor(() => expect(calls.some((c) => c.key.endsWith("/cycles/open"))).toBe(true));
+    expect(sent(calls, "POST /messes/m1/billing/cycles/open")).toEqual({ month: "2027-01", previewHash: "h1" });
+  });
+
+  it("shows what the mess owes Aaharvatika and sends payment to the website", async () => {
+    installFakeApi({ ...me, "GET /messes/m1/platform-billing": { body: { subscriptionStatus: "PAYMENT_DUE", outstandingPaise: 5000, ratePaise: 1000, currentMonth: { periodStart: "2026-12-01", estimatedAmountPaise: 5000, billableStudents: 5 }, invoices: [], onlinePaymentsEnabled: true } } });
+    await renderRouter(tree, { initialUrl: "/billing/aaharvatika-fee" });
+    await screen.findByText("Pay from the Aaharvatika website.");
+  });
+});
