@@ -103,7 +103,7 @@ function Delivery({ messId }: { messId: string }) {
         ) : partners.isError ? (
           <ErrorNote error={partners.error} />
         ) : (partners.data?.items ?? []).length === 0 ? (
-          <p className="text-sm text-slate-600">No partners yet. Invite one: they open the link, sign in, and use the Aaharvatika delivery app.</p>
+          <p className="text-sm text-slate-600">No partners yet. Invite one: they open the link, sign in, and see their trips in the Aaharvatika app or on this website.</p>
         ) : (
           <ul aria-label="Delivery partners" className="divide-y divide-line text-sm">
             {partners.data!.items.map((p) => (
