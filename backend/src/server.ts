@@ -2,6 +2,8 @@ import type { Server } from "node:http";
 import { createApp } from "./app.js";
 import { createAutoMessageService } from "./modules/whatsapp/auto-messages.service.js";
 import { createAgentQueue, purgeOldAgentData } from "./modules/agents/agent-queue.js";
+import { createFallbackOcr, createGoogleVisionOcr } from "./modules/expenses/receipt-ocr-google.js";
+import { createTesseractOcr } from "./modules/expenses/receipt-ocr.js";
 import { createGeminiModel } from "./modules/assistant/gemini.client.js";
 import { createConsoleSender, createResendSender } from "./modules/email/email.js";
 import { createPrismaClient } from "./config/database.js";
@@ -103,8 +105,13 @@ const signupConfig: ConnectionConfig | null =
 
 const agentModel = env.AI_AGENT_ENABLED === "true" && env.GEMINI_API_KEY ? createGeminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) : null;
 
+// Photos are read by Google Vision when a key is set, with the local reader as the fallback; otherwise only locally.
+const ocr = env.GOOGLE_VISION_API_KEY ? createFallbackOcr(createGoogleVisionOcr({ apiKey: env.GOOGLE_VISION_API_KEY }), createTesseractOcr(), { logger }) : null;
+logger.info({ googleVision: ocr !== null }, ocr ? "Receipt and register photos are read by Google Vision (local reader as fallback)" : "Receipt and register photos are read on this server only");
+
 const app = createApp({
   ...(agentModel ? { agentModel } : {}),
+  ...(ocr ? { ocr } : {}),
   logger,
   prisma,
   checkDatabase,
