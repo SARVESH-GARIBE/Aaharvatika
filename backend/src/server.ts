@@ -5,6 +5,7 @@ import { createGeminiModel } from "./modules/assistant/gemini.client.js";
 import { createConsoleSender, createResendSender } from "./modules/email/email.js";
 import { createPrismaClient } from "./config/database.js";
 import { EnvValidationError, loadEnv } from "./config/env.js";
+import { parseExtraApps } from "./modules/whatsapp/meta-apps.js";
 import { createLogger } from "./config/logger.js";
 import { DEFAULT_SCRYPT_PARAMS } from "./modules/auth/password.js";
 import { DEFAULT_AUTH_RATE_LIMITS } from "./modules/auth/rate-limits.js";
@@ -69,6 +70,11 @@ const razorpayConfig = razorpayConfigForServer(env);
 const platformPayments = readPlatformPaymentConfig(env);
 if (platformPayments.status === "invalid") logger.warn({ problems: platformPayments.problems }, "AaharVatika invoice payments are off: the configuration is incomplete");
 if (razorpayConfig.status === "invalid") logger.warn({ problems: razorpayConfig.problems }, "Razorpay payments are off: the configuration is incomplete");
+// Further Meta apps (already validated by loadEnv). Empty unless WHATSAPP_EXTRA_APPS is set.
+const extraMetaApps = (() => {
+  const parsed = parseExtraApps(env.WHATSAPP_EXTRA_APPS);
+  return "apps" in parsed ? parsed.apps : {};
+})();
 const signupConfig: ConnectionConfig | null =
   env.WHATSAPP_PROVIDER === "meta" && env.WHATSAPP_TOKEN_KEYS
     ? {
@@ -128,7 +134,7 @@ const app = createApp({
     ...(signupConfig ? { whatsappSignup: signupConfig } : {}),
       ...(env.DEMO_ACCOUNT_PASSWORD ? { demoPassword: env.DEMO_ACCOUNT_PASSWORD } : {}),
     ...(env.WHATSAPP_PROVIDER === "meta"
-      ? { whatsappWebhook: { appSecret: env.WHATSAPP_APP_SECRET ?? "", verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "" } }
+      ? { whatsappWebhook: { appSecret: env.WHATSAPP_APP_SECRET ?? "", verifyToken: env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "", extraApps: extraMetaApps } }
       : {}),
   },
 });
