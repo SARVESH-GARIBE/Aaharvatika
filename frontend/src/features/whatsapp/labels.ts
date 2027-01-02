@@ -2,9 +2,9 @@ import type { WhatsAppMessageKind, WhatsAppMessageStatus, WhatsAppStudentState }
 import type { BadgeTone } from "../../components/ui/Badge";
 
 export const STATE: Record<WhatsAppStudentState, { label: string; tone: BadgeTone; text: string }> = {
-  NOT_INVITED: { label: "Not set up", tone: "neutral", text: "This student does not get WhatsApp messages. Meals are not affected." },
+  NOT_INVITED: { label: "Not messaged yet", tone: "neutral", text: "Replies start as soon as the student sends any message to the mess from their enrolled number. Meals are not affected." },
   INVITED: { label: "Code given", tone: "info", text: "Waiting for the student to send the code from their enrolled number." },
-  CONFIRMED: { label: "Opted in", tone: "success", text: "The student confirmed this number and can request meal passes on WhatsApp." },
+  CONFIRMED: { label: "On WhatsApp", tone: "success", text: "The student has messaged the mess from this number and can request meal passes on WhatsApp." },
   OPTED_OUT: { label: "Opted out", tone: "warning", text: "The student asked not to get WhatsApp messages. Nothing is sent. Meals are not affected." },
   INACTIVE: { label: "Unavailable", tone: "neutral", text: "Deactivated students and wrong numbers cannot use WhatsApp." },
 };

@@ -164,7 +164,7 @@ export const mr: Record<MessageKey, string> = {
   "fees.notifyStudent": "विद्यार्थ्याला कळवा",
   "fees.block.NOT_CONNECTED": "या मेसचा व्हॉट्सॲप जोडलेला नाही",
   "fees.block.NO_PHONE": "मोबाइल नंबर नोंदवलेला नाही",
-  "fees.block.NO_CONSENT": "विद्यार्थी अजून व्हॉट्सॲपवर जोडला गेलेला नाही",
+  "fees.block.NO_CONSENT": "विद्यार्थ्याने अजून मेसला व्हॉट्सॲपवर संदेश पाठवलेला नाही",
   "fees.block.OPTED_OUT": "विद्यार्थ्याने व्हॉट्सॲप संदेश बंद केले आहेत",
   "fees.block.INACTIVE": "विद्यार्थी सध्या सुरू नाही",
   "fees.delivery.QUEUED": "रांगेत",

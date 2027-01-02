@@ -196,7 +196,7 @@ export function createWhatsAppDispatcher(prisma: PrismaClient, sender: WhatsAppP
         return;
       }
       const text = await info.render({ messId: row.mess_id, memberId: row.member_id, messName: member.mess.name, topic: row.info_topic, date: row.date ? fromDbDate(row.date) : null, page: row.info_page, lang: isLang(row.info_lang) ? row.info_lang : "en" });
-      message = { kind: "STUDENT_INFO", to, messName: member.mess.name, text };
+      message = { kind: "STUDENT_INFO", to, messName: member.mess.name, text: row.detail === "MENU_CHANGED" ? `The menu has changed.\n${text}` : text };
     } else if (row.kind === "FEE_REMINDER") {
       // Built now from the live ledger: a student who has paid since the click is not reminded.
       const month = fromDbDate(row.date as Date).slice(0, 7);

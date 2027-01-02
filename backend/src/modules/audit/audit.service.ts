@@ -94,6 +94,7 @@ export type AuditAction =
   | "whatsapp.invite_created"
   | "whatsapp.invite_revoked"
   | "whatsapp.opted_in"
+  | "whatsapp.auto_messages_updated"
   | "whatsapp.opted_out"
   | "whatsapp.number_connected"
   | "whatsapp.number_disconnected"

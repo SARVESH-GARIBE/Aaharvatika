@@ -1,5 +1,6 @@
 import type { Server } from "node:http";
 import { createApp } from "./app.js";
+import { createAutoMessageService } from "./modules/whatsapp/auto-messages.service.js";
 import { createAgentQueue, purgeOldAgentData } from "./modules/agents/agent-queue.js";
 import { createGeminiModel } from "./modules/assistant/gemini.client.js";
 import { createConsoleSender, createResendSender } from "./modules/email/email.js";
@@ -243,6 +244,21 @@ if (whatsappSenders.enabled) {
         answering = false;
       });
   }, 1_000).unref();
+}
+// Automatic messages (daily menu, closures, menu changes, fee reminders): queued here, sent by the dispatcher below.
+const autoMessages = createAutoMessageService(prisma);
+let queueing = false;
+if (whatsappSenders.enabled) {
+  setInterval(() => {
+    if (queueing) return;
+    queueing = true;
+    autoMessages
+      .run((messId, err) => logger.error({ err, messId }, "Automatic messages failed"))
+      .catch((err: unknown) => logger.error({ err }, "Automatic message sweep failed"))
+      .finally(() => {
+        queueing = false;
+      });
+  }, 60_000).unref();
 }
 let dispatching = false;
 const whatsappSweep = whatsappSenders.enabled

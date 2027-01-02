@@ -119,14 +119,14 @@ function RenameSheet({ messId, student, onClose }: { messId: string; student: St
 }
 
 const STATE = {
-  NOT_INVITED: { label: "Not set up", tone: "neutral", text: "This student does not get WhatsApp messages." },
+  NOT_INVITED: { label: "Not messaged yet", tone: "neutral", text: "Replies start as soon as the student sends any message to the mess from their enrolled number." },
   INVITED: { label: "Code given", tone: "neutral", text: "Waiting for the student to send the code from their enrolled number." },
-  CONFIRMED: { label: "Opted in", tone: "success", text: "The student confirmed this number." },
+  CONFIRMED: { label: "On WhatsApp", tone: "success", text: "The student has messaged the mess from this number." },
   OPTED_OUT: { label: "Opted out", tone: "neutral", text: "The student asked not to get WhatsApp messages." },
   INACTIVE: { label: "Unavailable", tone: "neutral", text: "Deactivated students and wrong numbers cannot use WhatsApp." },
 } as const;
 
-/** Opt-in state, the one-time code to hand over in person, and a recorded opt-out. */
+/** WhatsApp state, a restart code after STOP, and a recorded opt-out. */
 export function StudentWhatsApp({ messId, studentId, studentName, canManage }: { messId: string; studentId: string; studentName: string; canManage: boolean }) {
   const q = useQuery({ queryKey: ["mess", messId, "students", "whatsapp", studentId], queryFn: ({ signal }) => api.getStudentWhatsApp(messId, studentId, signal) });
   const invite = useMessMutation(messId, () => api.createWhatsAppInvite(messId, studentId));
@@ -149,20 +149,20 @@ export function StudentWhatsApp({ messId, studentId, studentName, canManage }: {
           {code ? (
             <>
               <Body>{`Give this code to ${studentName} in person. It is shown only once.`}</Body>
-              <Text selectable accessibilityLabel="Opt-in code" style={{ fontSize: 28, fontWeight: "700", color: colors.charcoal }}>{code.code}</Text>
+              <Text selectable accessibilityLabel="Restart code" style={{ fontSize: 28, fontWeight: "700", color: colors.charcoal }}>{code.code}</Text>
               <Body tone="muted">{`From their enrolled number, they send “${code.instruction}” to ${code.whatsappNumber ?? "the mess WhatsApp number"}. It works until ${formatDay(code.expiresAt)}.`}</Body>
             </>
           ) : null}
           {canManage && data.state !== "INACTIVE" ? (
             <ChipRow>
-              {data.state !== "CONFIRMED" ? <Button label={data.state === "NOT_INVITED" ? "Create opt-in code" : "Create a new code"} variant="secondary" busy={invite.isPending} onPress={() => invite.mutate(undefined)} /> : null}
+              {data.state === "OPTED_OUT" ? <Button label="Create a restart code" variant="secondary" busy={invite.isPending} onPress={() => invite.mutate(undefined)} /> : null}
               {data.invite && !code ? <Button label="Cancel the code" variant="secondary" busy={revoke.isPending} onPress={() => revoke.mutate(undefined)} /> : null}
               {data.state === "CONFIRMED" ? <Button label="Record opt-out" variant="secondary" onPress={() => setConfirming(true)} /> : null}
             </ChipRow>
           ) : null}
           {error ? <Body tone="error">{describeError(error).message}</Body> : null}
           {data.consents.map((c, i) => (
-            <Text key={`${c.at}-${i}`} style={{ fontSize: 13, color: colors.muted }}>{`${c.kind === "OPT_IN" ? "Opted in" : "Opted out"}, ${formatDay(c.at)}`}</Text>
+            <Text key={`${c.at}-${i}`} style={{ fontSize: 13, color: colors.muted }}>{`${c.kind === "OPT_IN" ? "Started" : "Stopped"}, ${formatDay(c.at)}`}</Text>
           ))}
         </>
       ) : null}

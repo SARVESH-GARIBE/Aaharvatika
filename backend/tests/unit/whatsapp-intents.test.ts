@@ -159,3 +159,14 @@ describe("LOGIN (student browser sign-in)", () => {
     expect(parseInfoIntent("my login is not working, please call me back about the code")).toBeNull();
   });
 });
+
+describe("a greeting in front of a question, and apostrophe-less possessives", () => {
+  it.each([
+    ["Hey, what's on today's menu", MENU_TODAY],
+    ["hi menu", MENU_TODAY],
+    ["todays menu", MENU_TODAY],
+    ["hello tomorrows menu", MENU_TOMORROW],
+  ])("%s", (text, expected) => {
+    expect(parseCommand(text)).toEqual(expected);
+  });
+});

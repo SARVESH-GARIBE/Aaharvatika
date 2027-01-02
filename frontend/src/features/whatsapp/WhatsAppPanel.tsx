@@ -11,7 +11,7 @@ import { WhatsAppMessageList } from "./WhatsAppMessages";
 import { useStudentWhatsApp, useWhatsAppActions } from "./whatsapp.queries";
 
 /**
- * A student's WhatsApp on the student page (W1–W2): opt-in state, the one-time code to hand over in person, a
+ * A student's WhatsApp on the student page (W1–W2): WhatsApp state, a restart code after STOP, a
  * recorded opt-out, consent history and recent messages with their delivery state. WhatsApp is optional: it never
  * changes whether the student may eat.
  */
@@ -50,7 +50,7 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
           {code ? (
             <div role="status" className="rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm">
               <p className="font-medium">{`Give this code to ${studentName} in person. It is shown only once.`}</p>
-              <p className="my-2 font-mono text-2xl font-semibold tracking-widest" aria-label="Opt-in code">
+              <p className="my-2 font-mono text-2xl font-semibold tracking-widest" aria-label="Restart code">
                 {code.code}
               </p>
               <p>{`From their enrolled number, they send “${code.instruction}” to ${code.whatsappNumber ? `the mess WhatsApp number ${code.whatsappNumber}` : "the mess WhatsApp number"}. The code works until ${formatDateTime(code.expiresAt)}.`}</p>
@@ -61,9 +61,9 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
 
           {canManage && query.data.state !== "INACTIVE" ? (
             <div className="flex flex-wrap gap-2">
-              {query.data.state !== "CONFIRMED" ? (
+              {query.data.state === "OPTED_OUT" ? (
                 <Button variant="primary" disabled={actions.invite.isPending} onClick={() => actions.invite.mutate()}>
-                  {query.data.state === "NOT_INVITED" ? "Create opt-in code" : "Create a new code"}
+                  Create a restart code
                 </Button>
               ) : null}
               {query.data.invite && !code ? (
@@ -86,7 +86,7 @@ export function WhatsAppPanel({ messId, studentId, studentName, canManage }: { m
               <ul aria-label="WhatsApp consent history" className="space-y-0.5 text-xs text-slate-700">
                 {query.data.consents.map((c, i) => (
                   <li key={`${c.at}-${i}`}>
-                    {c.kind === "OPT_IN" ? "Opted in" : "Opted out"}
+                    {c.kind === "OPT_IN" ? "Started" : "Stopped"}
                     {c.source === "STUDENT_WHATSAPP" ? " by the student on WhatsApp" : ` — recorded by ${c.recordedByName ?? "a messwala"}`}
                     {`, ${formatDateTime(c.at)}`}
                   </li>
