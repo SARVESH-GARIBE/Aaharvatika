@@ -292,7 +292,12 @@ export function createExpenseService(
       // (a bill with no item lines) a total read cleanly on a clearly legible photo. Anything else is blank.
       if (!model) {
         const cleanTotalOnly = draft.lines.length === 0 && draft.totalPaise !== null && reliable.dropped.length === 0 && confidence >= SURE_TOTAL_ONLY;
-        if (!reconciles(draft) && !cleanTotalOnly) return refuse(UNREADABLE_MESSAGE);
+        // A reading that does not add up is NOT thrown away: what was read is kept, every figure that depends on the
+        // sum is marked for checking, and the person corrects it in the form. Only a photo with nothing usable is refused.
+        if (!reconciles(draft) && !cleanTotalOnly) {
+          const doubtful: ReceiptField[] = ["totalPaise", "taxPaise", "lines"];
+          draft.check = [...new Set([...draft.check, ...doubtful.filter((f) => !isBlank(draft, f))])];
+        }
       }
 
       // Nothing usable (no total, no item, no date) is not a partial reading: it is an unreadable bill.

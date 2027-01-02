@@ -33,7 +33,7 @@ import {
   updateExpense,
   voidExpense,
 } from "../../features/expenses/expenses.api";
-import { prepareReceipt } from "../../features/expenses/receipt-image";
+import { photoProblem, prepareReceipt } from "../../features/expenses/receipt-image";
 import { useInventory } from "../../features/inventory/inventory.queries";
 import { formatMenuDate } from "../../features/menu-days/day-state";
 import { ApiError } from "../../lib/api-client";
@@ -72,12 +72,27 @@ export function ExpensesPage() {
   const [month, setMonth] = useState("");
   const [adding, setAdding] = useState<{ scan: ReceiptScanResponse | null; n: number; fill: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  // A chosen picture is shown first; nothing is read until the person confirms it (retake or replace costs nothing).
+  const [picked, setPicked] = useState<{ file: File; url: string } | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const choose = (photo: File | undefined) => {
+    if (!photo) return;
+    const problem = photoProblem(photo);
+    setPickError(problem);
+    scan.reset();
+    setPicked((old) => {
+      if (old) URL.revokeObjectURL(old.url);
+      return problem ? null : { file: photo, url: URL.createObjectURL(photo) };
+    });
+  };
+  const discard = () => setPicked((old) => (old && URL.revokeObjectURL(old.url), null));
 
   const list = useQuery({ queryKey: [...expenseKey(messId), "list", filters], queryFn: ({ signal }) => listExpenses(messId, filters, signal) });
   const summary = useQuery({ queryKey: [...expenseKey(messId), "summary", month], queryFn: ({ signal }) => getExpenseSummary(messId, month || undefined, signal) });
   const scan = useMutation({
     mutationFn: async (photo: File) => scanReceipt(messId, await prepareReceipt(photo)),
-    onSuccess: (result) => (save.reset(), setAdding((a) => (a ? { ...a, scan: result, fill: a.fill + 1 } : { scan: result, n: 1, fill: 0 }))),
+    onSuccess: (result) => (discard(), save.reset(), setAdding((a) => (a ? { ...a, scan: result, fill: a.fill + 1 } : { scan: result, n: 1, fill: 0 }))),
   });
   const save = useMutation({
     mutationFn: (payload: ExpensePayload) => createExpense(messId, { ...payload, receiptId: adding?.scan?.receiptId ?? null }),
@@ -93,8 +108,11 @@ export function ExpensesPage() {
         title="Expenses"
         actions={
           <>
-            <Button onClick={() => file.current?.click()} loading={scan.isPending}>
-              {scan.isPending ? "Reading receipt…" : "Scan receipt"}
+            <Button onClick={() => camera.current?.click()} loading={scan.isPending}>
+              {scan.isPending ? "Reading receipt…" : "Take a photo"}
+            </Button>
+            <Button variant="secondary" onClick={() => file.current?.click()} disabled={scan.isPending}>
+              Upload a receipt
             </Button>
             <Button variant="primary" onClick={() => (save.reset(), scan.reset(), setAdding((a) => a ?? { scan: null, n: 1, fill: 0 }))}>
               Add expense
@@ -112,9 +130,44 @@ export function ExpensesPage() {
         onChange={(e) => {
           const photo = e.target.files?.[0];
           e.target.value = "";
-          if (photo) scan.mutate(photo);
+          choose(photo);
         }}
       />
+      <input
+        ref={camera}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        aria-label="Take a photo of the receipt"
+        className="sr-only"
+        onChange={(e) => {
+          const photo = e.target.files?.[0];
+          e.target.value = "";
+          choose(photo);
+        }}
+      />
+      {pickError ? <Alert tone="error">{pickError}</Alert> : null}
+      {picked ? (
+        <section aria-label="Receipt preview" className={`${cardClass} space-y-3 p-4`}>
+          <h2 className="text-base font-semibold">Is the whole receipt in the picture?</h2>
+          <img src={picked.url} alt="Chosen receipt" className="max-h-80 rounded-xl border border-line object-contain" />
+          <p className="text-sm text-slate-600">The picture is straightened and brightened for you. You do not need to edit it. Make sure every line is inside the frame.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" loading={scan.isPending} onClick={() => scan.mutate(picked.file)}>
+              {scan.isPending ? "Reading receipt…" : "Read this receipt"}
+            </Button>
+            <Button variant="secondary" disabled={scan.isPending} onClick={() => camera.current?.click()}>
+              Retake
+            </Button>
+            <Button variant="secondary" disabled={scan.isPending} onClick={() => file.current?.click()}>
+              Choose another
+            </Button>
+            <Button variant="secondary" disabled={scan.isPending} onClick={discard}>
+              Cancel
+            </Button>
+          </div>
+        </section>
+      ) : null}
       {scan.isError ? <Alert tone="error">{describeError(scan.error).message}</Alert> : null}
 
       {adding ? (
@@ -125,8 +178,8 @@ export function ExpensesPage() {
               <Alert tone={adding.scan.status === "FAILED" ? "error" : adding.scan.status === "OK" && !adding.scan.warnings.length ? "info" : "warning"} title={adding.scan.status === "FAILED" ? "This bill could not be read" : "Nothing is saved yet"}>
                 {adding.scan.warnings.join(" ") || "Compare each value with the photo."}
               </Alert>
-              <Button size="sm" loading={scan.isPending} onClick={() => file.current?.click()}>
-                Try another photo
+              <Button size="sm" loading={scan.isPending} onClick={() => camera.current?.click()}>
+                Retake photo
               </Button>
               {adding.scan.duplicateExpenseId ? (
                 <Alert tone="warning">
