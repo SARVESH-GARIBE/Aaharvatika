@@ -50,7 +50,10 @@ interface ErrorBody {
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   // Demo Mode: answered from fictional data in this tab. Nothing below (and no network request) runs.
   if (isDemo()) return (await import("../features/demo/demo-server")).demoRequest<T>(path, options);
-  const { method = "GET", body, query, signal, headers } = options;
+  const { method = "GET", query, signal, headers } = options;
+  // The server refuses any POST, PUT or PATCH that is not sent as JSON (415), even one with nothing to say
+  // ("start this trip"), so a change with no body is sent as an empty JSON object.
+  const body = options.body ?? (method === "POST" || method === "PUT" || method === "PATCH" ? {} : undefined);
   let response: Response;
   try {
     response = await fetch(buildUrl(path, query), {
