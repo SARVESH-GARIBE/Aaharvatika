@@ -11,6 +11,20 @@ describe("api client", () => {
     expect(fake.calls[0]?.headers["Content-Type"]).toBeUndefined();
   });
 
+  it("sends a change with nothing to say as JSON, which the server requires (else 415)", async () => {
+    const fake = mockApi([{ method: "POST", path: "/delivery/my/trips/t1/start", respond: () => ok({}) }]);
+    await api("/delivery/my/trips/t1/start", { method: "POST" });
+    expect(fake.calls[0]?.headers["Content-Type"]).toBe("application/json");
+    expect(fake.calls[0]?.body).toEqual({});
+  });
+
+  it("does not add a body to a read or a delete", async () => {
+    const fake = mockApi([{ method: "GET", path: "/a", respond: () => ok({}) }, { method: "DELETE", path: "/b", respond: () => ok({}) }]);
+    await api("/a");
+    await api("/b", { method: "DELETE" });
+    expect(fake.calls.map((c) => c.headers["Content-Type"])).toEqual([undefined, undefined]);
+  });
+
   it("builds the query string and leaves out undefined values", async () => {
     const fake = mockApi([{ method: "GET", path: "/x", respond: () => ok({}) }]);
     await api("/x", { query: { q: "a b&c", status: "active", whatsapp: undefined, limit: 20, flag: false } });
