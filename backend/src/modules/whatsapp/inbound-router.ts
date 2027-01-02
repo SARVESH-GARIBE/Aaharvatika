@@ -14,9 +14,12 @@ export function createInboundRouter(
   join?: { handleInbound(m: InboundMessage): Promise<unknown> },
   /** The AI agents: they take only what no keyword understands, and nothing while switched off (returns null). */
   agent?: { handleInbound(m: InboundMessage): Promise<unknown> },
+  /** Runs before anything answers: an enrolled student's first message confirms their number. */
+  confirm?: (m: InboundMessage) => Promise<void>,
 ) {
   return {
     async handleInbound(m: InboundMessage): Promise<unknown> {
+      await confirm?.(m);
       return (await join?.handleInbound(m)) ?? (await agent?.handleInbound(m)) ?? (await owner.handleInbound(m)) ?? student.handleInbound(m);
     },
   };

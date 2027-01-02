@@ -5,6 +5,7 @@ import { describeError } from "../lib/errors";
 import { useActiveMess } from "../mess/ActiveMess";
 import { Body, Button, Card, ErrorState, MessChips, Pill, Splash } from "../ui/components";
 import { colors, space } from "../ui/theme";
+import { AutoMessagesCard } from "./AutoMessagesCard";
 import { createLinkCode, getConnection, getOwnerLink, unlinkOwner } from "./whatsapp.api";
 
 const LINK_KEY = ["whatsapp", "owner-link"] as const;
@@ -45,6 +46,7 @@ export default function WhatsAppScreen() {
           <Body>No WhatsApp number is connected for this mess. Connect one from the website (Meta's sign-in runs in a browser).</Body>
         )}
       </Card>
+      <AutoMessagesCard messId={active.messId} />
       <Card title="Your WhatsApp assistant">
         {l && !l.deliveryEnabled ? <Body>The assistant cannot answer until a mess number is connected.</Body> : null}
         {l?.linked ? (

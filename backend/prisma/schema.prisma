@@ -215,6 +215,7 @@ model Mess {
   menuTemplates    MenuTemplate[]
   templateMeals    MenuTemplateMeal[]
   menuSettings     MenuSettings?
+  autoMessages     MessAutoMessages?
   dayOverrides     MenuDayOverride[]
   menuPublications MenuPublication[]
   publishedMeals   PublishedMeal[]
@@ -3051,4 +3052,18 @@ model GuestPayment {
   @@unique([messId, requestKey])
   @@index([messId, guestMealId])
   @@map("guest_payments")
+}
+
+/// Which messages a mess sends its students by itself. A `since` column is null when that switch is off.
+model MessAutoMessages {
+  messId           String    @id @map("mess_id") @db.Uuid
+  dailyMenu        Boolean   @default(false) @map("daily_menu")
+  closuresSince    DateTime? @map("closures_since") @db.Timestamptz(3)
+  menuChangesSince DateTime? @map("menu_changes_since") @db.Timestamptz(3)
+  feeReminders     Boolean   @default(false) @map("fee_reminders")
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Cascade)
+
+  @@map("mess_auto_messages")
 }

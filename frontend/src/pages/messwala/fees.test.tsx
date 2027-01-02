@@ -110,7 +110,7 @@ describe("the pending fees page", () => {
   it("disables Notify for a student who cannot be reached and says why", async () => {
     page(list([item({ canSend: false, blockedBy: "NO_CONSENT" })]));
     renderApp(PAGE);
-    expect(await screen.findByText("The student has not joined WhatsApp yet")).toBeTruthy();
+    expect(await screen.findByText("The student has not messaged the mess on WhatsApp yet")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Notify student" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /notify all students/i }) as HTMLButtonElement).disabled).toBe(true);
   });

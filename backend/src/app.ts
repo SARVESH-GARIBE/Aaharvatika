@@ -31,6 +31,8 @@ import { connectionRouter } from "./modules/whatsapp/connection.routes.js";
 import { createConnectionService, type ConnectionConfig } from "./modules/whatsapp/connection.service.js";
 import { createInboxService } from "./modules/whatsapp/inbox.service.js";
 import { createWhatsAppDispatcher } from "./modules/whatsapp/dispatcher.js";
+import { autoMessagesRouter } from "./modules/whatsapp/auto-messages.routes.js";
+import { createAutoMessageService } from "./modules/whatsapp/auto-messages.service.js";
 import { combineReceipts, createInboundRouter } from "./modules/whatsapp/inbound-router.js";
 import { createDeliveryService } from "./modules/delivery/delivery.service.js";
 import type { RoadDistance } from "./modules/delivery/osrm.js";
@@ -221,6 +223,7 @@ export function createApp(deps: AppDependencies): Express {
   const deliveryEnabled = config.whatsappSignup ? connections.deliverable : (config.whatsappDeliveryEnabled ?? false);
   const shortageService = createShortageService(prisma, { deliveryEnabled });
   const whatsappService = createWhatsAppService(prisma, { deliveryEnabled });
+  const autoMessageService = createAutoMessageService(prisma);
   const ownerService = createOwnerService(prisma, { deliveryEnabled });
   const staffInvitations = createStaffInvitationService(prisma);
   const joinService = createJoinService(prisma, studentService);
@@ -243,7 +246,7 @@ export function createApp(deps: AppDependencies): Express {
     const allReceipts = combineReceipts(combineReceipts(receipts, inboxService), agentQueue);
     app.use(
       "/api/v1/whatsapp/webhook",
-      whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService, joinService, agentQueue), inbox: inboxService, receipts: allReceipts,logger: deps.logger }),
+      whatsappWebhookRouter({ ...config.whatsappWebhook, numbers: connections, inbound: createInboundRouter(ownerService, whatsappService, joinService, agentQueue, autoMessageService.confirmSender), inbox: inboxService, receipts: allReceipts,logger: deps.logger }),
     );
   }
   const razorpay = deps.razorpay ? { client: deps.razorpay.client, service: createRazorpayService(prisma, { ...deps.razorpay, ledger: ledgerService }) } : null;
@@ -308,6 +311,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/api/v1/messes", closureRouter(prisma, closureService));
   app.use("/api/v1/messes", todayRouter(prisma, todayService));
   app.use("/api/v1/messes", whatsappRouter(prisma, whatsappService, inboxService));
+  app.use("/api/v1/messes", autoMessagesRouter(prisma, autoMessageService));
   app.use("/api/v1/messes", feeReminderRouter(prisma, createFeeReminderService(prisma, { connected: deliveryEnabled, templateConfigured: Boolean(config.whatsappSignup?.templates?.FEE_REMINDER) })));
   app.use("/api/v1/messes", staffInvitationRouter(prisma, staffInvitations));
   app.use("/api/v1/messes", deliveryRouter(prisma, delivery, deliveryLinks));

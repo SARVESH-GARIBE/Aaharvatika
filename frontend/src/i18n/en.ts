@@ -173,7 +173,7 @@ export const en = {
   "fees.notifyStudent": "Notify student",
   "fees.block.NOT_CONNECTED": "WhatsApp is not connected for this mess",
   "fees.block.NO_PHONE": "No mobile number on file",
-  "fees.block.NO_CONSENT": "The student has not joined WhatsApp yet",
+  "fees.block.NO_CONSENT": "The student has not messaged the mess on WhatsApp yet",
   "fees.block.OPTED_OUT": "The student stopped WhatsApp messages",
   "fees.block.INACTIVE": "The student is not active",
   "fees.delivery.QUEUED": "Queued",

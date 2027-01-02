@@ -47,16 +47,24 @@ function setup(wa: StudentWhatsAppResponse) {
 }
 
 describe("a student's WhatsApp", () => {
-  it("creates a one-time opt-in code to hand over in person, and says when WhatsApp is not connected", async () => {
-    const api = setup(status());
+  it("offers no opt-in code to a student who has not messaged yet", async () => {
+    setup(status());
+    renderApp(`/m/${MESS_A}/students/${S1}`);
+    const panel = await screen.findByRole("region", { name: /WhatsApp/ });
+    expect(await within(panel).findByText("Not messaged yet")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: /code/i })).toBeNull();
+  });
+
+  it("needs no code for a new student, gives a restart code after STOP, and says when WhatsApp is not connected", async () => {
+    const api = setup(status({ state: "OPTED_OUT", optedOutAt: "2026-12-09T05:00:00.000Z" }));
     api.on("POST", `${WA}/invite`, ok({ code: "ABCD-EFGH", expiresAt: "2026-12-12T06:00:00.000Z", instruction: "JOIN ABCD-EFGH" }, 201));
     const { user } = renderApp(`/m/${MESS_A}/students/${S1}`);
     const panel = await screen.findByRole("region", { name: /WhatsApp/ });
-    expect(await within(panel).findByText("Not set up")).toBeTruthy();
+    expect(await within(panel).findByText("Opted out")).toBeTruthy();
     expect(panel.textContent).toContain("WhatsApp is not connected yet: messages are queued.");
     api.on("GET", WA, ok(status({ state: "INVITED", invite: { createdAt: "2026-12-10T06:00:00.000Z", expiresAt: "2026-12-12T06:00:00.000Z" } })));
-    await user.click(within(panel).getByRole("button", { name: "Create opt-in code" }));
-    expect((await within(panel).findByLabelText("Opt-in code")).textContent).toBe("ABCD-EFGH");
+    await user.click(within(panel).getByRole("button", { name: "Create a restart code" }));
+    expect((await within(panel).findByLabelText("Restart code")).textContent).toBe("ABCD-EFGH");
     expect(panel.textContent).toContain("Give this code to Ravi Kumar in person. It is shown only once.");
     expect(panel.textContent).toContain("“JOIN ABCD-EFGH”");
     expect(api.callsTo("POST", `${WA}/invite`)).toHaveLength(1);
@@ -80,8 +88,8 @@ describe("a student's WhatsApp", () => {
     api.on("POST", `${WA}/opt-out`, ok(status({ state: "OPTED_OUT" })));
     const { user } = renderApp(`/m/${MESS_A}/students/${S1}`);
     const panel = await screen.findByRole("region", { name: /WhatsApp/ });
-    expect(await within(panel).findByText("Opted in")).toBeTruthy();
-    expect(within(panel).getByRole("list", { name: "WhatsApp consent history" }).textContent).toContain("Opted in by the student on WhatsApp");
+    expect(await within(panel).findByText("On WhatsApp")).toBeTruthy();
+    expect(within(panel).getByRole("list", { name: "WhatsApp consent history" }).textContent).toContain("Started by the student on WhatsApp");
     const rows = within(within(panel).getByRole("list", { name: "WhatsApp messages" })).getAllByRole("listitem").map((li) => li.textContent);
     expect(rows[0]).toContain("Meal pass · Lunch");
     expect(rows[0]).toContain("Sent (not yet confirmed delivered)");

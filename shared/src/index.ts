@@ -28,6 +28,7 @@ export * from "./contracts/billing/engine.contract.js";
 export * from "./contracts/closures/closures.contract.js";
 export * from "./contracts/operations/today.contract.js";
 export * from "./contracts/whatsapp/whatsapp.contract.js";
+export * from "./contracts/whatsapp/whatsapp-auto.contract.js";
 export * from "./contracts/shortages/shortages.contract.js";
 export * from "./contracts/announcements/announcements.contract.js";
 export * from "./contracts/meal-requests/meal-requests.contract.js";

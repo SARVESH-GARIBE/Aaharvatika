@@ -13,7 +13,7 @@ import { feeReminderStatus, listFeeReminders, sendFeeReminders } from "./fees.ap
 
 const STATUS: Record<FeeReminderStatus, string> = { UNPAID: "Unpaid", PARTIALLY_PAID: "Partly paid", OVERDUE: "Overdue" };
 const DELIVERY: Record<FeeReminderDelivery, string> = { QUEUED: "Waiting to send", SENDING: "Sending", SENT: "Sent", DELIVERED: "Delivered", READ: "Read", FAILED: "Failed", UNSUPPORTED: "Not sent" };
-const BLOCK: Record<FeeReminderBlock, string> = { NOT_CONNECTED: "WhatsApp is not connected", NO_PHONE: "No phone number", NO_CONSENT: "Has not confirmed WhatsApp", OPTED_OUT: "Opted out", INACTIVE: "Not an active student" };
+const BLOCK: Record<FeeReminderBlock, string> = { NOT_CONNECTED: "WhatsApp is not connected", NO_PHONE: "No phone number", NO_CONSENT: "Has not messaged the mess yet", OPTED_OUT: "Opted out", INACTIVE: "Not an active student" };
 const OUTCOME = { QUEUED: "Waiting to send", ALREADY_SENT_TODAY: "Already reminded today", NOT_DUE: "Nothing owed", UNSUPPORTED: "Not sent" } as const;
 const FINAL: FeeReminderDelivery[] = ["DELIVERED", "READ", "FAILED", "UNSUPPORTED"];
 

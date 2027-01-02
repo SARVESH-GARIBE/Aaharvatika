@@ -33,14 +33,14 @@ type Topic = InfoCommand["command"];
 
 const words = (s: string): ReadonlySet<string> => new Set(s.split(/\s+/).filter(Boolean));
 
-const TODAY = words("today aaj aj आज आजचा आजची आजचे आजचं aajcha ajcha");
-const TOMORROW = words("tomorrow tmrw tmr kal udya उद्या उद्याचा उद्याची उद्याचे कल udyacha");
+const TODAY = words("today todays aaj aj आज आजचा आजची आजचे आजचं aajcha ajcha");
+const TOMORROW = words("tomorrow tomorrows tmrw tmr kal udya उद्या उद्याचा उद्याची उद्याचे कल udyacha");
 
 /** Dropped before matching: grammar words and meal names (a meal question is answered for the whole day). */
 const FILLER = words(
   [
     // English
-    "a an the in is are mess did i have has was were do does am what whats s show tell send give me my for of please pls plz status details detail info information check meal meals",
+    "a an the in on of is are mess did i have has was were do does am what whats s show tell send give me my for of please pls plz status details detail info information check meal meals",
     "breakfast lunch dinner snack snacks",
     // romanized Hindi / Marathi
     "ka ki ke ko mera meri mere kya hai hain bata batao dikhao bhej bhejo do dena cha chi che maza majha mazi mala mujhe kay ahe dakhva sang sanga kiti kitna kitni kitne",
@@ -117,6 +117,9 @@ export function parseInfoIntent(text: string): InfoCommand | null {
     // "payments due", "pending payments" ask what is owed; the list is only meant when nothing says otherwise.
     if (found === "PAYMENTS" && all.some((w) => TOPIC_WORDS.DUES.has(w) && !PAYMENT_WORDS.has(w))) found = "DUES";
     if (!found) return null; // an unknown word
+    // A greeting before a question ("hey, what is the menu") is not a second topic.
+    if (found === "HELP" && topic) continue;
+    if (topic === "HELP") topic = null;
     // "week menu" is the week's menu: WEEK wins over MENU. Any other pair of topics is ambiguous.
     if (topic !== null && topic !== found) {
       const pair = new Set([topic, found]);

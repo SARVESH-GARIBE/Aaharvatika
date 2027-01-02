@@ -488,6 +488,7 @@ on("POST", `${M}/students/:/meal-passes`, ({ s, params, body }) => {
   const rows = fakeQrRows(token);
   return { passId: id(25, s.passes.size), token, qr: { size: rows.length, rows }, studentName: m.name, date: s.today, mealTypeId: meal.id, mealName: meal.name, validFrom: at(s.today, meal.starts), validUntil: at(s.today, meal.ends), replaced: 0 };
 });
+on("GET", `${M}/whatsapp/auto-messages`, ({ s }) => ({ settings: { dailyMenu: false, closures: false, menuChanges: false, feeReminders: false }, students: activeStudents(s).length, reachable: 0 }));
 on("GET", `${M}/whatsapp/connection`, () => ({ signup: null, connection: null }));
 on("GET", `${M}/whatsapp/chats`, () => ({ items: [] }));
 on("GET", `${M}/whatsapp/messages`, ({ s, query }) => messagesView(s, str(query["status"])));
